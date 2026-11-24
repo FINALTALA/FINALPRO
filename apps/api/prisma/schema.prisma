@@ -84,6 +84,7 @@ model User {
   branchOrdersPrepStarted      BranchOrder[]                   @relation("BranchOrderPreparationStartedBy")
   branchOrdersMarkedReady      BranchOrder[]                   @relation("BranchOrderReadyBy")
   branchOrderPrepChecks        BranchOrderPrepCheck[]          @relation("BranchOrderPrepCheckDoneBy")
+  branchOrderDelayNotes        BranchOrderDelayNote[]          @relation("BranchOrderDelayNoteCreatedBy")
   decidedNameChangeRequests    CanonicalNameChangeRequest[]
   storeFollows                 StoreFollow[]
   priceChangesMade             PriceHistory[]
@@ -1348,6 +1349,10 @@ enum NotificationType {
   READY_FOR_PICKUP
   /// To the customer - her DELIVERY order was handed to the courier.
   ORDER_SENT
+  /// «التأخر وسبب التأخير» (2026-11-25): to the STORE only (the owner + the
+  /// order's own branch's active employees) - once per order, the first time
+  /// the delay sweep finds it late now. Never to the customer.
+  ORDER_DELAYED
 }
 
 /// TB-12.2: the kinds of platform alert an administrator can subscribe to.
@@ -3260,6 +3265,11 @@ model BranchOrder {
   /// confirmation, the 72h auto-confirm) - written by the one transition
   /// service; null on older orders (no backfill).
   completedAt                        DateTime?
+  /// «التأخر وسبب التأخير» (2026-11-25): when the delay sweep first found the
+  /// order late now and notified its branch - the once-only guard (set in the
+  /// same transaction as the notification). Null = never notified (older
+  /// orders included; no backfill).
+  delayNotifiedAt                    DateTime?
 
   items   BranchOrderItem[]
   refunds BranchOrderRefund[]
@@ -3267,6 +3277,8 @@ model BranchOrder {
   stockMovements StockMovement[]
   /// 2026-11-24: the saved prep checklist (one row per completed item)
   prepChecks     BranchOrderPrepCheck[]
+  /// 2026-11-25: the team's delay reasons (append-only, internal)
+  delayNotes     BranchOrderDelayNote[]
 
   /// Backs BranchOrderItem's own composite FK (vendorId,
   /// branchOrderId) -> (vendorId, id).
@@ -3298,6 +3310,26 @@ model BranchOrderPrepCheck {
 
   @@unique([branchOrderId, itemKey])
   @@map("branch_order_prep_checks")
+}
+
+/// «التأخر وسبب التأخير» (2026-11-25): one delay reason the owner or a
+/// branch employee recorded on a late order - append-only (a later reason
+/// never replaces an earlier one), internal to the store (never in a
+/// customer answer or notification). At least 10 characters after trimming
+/// (CHECK in SQL); the role is the writer's store role at that moment.
+model BranchOrderDelayNote {
+  id            String      @id @default(uuid())
+  vendorId      String
+  branchOrderId String
+  branchOrder   BranchOrder @relation(fields: [vendorId, branchOrderId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  reason        String
+  createdAt     DateTime    @default(now())
+  createdById   String
+  createdBy     User        @relation("BranchOrderDelayNoteCreatedBy", fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdByRole String
+
+  @@index([branchOrderId, createdAt])
+  @@map("branch_order_delay_notes")
 }
 
 model BranchOrderItem {

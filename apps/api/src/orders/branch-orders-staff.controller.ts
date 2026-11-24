@@ -1,4 +1,5 @@
 import {
+  HttpCode,
   Body,
   ConflictException,
   Controller,
@@ -26,6 +27,7 @@ import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interc
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
+import { BranchOrderDelayService } from './branch-order-delay.service';
 import { computeAmountDue } from './branch-order-money.util';
 import { BranchOrderService } from './branch-order.service';
 import {
@@ -38,6 +40,7 @@ import {
 import { MarkDeliveryFailedDto } from './dto/mark-delivery-failed.dto';
 import { PickupHandoverDto } from './dto/pickup-handover.dto';
 import { PrepCheckDto } from './dto/prep-check.dto';
+import { RecordDelayReasonDto } from './dto/record-delay-reason.dto';
 import { StaffCancelBranchOrderDto } from './dto/staff-cancel-branch-order.dto';
 import { UpdateInternalOrderNoteDto } from './dto/update-internal-order-note.dto';
 import { FulfilmentReconciliationService } from './fulfilment-reconciliation.service';
@@ -233,6 +236,7 @@ export class BranchOrdersStaffController {
     private readonly reconciliation: FulfilmentReconciliationService,
     private readonly outbox: OutboxEventService,
     private readonly prep: BranchOrderPrepService,
+    private readonly delays: BranchOrderDelayService,
   ) {}
 
   /** The acting person and their store role (from VendorMembershipGuard). */
@@ -491,6 +495,36 @@ export class BranchOrdersStaffController {
     );
     return this.prep.markReady(
       id,
+      this.prepActor(req, user),
+      req.correlationId,
+    );
+  }
+
+  // 2026-11-25: «تسجيل سبب التأخير» - the owner or an employee of THIS branch,
+  // never on the employee's own order (refused first, like every action),
+  // only while the order is late now; append-only, audited with the text.
+  // Internal: the shopper never sees it and nobody is notified.
+  @Post('branches/:branchId/orders/:branchOrderId/delay-reasons')
+  @HttpCode(201)
+  @UseInterceptors(IdempotencyInterceptor)
+  async recordDelayReason(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('branchOrderId') branchOrderId: string,
+    @Body() dto: RecordDelayReasonDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    const { id } = await this.requireActionableOrder(
+      vendorId,
+      branchId,
+      branchOrderId,
+      req,
+      user,
+    );
+    return this.delays.recordReason(
+      id,
+      dto.reason,
       this.prepActor(req, user),
       req.correlationId,
     );

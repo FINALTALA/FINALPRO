@@ -88,6 +88,11 @@ export const NOTIFICATION_TYPES_AFTER_TB26: Record<
     audience: 'CUSTOMER',
     migration: '20261201120000_order_readiness',
   },
+  // «التأخر وسبب التأخير»: a late order, to the store (owner + its branch) only
+  ORDER_DELAYED: {
+    audience: 'STORE',
+    migration: '20261202120000_order_delays',
+  },
 };
 
 /** Every type of the CURRENT schema: TB-26's, plus the ones added after it. */

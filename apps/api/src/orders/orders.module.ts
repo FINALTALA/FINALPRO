@@ -5,6 +5,7 @@ import { OutboxModule } from '../outbox/outbox.module';
 import { PlatformAlertsModule } from '../platform-alerts/platform-alerts.module';
 import { BranchOrderAddressChangeService } from './branch-order-address-change.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
+import { BranchOrderDelayService } from './branch-order-delay.service';
 import { BranchOrderIntegrityService } from './branch-order-integrity.service';
 import { BranchOrderPrepService } from './branch-order-prep.service';
 import {
@@ -50,6 +51,8 @@ import { FulfilmentSweepService } from './fulfilment-sweep.service';
     BranchOrderQueueService,
     // 2026-11-24: the prep checklist and «جاهز»
     BranchOrderPrepService,
+    // 2026-11-25: «تسجيل سبب التأخير»
+    BranchOrderDelayService,
     OrderActorContextInterceptor,
     BranchOrderService,
     BranchOrderCancellationService,

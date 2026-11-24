@@ -6,11 +6,14 @@ import SafeImage from "@/components/SafeImage";
 import { cameraPossible, startCameraReader } from "@/components/pos/BarcodeScanner";
 import {
   actionErrorKey,
+  DELAY_REASON_MAX,
+  DELAY_REASON_MIN,
   exactTime,
   hasPrepSheet,
   lateBy,
   money,
   prepSheetHref,
+  recordDelayReason,
   relativeTime,
   runOrderAction,
   saveInternalNote,
@@ -204,6 +207,12 @@ export default function OrderDetailView({
   /** phase 2: the checklist item being saved, and the value it shows meanwhile (the server's answer then replaces it) */
   const [savingItem, setSavingItem] = useState<PrepItemKey | null>(null);
   const [pendingDone, setPendingDone] = useState<boolean | null>(null);
+  /** 2026-11-25: «تسجيل سبب التأخير» (an inline form in the delay section) */
+  const [editingDelay, setEditingDelay] = useState(false);
+  const [delayText, setDelayText] = useState("");
+  const [delayError, setDelayError] = useState<string | null>(null);
+  const delayRef = useRef<HTMLTextAreaElement>(null);
+  const delayOpenRef = useRef<HTMLButtonElement>(null);
 
   // (a different order mounts a new view - the parent keys it by the order id)
   useEffect(() => {
@@ -223,7 +232,10 @@ export default function OrderDetailView({
   }, [menuOpen]);
 
   const primary = order.actions.find((a) => a.primary) ?? null;
-  const secondary = order.actions.filter((a) => !a.primary);
+  // the delay reason lives in its own section (not in «المزيد»)
+  const delayAction = order.actions.find((a) => a.key === "record_delay_reason") ?? null;
+  const secondary = order.actions.filter((a) => !a.primary && a.key !== "record_delay_reason");
+  const delay = order.delay ?? null;
   const cancelAction = order.actions.find((a) => a.key === "cancel") ?? null;
   const failedAction = order.actions.find((a) => a.key === "mark_delivery_failed") ?? null;
   const due = windowLabel(order.scheduled_date, order.window, lang);
@@ -296,6 +308,44 @@ export default function OrderDetailView({
     void run(a.key);
   }
 
+  function openDelay() {
+    setDelayText("");
+    setDelayError(null);
+    setEditingDelay(true);
+    window.setTimeout(() => delayRef.current?.focus(), 0);
+  }
+  function closeDelay() {
+    setEditingDelay(false);
+    setDelayError(null);
+    window.setTimeout(() => delayOpenRef.current?.focus(), 0);
+  }
+  async function submitDelay() {
+    const text = delayText.trim();
+    if (Array.from(text).length < DELAY_REASON_MIN) {
+      setDelayError(t("bo.err.reason_short"));
+      delayRef.current?.focus();
+      return;
+    }
+    setBusy("record_delay_reason");
+    setDelayError(null);
+    try {
+      await recordDelayReason(vendorId, branchId, order.id, text);
+      setEditingDelay(false);
+      setDelayText("");
+      onNotice(t("bo.done.record_delay_reason"));
+      await onChanged();
+      // the keyboard stays in the delay section (the button is back while still late)
+      window.setTimeout(() => delayOpenRef.current?.focus(), 0);
+    } catch (err) {
+      if (isUnauthorized(err)) return onExpired();
+      const k = actionErrorKey(err);
+      setDelayError(t(k));
+      if (k === "bo.err.not_delayed" || k === "bo.err.changed") await onChanged();
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function submitNote() {
     const text = note.trim();
     if (!text) {
@@ -354,8 +404,78 @@ export default function OrderDetailView({
               <dd data-testid="bo-detail-slot">{due ?? t("bo.no_slot")}</dd>
             </div>
           </dl>
-          {order.is_late && order.due_at && (
-            <p className="bo-late-banner" data-testid="bo-detail-late">{fillBo(t("bo.late_banner"), { t: lateBy(order.due_at, lang) })}</p>
+          {/* 2026-11-25: «متأخر الآن», why, and the team's latest delay reason (store only) */}
+          {delay && (delay.late || delay.latest_reason) && (
+            <div className={`bo-delay${delay.late ? " is-late" : ""}`} data-testid="bo-delay">
+              {delay.late && delay.since && (
+                <>
+                  <p className="bo-delay-title" data-testid="bo-detail-late">{fillBo(t("bo.delay.title"), { t: lateBy(delay.since, lang) })}</p>
+                  <ul className="bo-delay-causes" data-testid="bo-delay-causes">
+                    {delay.causes.map((c) => (
+                      <li key={c}>{t(`bo.delay.cause.${c}`)}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              <div className="bo-delay-reason" data-testid="bo-delay-latest">
+                <p className="bo-label">{t("bo.delay.latest")}</p>
+                {delay.latest_reason ? (
+                  <>
+                    <blockquote className="bo-delay-quote" dir="auto" data-testid="bo-delay-latest-text">{delay.latest_reason.reason}</blockquote>
+                    <p className="bo-muted bo-delay-by" dir="auto">
+                      {fillBo(t("bo.prep.by"), {
+                        who: [delay.latest_reason.by_name, delay.latest_reason.by_role === "OWNER" ? t("bo.actor.owner") : t("bo.actor.employee")].filter(Boolean).join(" · "),
+                        when: exactTime(delay.latest_reason.at, lang),
+                      })}
+                    </p>
+                    {delay.reasons_count > 1 && <p className="bo-muted" data-testid="bo-delay-count">{fillBo(t("bo.delay.count"), { n: delay.reasons_count })}</p>}
+                  </>
+                ) : (
+                  <p className="bo-muted">{t("bo.delay.none")}</p>
+                )}
+              </div>
+              {delayAction && !editingDelay && (
+                <button ref={delayOpenRef} type="button" className="bo-btn bo-btn-quiet bo-delay-open" disabled={busy !== null} onClick={openDelay} data-testid="bo-delay-open">
+                  {t("bo.a.record_delay_reason")}
+                </button>
+              )}
+              {delayAction && editingDelay && (
+                <div className="bo-note-edit" data-testid="bo-delay-form">
+                  <label htmlFor="bo-delay-input" className="bo-label">{t("bo.delay.label")}</label>
+                  <textarea
+                    id="bo-delay-input"
+                    ref={delayRef}
+                    className="bo-input"
+                    rows={3}
+                    maxLength={DELAY_REASON_MAX}
+                    dir="auto"
+                    value={delayText}
+                    required
+                    aria-required="true"
+                    aria-invalid={delayError ? true : undefined}
+                    aria-describedby="bo-delay-hint bo-delay-count"
+                    onChange={(e) => setDelayText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") closeDelay();
+                    }}
+                    data-testid="bo-delay-input"
+                  />
+                  <p id="bo-delay-hint" className="bo-muted">{t("bo.delay.hint")}</p>
+                  <p id="bo-delay-count" className="bo-muted bo-delay-chars" aria-live="polite">
+                    <bdi>{fillBo(t("bo.delay.chars"), { n: Array.from(delayText.trim()).length, max: DELAY_REASON_MAX })}</bdi>
+                  </p>
+                  {delayError && <p className="bo-error" role="alert" data-testid="bo-delay-error">{delayError}</p>}
+                  <div className="bo-row">
+                    <button type="button" className="bo-btn bo-btn-primary" disabled={busy !== null} aria-busy={busy === "record_delay_reason"} onClick={() => void submitDelay()} data-testid="bo-delay-save">
+                      {t("bo.delay.save")}
+                    </button>
+                    <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={closeDelay}>
+                      {t("bo.cancel_edit")}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           )}
           {order.not_received.open && (
             <p className="bo-warn">

@@ -31,6 +31,8 @@ export interface QueueRow {
   window: { start_minute: number; end_minute: number } | null;
   due_at: string | null;
   is_late: boolean;
+  /** 2026-11-25: since when it is «متأخر الآن» (null when not late) */
+  late_since?: string | null;
   customer_short: string | null;
   phone_last4: string;
   item_count: number;
@@ -62,7 +64,8 @@ export type ActionKey =
   | "approve_refund"
   | "cancel"
   | "internal_note"
-  | "mark_ready";
+  | "mark_ready"
+  | "record_delay_reason";
 export interface QueueAction {
   key: ActionKey;
   primary?: boolean;
@@ -97,6 +100,9 @@ export interface OrderDetail {
   window: { day_of_week: number; start_minute: number; end_minute: number } | null;
   due_at: string | null;
   is_late: boolean;
+  late_since?: string | null;
+  /** 2026-11-25: «متأخر الآن» and the team's delay reasons (store only) */
+  delay?: OrderDelay;
   customer: { name: string | null; phone: string };
   items: OrderItem[];
   item_count: number;
@@ -119,6 +125,17 @@ export interface OrderDetail {
   preparation?: Preparation;
   actions: QueueAction[];
 }
+export type DelayCause = "PREP_OVERDUE" | "WINDOW_STARTED";
+export interface OrderDelay {
+  late: boolean;
+  since: string | null;
+  causes: DelayCause[];
+  notified_at: string | null;
+  reasons_count: number;
+  latest_reason: { reason: string; at: string; by_role: string; by_name: string | null } | null;
+}
+export const DELAY_REASON_MIN = 10;
+export const DELAY_REASON_MAX = 500;
 export type PrepItemKey = "ITEMS_VERIFIED" | "PACKED" | "INVOICE_ATTACHED";
 export interface PrepPerson {
   name: string | null;
@@ -155,6 +172,8 @@ export interface TimelineEvent {
   reason?: string;
   /** phase 2: prep_check / prep_uncheck - which item */
   item?: string | null;
+  /** 2026-11-25: delay_detected - which rule(s) made it late */
+  causes?: string[];
 }
 
 export interface QueueFilters {
@@ -273,6 +292,15 @@ export function saveInternalNote(vendorId: string, branchId: string, id: string,
   });
 }
 
+/** 2026-11-25: «تسجيل سبب التأخير» (append-only; the server checks it is late now). */
+export function recordDelayReason(vendorId: string, branchId: string, id: string, reason: string) {
+  return apiFetch(`${base(vendorId, branchId)}/orders/${encodeURIComponent(id)}/delay-reasons`, {
+    method: "POST",
+    body: { reason },
+    idempotencyKey: newIdempotencyKey("staff-delay-reason"),
+  });
+}
+
 /** An action's error, in the reader's words - never the server's own text, never the code typed. */
 export function actionErrorKey(err: unknown): string {
   if (err instanceof ApiError) {
@@ -289,6 +317,13 @@ export function actionErrorKey(err: unknown): string {
         return "bo.err.not_ready";
       case "PREP_CHECKLIST_INCOMPLETE":
         return "bo.err.checklist_incomplete";
+      // 2026-11-25
+      case "ORDER_NOT_DELAYED":
+        return "bo.err.not_delayed";
+      case "DELAY_REASON_TOO_SHORT":
+        return "bo.err.reason_short";
+      case "DELAY_REASON_TOO_LONG":
+        return "bo.err.invalid";
       case "ORDER_ALREADY_READY":
       case "ORDER_NOT_PREPARING":
       case "INVALID_BRANCH_ORDER_TRANSITION":

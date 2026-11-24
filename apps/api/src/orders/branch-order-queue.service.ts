@@ -18,6 +18,12 @@ import {
   PREP_ITEM_KEYS,
   PREP_ITEMS,
 } from './branch-order-prep.service';
+import {
+  delayOf,
+  SQL_LATE_SINCE,
+  SQL_WINDOW_START,
+  windowStart,
+} from './order-delay.rule';
 
 /**
  * «إدارة طلبات الفرع v1» (2026-11-22): the branch's order queue, one order's
@@ -32,11 +38,10 @@ import {
  *   open report · done = COMPLETED, CANCELLED, REFUNDED (and the transient
  *   PICKED_UP) · active = everything but done (the default).
  *
- * The due time of an order is its delivery slot's start - exactly the
- * expression the fulfilment sweeps use ((scheduledDate AT TIME ZONE 'UTC')
- * + startMinute). A pickup order has no slot, so no due time. «متأخر» =
- * still PLACED/PREPARING after its slot started (the moment the
- * slot-missed sweep would act on it).
+ * The due time of an order is its delivery window's start in Palestine
+ * (Asia/Hebron - the instant checkout booked). A pickup order has no window,
+ * so no due time. «متأخر» = «متأخر الآن» of order-delay.rule.ts (2026-11-25:
+ * not ready, and preparing for over two hours or past its window's start).
  */
 
 export const QUEUE_TABS = [
@@ -99,11 +104,10 @@ const BUCKET = Prisma.sql`CASE
     WHEN bo.status IN ('DELIVERED', 'DELIVERY_FAILED', 'REFUND_REQUESTED') THEN 'attention'
     ELSE 'done'
   END`;
-const DUE_AT = Prisma.sql`CASE
-    WHEN bo."scheduledDate" IS NOT NULL AND dw.id IS NOT NULL
-    THEN (bo."scheduledDate" AT TIME ZONE 'UTC') + (dw."startMinute" || ' minutes')::interval
-  END`;
-const IS_LATE = Prisma.sql`(q.bucket IN ('new', 'preparing', 'ready') AND q.due_at IS NOT NULL AND q.due_at < now())`;
+// 2026-11-25: the window's start in Palestine and «متأخر الآن» come from the
+// one rule (order-delay.rule.ts); q.late_since is selected by the base query
+const DUE_AT = SQL_WINDOW_START;
+const IS_LATE = Prisma.sql`(q.late_since IS NOT NULL AND q.late_since <= now())`;
 
 /** «سارة أحمد» -> «سارة أ.»: the list never shows a full name. */
 export function shortName(name: string | null | undefined): string | null {
@@ -341,7 +345,8 @@ export class BranchOrderQueueService {
       filters.push(Prisma.sql`bo."branchId" = ${scopeBranch}`);
     }
     const base = Prisma.sql`
-      SELECT bo.id, bo."createdAt" AS created_at, ${BUCKET} AS bucket, ${DUE_AT} AS due_at
+      SELECT bo.id, bo."createdAt" AS created_at, ${BUCKET} AS bucket, ${DUE_AT} AS due_at,
+        ${SQL_LATE_SINCE} AS late_since
       FROM branch_orders bo
       LEFT JOIN delivery_windows dw ON dw.id = bo."deliveryWindowId"
       JOIN customer_orders co ON co.id = bo."customerOrderId"
@@ -358,14 +363,19 @@ export class BranchOrderQueueService {
       sort === 'newest'
         ? Prisma.sql`q.created_at DESC, q.id DESC`
         : Prisma.sql`${IS_LATE} DESC,
-            CASE WHEN ${IS_LATE} THEN q.due_at END ASC,
+            CASE WHEN ${IS_LATE} THEN q.late_since END ASC,
             CASE WHEN q.due_at >= now() THEN q.due_at END ASC NULLS LAST,
             q.created_at ASC, q.id ASC`;
 
     const page = await this.prisma.$queryRaw<
-      { id: string; due_at: Date | null; is_late: boolean }[]
+      {
+        id: string;
+        due_at: Date | null;
+        late_since: Date | null;
+        is_late: boolean;
+      }[]
     >`WITH q AS (${base})
-      SELECT q.id, q.due_at, ${IS_LATE} AS is_late FROM q
+      SELECT q.id, q.due_at, q.late_since, ${IS_LATE} AS is_late FROM q
       WHERE ${tabCond} ${lateCond}
       ORDER BY ${orderBy}
       LIMIT ${limit + 1} OFFSET ${offset}`;
@@ -461,6 +471,11 @@ export class BranchOrderQueueService {
             : null,
           due_at: m.due_at ? new Date(m.due_at).toISOString() : null,
           is_late: m.is_late,
+          // 2026-11-25: since when it is late (only while late now)
+          late_since:
+            m.is_late && m.late_since
+              ? new Date(m.late_since).toISOString()
+              : null,
           customer_short: shortName(o.customerOrder.customer.displayName),
           phone_last4: phone.slice(-4),
           item_count: pieceCount(
@@ -535,6 +550,18 @@ export class BranchOrderQueueService {
             doneBy: { select: PERSON },
           },
         },
+        // 2026-11-25: the latest delay reason (the timeline has them all)
+        delayNotes: {
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: {
+            reason: true,
+            createdAt: true,
+            createdByRole: true,
+            createdBy: { select: PERSON },
+          },
+        },
+        _count: { select: { delayNotes: true } },
       },
     });
     // the same rule as every staff action: an order of another vendor or
@@ -573,6 +600,13 @@ export class BranchOrderQueueService {
     }
     const ownOrder = o.customerOrder.customer.userId === viewer.userId;
     const amountDue = amountDueOf(o);
+    const delay = delayOf({
+      status: o.status,
+      readyAt: o.readyAt,
+      preparationStartedAt: o.preparationStartedAt,
+      scheduledDate: o.scheduledDate,
+      windowStartMinute: o.deliveryWindow?.startMinute ?? null,
+    });
     const items = o.items.map((i) => ({
       id: i.id,
       title_ar: i.titleArSnapshot ?? i.offerVariant.vendorOffer.titleAr,
@@ -608,11 +642,30 @@ export class BranchOrderQueueService {
             end_minute: o.deliveryWindow.endMinute,
           }
         : null,
-      due_at: dueAt(o.scheduledDate, o.deliveryWindow?.startMinute ?? null),
-      is_late: isLate(
-        o.status,
-        dueAt(o.scheduledDate, o.deliveryWindow?.startMinute ?? null),
-      ),
+      due_at:
+        windowStart(
+          o.scheduledDate,
+          o.deliveryWindow?.startMinute ?? null,
+        )?.toISOString() ?? null,
+      is_late: delay.late,
+      late_since: delay.since?.toISOString() ?? null,
+      // 2026-11-25: «متأخر الآن» and the team's delay reasons - internal to the
+      // store (owner and this branch's team; never in a shopper answer)
+      delay: {
+        late: delay.late,
+        since: delay.since?.toISOString() ?? null,
+        causes: delay.causes,
+        notified_at: o.delayNotifiedAt?.toISOString() ?? null,
+        reasons_count: o._count.delayNotes,
+        latest_reason: o.delayNotes[0]
+          ? {
+              reason: o.delayNotes[0].reason,
+              at: o.delayNotes[0].createdAt.toISOString(),
+              by_role: o.delayNotes[0].createdByRole,
+              by_name: nameOf(o.delayNotes[0].createdBy),
+            }
+          : null,
+      },
       // the same as both roles' lists show today (RB-ORD-004: no address)
       customer: {
         name: o.customerOrder.customer.displayName,
@@ -655,7 +708,11 @@ export class BranchOrderQueueService {
       is_own_order: ownOrder,
       // «إدارة طلبات الفرع v2» phase 2: preparation, the saved checklist, «جاهز»
       preparation: preparationView(o, ownOrder, viewer),
-      actions: allowedActions(o, ownOrder, viewer.membership.role),
+      actions: allowedActions(
+        { ...o, lateNow: delay.late },
+        ownOrder,
+        viewer.membership.role,
+      ),
     };
   }
 
@@ -804,6 +861,13 @@ export class BranchOrderQueueService {
             branchName,
           }),
           ...(reason ? { reason } : {}),
+          // 2026-11-25: every delay reason stays in the timeline (append-only)
+          ...(kind === 'delay_reason'
+            ? { reason: delayReasonOf(r.afterState) }
+            : {}),
+          ...(kind === 'delay_detected'
+            ? { causes: delayCausesOf(r.afterState) }
+            : {}),
           // phase 2: which checklist item (a closed key)
           ...(kind === 'prep_check' || kind === 'prep_uncheck'
             ? { item: prepItemOf(r.afterState) }
@@ -839,28 +903,6 @@ function bucketOf(
     default:
       return 'done';
   }
-}
-
-/** The slot's start - the same instant as the sweeps' SQL expression. */
-function dueAt(
-  scheduledDate: Date | null,
-  startMinute: number | null,
-): string | null {
-  if (!scheduledDate || startMinute === null) return null;
-  const day = Date.UTC(
-    scheduledDate.getUTCFullYear(),
-    scheduledDate.getUTCMonth(),
-    scheduledDate.getUTCDate(),
-  );
-  return new Date(day + startMinute * 60_000).toISOString();
-}
-
-function isLate(status: string, due: string | null): boolean {
-  return (
-    (status === 'PLACED' || status === 'PREPARING') &&
-    due !== null &&
-    new Date(due).getTime() < Date.now()
-  );
 }
 
 /** The pieces still in the order; a fully cancelled order counts what it had
@@ -899,7 +941,8 @@ export interface QueueAction {
     | 'approve_refund'
     | 'cancel'
     | 'internal_note'
-    | 'mark_ready';
+    | 'mark_ready'
+    | 'record_delay_reason';
   primary?: boolean;
   /** mark_ready: the mandatory checklist items still missing (none = it can be done) */
   missing?: string[];
@@ -926,6 +969,8 @@ export function allowedActions(
     preparationStartedAt?: Date | null;
     readyAt?: Date | null;
     prepChecks?: { itemKey: string }[];
+    /** 2026-11-25: «متأخر الآن» (order-delay.rule.ts) */
+    lateNow?: boolean;
   },
   ownOrder: boolean,
   viewerRole: string = 'OWNER',
@@ -985,6 +1030,8 @@ export function allowedActions(
     default:
       break;
   }
+  // 2026-11-25: «تسجيل سبب التأخير» - only while the order is late now
+  if (o.lateNow) a.push({ key: 'record_delay_reason' });
   a.push({ key: 'internal_note' });
   return a;
 }
@@ -1002,7 +1049,9 @@ type EventKind =
   | 'integrity'
   | 'prep_check'
   | 'prep_uncheck'
-  | 'ready';
+  | 'ready'
+  | 'delay_detected'
+  | 'delay_reason';
 
 /** A closed list: an audit action not named here is never shown. */
 function eventKind(action: string): EventKind | null {
@@ -1032,9 +1081,30 @@ function eventKind(action: string): EventKind | null {
       return 'prep_uncheck';
     case 'branch_order.ready':
       return 'ready';
+    // 2026-11-25: the sweep found it late (system) / a delay reason (team)
+    case 'branch_order.delay_detected':
+      return 'delay_detected';
+    case 'branch_order.delay_reason_recorded':
+      return 'delay_reason';
     default:
       return action.startsWith('branch_order.integrity') ? 'integrity' : null;
   }
+}
+
+function delayReasonOf(state: unknown): string | null {
+  if (!state || typeof state !== 'object') return null;
+  const s = (state as Record<string, unknown>).reason;
+  return typeof s === 'string' ? s : null;
+}
+
+function delayCausesOf(state: unknown): string[] {
+  if (!state || typeof state !== 'object') return [];
+  const c = (state as Record<string, unknown>).causes;
+  return Array.isArray(c)
+    ? c.filter(
+        (x): x is string => x === 'PREP_OVERDUE' || x === 'WINDOW_STARTED',
+      )
+    : [];
 }
 
 function statusOf(state: unknown): string | null {

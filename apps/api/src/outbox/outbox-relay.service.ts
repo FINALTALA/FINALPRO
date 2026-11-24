@@ -232,6 +232,13 @@ const EVENT_TYPE_MAP: Record<string, EventMapping> = {
     targetType: 'BRANCH_ORDER',
     targetIdField: 'branch_order_id',
   },
+  // 2026-11-25: «متأخر الآن» - the store only (owner + the order's branch),
+  // once per order (FulfilmentExceptionSweepService.sweepOrderDelays)
+  'branch_order.delayed': {
+    type: 'ORDER_DELAYED',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
   // PD-3 (decision 12): the order reached COMPLETED - its customer is
   // invited to review what they bought.
   'branch_order.review_invitation': {

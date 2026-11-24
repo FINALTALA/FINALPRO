@@ -37,6 +37,7 @@ export type NotificationType =
   // customer and some the store (ORDER_CANCELLED both) - the titles are
   // worded for either reader.
   | "PREP_REMINDER"
+  | "ORDER_DELAYED"
   | "SLOT_MISSED"
   | "ORDER_CANCELLED"
   | "ORDER_RESCHEDULED"
@@ -94,6 +95,7 @@ export const NOTIFICATION_TITLES: Record<NotificationType, Words> = {
   FOLLOWED_STORE_NEW_PRODUCTS: { ar: "منتجات جديدة من متجر تتابعينه", en: "New products from a store you follow" },
   FOLLOWED_STORE_DISCOUNT: { ar: "خصم جديد من متجر تتابعينه", en: "New discount from a store you follow" },
   PREP_REMINDER: { ar: "تذكير: طلب يجب تجهيزه قريباً", en: "Reminder: an order needs preparing soon" },
+  ORDER_DELAYED: { ar: "طلب متأخر في فرعك: لم يصبح جاهزاً في وقته", en: "An order in your branch is running late" },
   SLOT_MISSED: { ar: "لم يُجهَّز الطلب في موعده", en: "An order wasn't ready on time" },
   ORDER_CANCELLED: { ar: "أُلغي طلب", en: "An order was cancelled" },
   ORDER_RESCHEDULED: { ar: "تم اختيار موعد توصيل جديد لطلب", en: "A new delivery time was chosen for an order" },
@@ -335,7 +337,8 @@ export function notificationHref(
     (n.type === "ORDER_CANCELLED" ||
       n.type === "ORDER_RESCHEDULED" ||
       n.type === "REFUND_REQUESTED" ||
-      n.type === "PREP_REMINDER")
+      n.type === "PREP_REMINDER" ||
+      n.type === "ORDER_DELAYED")
   ) {
     return branchOrders ?? (n.vendor_id ? `/vendor/${n.vendor_id}/orders` : "/account");
   }

@@ -67,6 +67,10 @@ export default function OrderTimeline({
                   {(e.kind === "prep_check" || e.kind === "prep_uncheck") && e.item && (
                     <span className="bo-muted" data-testid="bo-tl-item-name">{t(`bo.prep.item.${e.item}`)}</span>
                   )}
+                  {/* 2026-11-25: which rule made it late */}
+                  {e.kind === "delay_detected" && e.causes && e.causes.length > 0 && (
+                    <span className="bo-muted" data-testid="bo-tl-causes">{e.causes.map((c) => t(`bo.tl.cause.${c}`)).join(" · ")}</span>
+                  )}
                   {e.kind === "status" && e.from_status && e.to_status && (
                     <span className="bo-tl-change">
                       <span className="visually-hidden">

@@ -672,8 +672,8 @@ export default function BranchOrdersBoard({ vendorId, branchId }: { vendorId: st
                     </span>
                     {allScope && <span className="bo-branch" dir="auto" title={r.branch_name} data-testid="bo-row-branch">{r.branch_name}</span>}
                     <span className="bo-row-time" data-testid="bo-row-time">
-                      {r.is_late && r.due_at ? (
-                        <span className="bo-late" data-testid="bo-row-late">{fillBo(t("bo.late"), { t: lateBy(r.due_at, lang) })}</span>
+                      {r.is_late && (r.late_since ?? r.due_at) ? (
+                        <span className="bo-late" data-testid="bo-row-late">{fillBo(t("bo.late"), { t: lateBy((r.late_since ?? r.due_at)!, lang) })}</span>
                       ) : slot ? (
                         <span title={slotFull}>{slot}</span>
                       ) : (

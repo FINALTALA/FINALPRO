@@ -151,7 +151,11 @@ html[dir="rtl"] .bo-row-link.is-selected, [dir="rtl"] .bo-row-link.is-selected {
 .bo-row-amount { font-weight: 700; font-variant-numeric: tabular-nums; }
 .bo-row-amount.is-cod { color: var(--wz-sand-ink); }
 .bo-row-bottom .bo-pay.is-warn { flex: none; white-space: nowrap; }
-.bo-late { color: #9b2c22; font-weight: 700; }
+/* 2026-11-25: «متأخر الآن» - a quiet pill (clear, not alarming), never wider than the row's time slot */
+.bo-late {
+  display: inline-block; padding: 0 8px; border-radius: 999px; line-height: 20px; font-size: 0.78rem;
+  color: #8a2b20; background: #fbecea; border: 1px solid rgba(155, 44, 34, 0.25); font-weight: 600; white-space: nowrap;
+}
 .bo-pay {
   padding: 1px 8px; border-radius: 999px; font-size: 0.74rem; border: 1px solid var(--wz-line); color: var(--wz-muted); background: var(--wz-paper);
 }
@@ -358,3 +362,14 @@ html[dir="rtl"] .bo-row-link.is-selected, [dir="rtl"] .bo-row-link.is-selected {
   display: inline-flex; align-items: center; min-block-size: 22px; padding: 0 8px; border-radius: 999px;
   background: var(--wz-sand-soft); color: var(--wz-sand-ink); font-size: 0.78rem; font-weight: 700;
 }
+
+/* 2026-11-25: the delay section of one order (late now + the latest reason + the form) */
+.bo-delay { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--wz-line); background: var(--wz-paper); display: grid; gap: 6px; }
+.bo-delay.is-late { border-color: rgba(155, 44, 34, 0.3); background: #fdf4f3; }
+.bo-delay-title { margin: 0; color: #8a2b20; font-weight: 700; }
+.bo-delay-causes { margin: 0; padding-inline-start: 1.1em; color: #6d2a22; font-size: 0.88rem; }
+.bo-delay-reason .bo-label { margin-block-start: 4px; }
+.bo-delay-quote { margin: 0; padding-inline-start: 10px; border-inline-start: 3px solid rgba(155, 44, 34, 0.35); white-space: pre-wrap; overflow-wrap: anywhere; }
+.bo-delay-by { margin: 2px 0 0; font-size: 0.82rem; }
+.bo-delay-open { justify-self: start; }
+.bo-delay-chars { margin: 0; font-size: 0.78rem; text-align: end; }

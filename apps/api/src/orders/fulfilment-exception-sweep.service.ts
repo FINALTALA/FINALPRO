@@ -14,9 +14,11 @@ import {
   sweepTransaction,
   type SweepStepResult,
 } from '../common/sweep-runner.util';
+import { AuditLogService } from '../audit/audit-log.service';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
+import { delayOf, SQL_IS_LATE_NOW } from './order-delay.rule';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -97,6 +99,7 @@ export class FulfilmentExceptionSweepService
     slotMissed: new SweepBackoff(),
     slotMissedTimeouts: new SweepBackoff(),
     deliveryFailureTimeouts: new SweepBackoff(),
+    orderDelays: new SweepBackoff(),
   };
   /** TB-11: the last tick's per-step results (tests read it). */
   lastTick: SweepStepResult[] = [];
@@ -105,6 +108,7 @@ export class FulfilmentExceptionSweepService
     private readonly prisma: PrismaService,
     private readonly cancellation: BranchOrderCancellationService,
     private readonly outbox: OutboxEventService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   onModuleInit() {
@@ -119,6 +123,7 @@ export class FulfilmentExceptionSweepService
     prepReminders: number;
     slotMissedDetected: number;
     timeoutsResolved: number;
+    orderDelaysNotified: number;
   }> {
     // TB-11: each step isolated (runSweepStep never throws).
     const startedAt = Date.now();
@@ -126,6 +131,8 @@ export class FulfilmentExceptionSweepService
       await this.sweepPrepReminders(),
       await this.sweepSlotMissedDetection(),
       ...(await this.sweepTimeouts()),
+      // 2026-11-25: «متأخر الآن» - the branch is told once per order
+      await this.sweepOrderDelays(),
     ];
     this.lastTick = steps;
     logSweepTick(this.logger, steps, startedAt);
@@ -133,6 +140,7 @@ export class FulfilmentExceptionSweepService
       prepReminders: steps[0].done,
       slotMissedDetected: steps[1].done,
       timeoutsResolved: steps[2].done + steps[3].done,
+      orderDelaysNotified: steps[4].done,
     };
   }
 
@@ -231,6 +239,106 @@ export class FulfilmentExceptionSweepService
         vendor_id: order.vendorId,
         branch_id: order.branchId,
       },
+    );
+    return true;
+  }
+
+  /** «التأخر وسبب التأخير» (2026-11-25): the first tick that finds an order
+   * «متأخر الآن» (order-delay.rule.ts - the same rule as the queue) records
+   * it (delayNotifiedAt + a system audit row) and notifies its branch: the
+   * active owner(s) and the active employees of THAT branch only - never
+   * another branch, never the customer (nor, as staff, the employee whose
+   * own order it is). delayNotifiedAt is set in the same transaction, only
+   * while still null, under the row lock: one notification per order, ever,
+   * however many ticks or API processes see it. */
+  private sweepOrderDelays(): Promise<SweepStepResult> {
+    return runSweepStep({
+      step: 'orderDelays',
+      logger: this.logger,
+      backoff: this.backoff.orderDelays,
+      findCandidates: async (excluded) =>
+        (
+          await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT bo.id
+      FROM branch_orders bo
+      LEFT JOIN delivery_windows dw ON dw.id = bo."deliveryWindowId"
+      WHERE bo.status IN ('PLACED', 'PREPARING')
+        AND bo."delayNotifiedAt" IS NULL
+        AND ${SQL_IS_LATE_NOW}
+        AND bo.id <> ALL(${excluded}::text[])
+      ORDER BY bo."createdAt" ASC
+      LIMIT ${BATCH_LIMIT}
+    `
+        ).map((r) => r.id),
+      processItem: (id) =>
+        sweepTransaction(this.prisma, (tx) => this.notifyDelayOnce(tx, id)),
+    });
+  }
+
+  private async notifyDelayOnce(
+    tx: Prisma.TransactionClient,
+    branchOrderId: string,
+  ): Promise<boolean> {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM branch_orders WHERE id = ${branchOrderId} FOR UPDATE SKIP LOCKED`;
+    if (locked.length === 0) return false;
+    const o = await tx.branchOrder.findUniqueOrThrow({
+      where: { id: branchOrderId },
+      select: {
+        id: true,
+        vendorId: true,
+        branchId: true,
+        status: true,
+        readyAt: true,
+        preparationStartedAt: true,
+        scheduledDate: true,
+        delayNotifiedAt: true,
+        deliveryWindow: { select: { startMinute: true } },
+        customerOrder: {
+          select: { customer: { select: { userId: true } } },
+        },
+      },
+    });
+    if (o.delayNotifiedAt) return false;
+    const delay = delayOf({
+      status: o.status,
+      readyAt: o.readyAt,
+      preparationStartedAt: o.preparationStartedAt,
+      scheduledDate: o.scheduledDate,
+      windowStartMinute: o.deliveryWindow?.startMinute ?? null,
+    });
+    if (!delay.late) return false;
+    await tx.branchOrder.update({
+      where: { id: o.id },
+      data: { delayNotifiedAt: new Date() },
+    });
+    await this.auditLog.record(
+      {
+        actorId: null,
+        correlationId: randomUUID(),
+        action: 'branch_order.delay_detected',
+        entityType: 'BranchOrder',
+        entityId: o.id,
+        afterState: {
+          causes: delay.causes,
+          late_since: delay.since?.toISOString() ?? null,
+          branch_id: o.branchId,
+        },
+      },
+      tx,
+    );
+    await this.notifyBranch(
+      tx,
+      o.vendorId,
+      o.branchId,
+      'branch_order.delayed',
+      {
+        branch_order_id: o.id,
+        vendor_id: o.vendorId,
+        branch_id: o.branchId,
+        causes: delay.causes,
+      },
+      o.customerOrder.customer.userId,
     );
     return true;
   }
@@ -419,12 +527,15 @@ export class FulfilmentExceptionSweepService
     branchId: string,
     eventType: string,
     payload: Record<string, unknown>,
+    /** 2026-11-25: never this user (the order's own customer, as staff) */
+    excludeUserId?: string,
   ): Promise<void> {
     const recipients = await tx.vendorUser.findMany({
       where: {
         vendorId,
         status: 'ACTIVE',
         OR: [{ role: 'OWNER' }, { role: 'BRANCH_EMPLOYEE', branchId }],
+        ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
       },
       select: { userId: true },
     });
