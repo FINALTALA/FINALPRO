@@ -31,7 +31,7 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
 import { BranchOrderDelayService } from './branch-order-delay.service';
-import { EMPLOYEE_CANCEL_REASON_CODES } from './cancel-reasons';
+import { EMPLOYEE_CANCEL_REASON_CODES, NOT_COLLECTED } from './cancel-reasons';
 import { delayDueAtFor } from './order-delay-deadline';
 
 /** 2026-11-25: the pickup-code guessing guard - wrong codes in a row before
@@ -556,6 +556,115 @@ export class BranchOrdersStaffController {
       this.prepActor(req, user),
       req.correlationId,
     );
+  }
+
+  // package C (2026-11-25): «إعادة القطع للمخزون» - an uncollected PICKUP
+  // order whose 7-day hold ended («انتهت مهلة الاستلام - بانتظار فحص الفرع»):
+  // after a member has checked the pieces are physically back, the EXISTING
+  // whole-order cancellation returns them to stock and closes the order
+  // (COD: CANCELLED; online: REFUNDED - so the owner's, like package B), reason
+  // NOT_COLLECTED, audited, the shopper told (the existing ORDER_CANCELLED).
+  // Never on one's own order. No fine, no ban.
+  @Post('branches/:branchId/orders/:branchOrderId/restock-uncollected')
+  @HttpCode(201)
+  @UseInterceptors(IdempotencyInterceptor)
+  async restockUncollected(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('branchOrderId') branchOrderId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    await this.requireActionableOrder(
+      vendorId,
+      branchId,
+      branchOrderId,
+      req,
+      user,
+    );
+    const result = await this.prisma.$transaction(async (tx) => {
+      const order = await this.lockAndRequireStatus(
+        tx,
+        vendorId,
+        branchId,
+        branchOrderId,
+        ['PREPARING'],
+      );
+      const hold = await tx.branchOrder.findUniqueOrThrow({
+        where: { id: branchOrderId },
+        select: {
+          fulfilmentMethod: true,
+          readyAt: true,
+          pickupExpiredAt: true,
+        },
+      });
+      if (
+        hold.fulfilmentMethod !== 'PICKUP' ||
+        !hold.readyAt ||
+        !hold.pickupExpiredAt
+      ) {
+        throw new ConflictException({
+          code: 'PICKUP_HOLD_NOT_EXPIRED',
+          message:
+            'Only a ready pickup order whose 7-day hold ended can be restocked',
+        });
+      }
+      await assertNotOwnBranchOrder(tx, branchOrderId, user.id);
+      if (
+        req.vendorMembership?.role === 'BRANCH_EMPLOYEE' &&
+        order.paymentMethod !== 'COD'
+      ) {
+        throw new ForbiddenException({
+          code: 'OWNER_CONFIRMATION_REQUIRED',
+          message:
+            'Closing an order paid online triggers a refund - the store owner must confirm it',
+        });
+      }
+      const r = await this.cancellation.cancelWholeOrder(
+        tx,
+        order,
+        user.id,
+        'STAFF',
+        null,
+        req.correlationId,
+      );
+      await tx.branchOrder.update({
+        where: { id: branchOrderId },
+        data: { cancellationReasonCode: NOT_COLLECTED },
+      });
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.cancelled_by_store',
+          entityType: 'BranchOrder',
+          entityId: branchOrderId,
+          afterState: {
+            reason_code: NOT_COLLECTED,
+            reason_note: null,
+            pieces_checked: true,
+            role: this.prepActor(req, user).role,
+            branch_id: branchId,
+            status_before: order.status,
+            payment_method: order.paymentMethod,
+            refunded_amount: r.refundedAmount.toNumber(),
+          },
+        },
+        tx,
+      );
+      await this.notifyCustomer(tx, branchOrderId, 'branch_order.cancelled', {
+        branch_order_id: branchOrderId,
+        vendor_id: vendorId,
+        branch_id: branchId,
+        item_id: null,
+      });
+      return r;
+    });
+    return {
+      id: branchOrderId,
+      order_closed: result.orderClosed,
+      refunded_amount: result.refundedAmount.toNumber(),
+    };
   }
 
   // PDR-026: "A branch employee marks Sent at hand-off." DELIVERY

@@ -140,6 +140,8 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/mark-ready',
   // 2026-11-25: «تسجيل سبب التأخير» on an existing (late) order - internal note, no new business
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/delay-reasons',
+  // package C: «إعادة القطع للمخزون» of an uncollected pickup order (existing order)
+  'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/restock-uncollected',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/mark-sent',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/mark-delivered',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/pickup-handover',

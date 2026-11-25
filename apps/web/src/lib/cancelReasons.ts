@@ -15,8 +15,11 @@ export const CANCEL_REASON_CODES = [
   "OTHER",
 ] as const;
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
+/** package C: + NOT_COLLECTED (an uncollected pickup order, set by «إعادة القطع للمخزون») */
+type StoredReason = CancelReasonCode | "NOT_COLLECTED";
 
-const TEAM: Record<CancelReasonCode, { ar: string; en: string }> = {
+const TEAM: Record<StoredReason, { ar: string; en: string }> = {
+  NOT_COLLECTED: { ar: "لم يُستلم خلال مهلة الاحتفاظ", en: "Not collected within the hold" },
   CUSTOMER_REQUEST: { ar: "العميلة طلبت الإلغاء", en: "The customer asked to cancel" },
   OUT_OF_STOCK: { ar: "القطعة غير متوفرة", en: "The item is not available" },
   ITEM_DAMAGED: { ar: "القطعة تالفة أو بها عيب", en: "The item is damaged or faulty" },
@@ -25,7 +28,8 @@ const TEAM: Record<CancelReasonCode, { ar: string; en: string }> = {
   OTHER: { ar: "سبب آخر", en: "Another reason" },
 };
 
-const SHOPPER: Record<CancelReasonCode, { ar: string; en: string }> = {
+const SHOPPER: Record<StoredReason, { ar: string; en: string }> = {
+  NOT_COLLECTED: { ar: "أُلغي الطلب لأنه لم يُستلم خلال مهلة الاحتفاظ (7 أيام من جاهزيته)، وأُعيدت القطع إلى الفرع.", en: "The order was cancelled because it was not collected within the hold (7 days from being ready), and the items went back to the branch." },
   CUSTOMER_REQUEST: { ar: "أُلغي الطلب بناءً على طلبكِ.", en: "The order was cancelled at your request." },
   OUT_OF_STOCK: { ar: "أُلغي الطلب لأن القطعة لم تعد متوفرة في الفرع.", en: "The order was cancelled because the item is no longer available at the branch." },
   ITEM_DAMAGED: { ar: "أُلغي الطلب لأن القطعة لم تجتز فحص الجودة في الفرع.", en: "The order was cancelled because the item did not pass the branch's quality check." },
@@ -34,8 +38,8 @@ const SHOPPER: Record<CancelReasonCode, { ar: string; en: string }> = {
   OTHER: { ar: "أُلغي الطلب من قِبل المتجر.", en: "The order was cancelled by the store." },
 };
 
-const known = (code: string | null | undefined): code is CancelReasonCode =>
-  !!code && (CANCEL_REASON_CODES as readonly string[]).includes(code);
+const known = (code: string | null | undefined): code is StoredReason =>
+  !!code && (code === "NOT_COLLECTED" || (CANCEL_REASON_CODES as readonly string[]).includes(code));
 
 export function cancelReasonLabel(code: string | null | undefined, lang: Lang): string | null {
   return known(code) ? TEAM[code][lang === "en" ? "en" : "ar"] : null;

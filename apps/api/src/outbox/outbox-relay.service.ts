@@ -239,6 +239,23 @@ const EVENT_TYPE_MAP: Record<string, EventMapping> = {
     targetType: 'BRANCH_ORDER',
     targetIdField: 'branch_order_id',
   },
+  // package C: an uncollected pickup order - day 3 / day 6 to the customer,
+  // day 7 to the store (owner + that branch's employees)
+  'branch_order.pickup_reminder': {
+    type: 'PICKUP_REMINDER',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.pickup_final_reminder': {
+    type: 'PICKUP_FINAL_REMINDER',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.pickup_expired': {
+    type: 'PICKUP_EXPIRED',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
   // PD-3 (decision 12): the order reached COMPLETED - its customer is
   // invited to review what they bought.
   'branch_order.review_invitation': {

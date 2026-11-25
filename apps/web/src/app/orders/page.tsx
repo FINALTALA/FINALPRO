@@ -35,6 +35,8 @@ registerTranslations({
     // «إدارة طلبات الفرع v2» phase 2: her pickup order is ready at the branch
     "ord.ready_for_pickup": "جاهز للاستلام",
     "ord.ready_for_pickup_hint": "طلبكِ جاهز في الفرع - اعرضي رمز الاستلام عند الوصول.",
+    "ord.pickup_hold": "يُحتفظ بطلبكِ في الفرع حتى {d}.",
+    "ord.pickup_expired": "انتهت مهلة الاحتفاظ بطلبكِ (7 أيام). يتحقق الفرع من الطلب الآن - تواصلي مع الفرع إن ما زلتِ تريدينه.",
     "ord.status.SENT": "أُرسل",
     "ord.status.DELIVERED": "تم التوصيل - بانتظار تأكيدك",
     "ord.status.PICKED_UP": "تم الاستلام",
@@ -106,6 +108,8 @@ registerTranslations({
     "ord.status.PREPARING": "Being prepared",
     "ord.ready_for_pickup": "Ready for pickup",
     "ord.ready_for_pickup_hint": "Your order is ready at the branch - show your pickup code when you arrive.",
+    "ord.pickup_hold": "Your order is held at the branch until {d}.",
+    "ord.pickup_expired": "The hold of your order ended (7 days). The branch is checking it now - contact the branch if you still want it.",
     "ord.status.SENT": "Sent",
     "ord.status.DELIVERED": "Delivered - awaiting your confirmation",
     "ord.status.PICKED_UP": "Picked up",
@@ -237,6 +241,9 @@ interface OrderDto {
   status: string;
   /** phase 2: her PICKUP order is ready at the branch (a flag only) */
   ready_for_pickup?: boolean;
+  /** package C: held until; the hold ended */
+  pickup_hold_until?: string | null;
+  pickup_expired?: boolean;
   fulfilment_method: string;
   payment_method: string;
   delivery_attempt_count: number;
@@ -510,7 +517,14 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
                   <span className="badge badge-active">{t(`ord.status.${o.status}`) === `ord.status.${o.status}` ? o.status : t(`ord.status.${o.status}`)}</span>
                 )}
               </div>
-              {o.ready_for_pickup && <p className="customer-order-ready-hint" role="note">{t("ord.ready_for_pickup_hint")}</p>}
+              {o.ready_for_pickup && !o.pickup_expired && <p className="customer-order-ready-hint" role="note">{t("ord.ready_for_pickup_hint")}</p>}
+              {/* package C: how long it is held / the hold ended */}
+              {o.ready_for_pickup && !o.pickup_expired && o.pickup_hold_until && (
+                <p className="muted customer-order-detail" data-testid="order-pickup-hold">
+                  {fmt(t("ord.pickup_hold"), { d: new Intl.DateTimeFormat(lang === "en" ? "en-GB" : "ar", { dateStyle: "full" }).format(new Date(o.pickup_hold_until)) })}
+                </p>
+              )}
+              {o.pickup_expired && <p className="customer-order-ready-hint" role="note" data-testid="order-pickup-expired">{t("ord.pickup_expired")}</p>}
 
               <div className="customer-order-overview">
               <div className="customer-order-items" style={{ marginTop: 10 }}>

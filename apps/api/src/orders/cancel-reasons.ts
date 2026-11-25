@@ -15,6 +15,13 @@ export const CANCEL_REASON_CODES = [
 ] as const;
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
 
+/** package C: the reason the system's «إعادة القطع للمخزون» stores for an
+ * uncollected pickup order - never chosen in the cancel dialog. */
+export const NOT_COLLECTED = 'NOT_COLLECTED' as const;
+export const PICKUP_HOLD_DAYS = 7;
+export const PICKUP_REMINDER_DAY = 3;
+export const PICKUP_FINAL_REMINDER_DAY = 6;
+
 /**
  * «سياسة الإلغاء الآمنة» (2026-11-25, package B): the operational reasons a
  * BRANCH EMPLOYEE may cancel with - and only a cash-on-delivery order before

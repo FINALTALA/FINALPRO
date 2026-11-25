@@ -21,6 +21,7 @@ import {
 import {
   CANCEL_REASON_CODES,
   EMPLOYEE_CANCEL_REASON_CODES,
+  PICKUP_HOLD_DAYS,
 } from './cancel-reasons';
 import {
   delayOf,
@@ -101,6 +102,7 @@ const ORDER_STATUSES = new Set([
 
 const BUCKET = Prisma.sql`CASE
     WHEN bo.status = 'PLACED' THEN 'new'
+    WHEN bo.status = 'PREPARING' AND bo."readyAt" IS NOT NULL AND bo."pickupExpiredAt" IS NOT NULL THEN 'attention'
     WHEN bo.status = 'PREPARING' AND bo."readyAt" IS NOT NULL THEN 'ready'
     WHEN bo.status = 'PREPARING' THEN 'preparing'
     WHEN bo.status = 'SENT' THEN 'with_courier'
@@ -460,7 +462,14 @@ export class BranchOrderQueueService {
           branch_id: o.branchId,
           branch_name: o.branch.name,
           status: o.status,
-          bucket: bucketOf(o.status, o.notReceivedReportedAt, o.readyAt),
+          bucket: bucketOf(
+            o.status,
+            o.notReceivedReportedAt,
+            o.readyAt,
+            o.pickupExpiredAt,
+          ),
+          // package C: the 7-day pickup hold ended (the branch checks it)
+          pickup_expired_at: o.pickupExpiredAt?.toISOString() ?? null,
           fulfilment_method: o.fulfilmentMethod,
           payment_method: o.paymentMethod,
           created_at: o.createdAt.toISOString(),
@@ -635,7 +644,20 @@ export class BranchOrderQueueService {
       id: o.id,
       number: o.id.slice(0, 8),
       status: o.status,
-      bucket: bucketOf(o.status, o.notReceivedReportedAt, o.readyAt),
+      bucket: bucketOf(
+        o.status,
+        o.notReceivedReportedAt,
+        o.readyAt,
+        o.pickupExpiredAt,
+      ),
+      // package C: held 7 days from «جاهز»; then «انتهت مهلة الاستلام»
+      pickup_hold_until:
+        o.fulfilmentMethod === 'PICKUP' && o.status === 'PREPARING' && o.readyAt
+          ? new Date(
+              o.readyAt.getTime() + PICKUP_HOLD_DAYS * 86_400_000,
+            ).toISOString()
+          : null,
+      pickup_expired_at: o.pickupExpiredAt?.toISOString() ?? null,
       fulfilment_method: o.fulfilmentMethod,
       payment_method: o.paymentMethod,
       created_at: o.createdAt.toISOString(),
@@ -904,11 +926,13 @@ function bucketOf(
   status: string,
   notReceivedReportedAt: Date | null,
   readyAt: Date | null,
+  pickupExpiredAt: Date | null = null,
 ): QueueTab {
   switch (status) {
     case 'PLACED':
       return 'new';
     case 'PREPARING':
+      if (readyAt && pickupExpiredAt) return 'attention';
       return readyAt ? 'ready' : 'preparing';
     case 'SENT':
       return 'with_courier';
@@ -961,7 +985,8 @@ export interface QueueAction {
     | 'mark_ready'
     | 'record_delay_reason'
     | 'item_unavailable'
-    | 'item_damaged';
+    | 'item_damaged'
+    | 'restock_uncollected';
   primary?: boolean;
   /** mark_ready: the mandatory checklist items still missing (none = it can be done) */
   missing?: string[];
@@ -994,6 +1019,8 @@ export function allowedActions(
     prepChecks?: { itemKey: string }[];
     /** 2026-11-25: «متأخر الآن» (order-delay.rule.ts) */
     lateNow?: boolean;
+    /** package C: the 7-day pickup hold ended */
+    pickupExpiredAt?: Date | null;
   },
   ownOrder: boolean,
   viewerRole: string = 'OWNER',
@@ -1042,8 +1069,21 @@ export function allowedActions(
       } else {
         if (o.fulfilmentMethod === 'DELIVERY')
           a.push({ key: 'mark_sent', primary: true });
-        if (o.fulfilmentMethod === 'PICKUP')
-          a.push({ key: 'pickup_handover', primary: true });
+        if (o.fulfilmentMethod === 'PICKUP') {
+          if (o.pickupExpiredAt) {
+            // package C: after checking the pieces are back in the branch;
+            // the shopper may still come for it until then
+            if (!ownOrder)
+              a.push({
+                key: 'restock_uncollected',
+                primary: true,
+                ...(ownerRequired ? { owner_required: true } : {}),
+              });
+            a.push({ key: 'pickup_handover', primary: ownOrder });
+          } else {
+            a.push({ key: 'pickup_handover', primary: true });
+          }
+        }
       }
       if (!ownOrder) {
         // package B: «قطعة غير متوفرة» / «قطعة تالفة» - the whole order is
@@ -1094,7 +1134,10 @@ type EventKind =
   | 'ready'
   | 'delay_detected'
   | 'delay_reason'
-  | 'cancel_details';
+  | 'cancel_details'
+  | 'pickup_reminder'
+  | 'pickup_final_reminder'
+  | 'pickup_expired';
 
 /** A closed list: an audit action not named here is never shown. */
 function eventKind(action: string): EventKind | null {
@@ -1132,6 +1175,13 @@ function eventKind(action: string): EventKind | null {
     // 2026-11-25: the store's cancellation decision (structured reason)
     case 'branch_order.cancelled_by_store':
       return 'cancel_details';
+    // package C: the pickup hold (system)
+    case 'branch_order.pickup_reminder_sent':
+      return 'pickup_reminder';
+    case 'branch_order.pickup_final_reminder_sent':
+      return 'pickup_final_reminder';
+    case 'branch_order.pickup_expired':
+      return 'pickup_expired';
     default:
       return action.startsWith('branch_order.integrity') ? 'integrity' : null;
   }

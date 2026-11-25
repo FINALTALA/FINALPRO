@@ -20,6 +20,11 @@ import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
 import { delayOf, SQL_IS_LATE_NOW, SQL_WINDOW_START } from './order-delay.rule';
 import { delayDueAtFor } from './order-delay-deadline';
+import {
+  PICKUP_FINAL_REMINDER_DAY,
+  PICKUP_HOLD_DAYS,
+  PICKUP_REMINDER_DAY,
+} from './cancel-reasons';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -106,6 +111,9 @@ export class FulfilmentExceptionSweepService
     deliveryFailureTimeouts: new SweepBackoff(),
     orderDelays: new SweepBackoff(),
     delayDeadlines: new SweepBackoff(),
+    pickupReminders: new SweepBackoff(),
+    pickupFinalReminders: new SweepBackoff(),
+    pickupExpiry: new SweepBackoff(),
   };
   /** TB-11: the last tick's per-step results (tests read it). */
   lastTick: SweepStepResult[] = [];
@@ -141,6 +149,8 @@ export class FulfilmentExceptionSweepService
       // may have changed), then «متأخر الآن» - the branch is told once
       await this.sweepDelayDeadlines(),
       await this.sweepOrderDelays(),
+      // package C: an uncollected pickup order (day 3, day 6, day 7)
+      ...(await this.sweepPickupHold()),
     ];
     this.lastTick = steps;
     logSweepTick(this.logger, steps, startedAt);
@@ -281,6 +291,158 @@ export class FulfilmentExceptionSweepService
       processItem: (id) =>
         sweepTransaction(this.prisma, (tx) => this.notifyDelayOnce(tx, id)),
     });
+  }
+
+  /** «عدم استلام طلب الاستلام» (2026-11-25, package C): a ready PICKUP order
+   * (PREPARING + readyAt) is held PICKUP_HOLD_DAYS days. Day 3: a reminder to
+   * the shopper; day 6: the last reminder; day 7: «انتهت مهلة الاستلام -
+   * بانتظار فحص الفرع» (pickupExpiredAt) + the store is told. Each once per
+   * order (a column set in the same transaction, under the row lock), each
+   * audited (system). Nothing is cancelled or returned to stock here - a
+   * member confirms «إعادة القطع للمخزون» after checking the pieces. An
+   * order already past day 7 when first seen gets only the day-7 step. */
+  private async sweepPickupHold(): Promise<SweepStepResult[]> {
+    const due = (days: number) =>
+      Prisma.sql`bo."readyAt" <= (now() AT TIME ZONE 'UTC') - make_interval(days => ${days}::int)`;
+    const notYet = (days: number) =>
+      Prisma.sql`bo."readyAt" > (now() AT TIME ZONE 'UTC') - make_interval(days => ${days}::int)`;
+    const open = Prisma.sql`bo.status = 'PREPARING' AND bo."fulfilmentMethod" = 'PICKUP'
+        AND bo."readyAt" IS NOT NULL AND bo."pickupExpiredAt" IS NULL`;
+    const step = (
+      name: 'pickupReminders' | 'pickupFinalReminders' | 'pickupExpiry',
+      where: Prisma.Sql,
+      process: (tx: Prisma.TransactionClient, id: string) => Promise<boolean>,
+    ) =>
+      runSweepStep({
+        step: name,
+        logger: this.logger,
+        backoff: this.backoff[name],
+        findCandidates: async (excluded) =>
+          (
+            await this.prisma.$queryRaw<{ id: string }[]>`
+        SELECT bo.id FROM branch_orders bo
+        WHERE ${open} AND ${where} AND bo.id <> ALL(${excluded}::text[])
+        ORDER BY bo."readyAt" ASC
+        LIMIT ${BATCH_LIMIT}`
+          ).map((r) => r.id),
+        processItem: (id) =>
+          sweepTransaction(this.prisma, (tx) => process(tx, id)),
+      });
+    return [
+      await step(
+        'pickupReminders',
+        Prisma.sql`bo."pickupReminderSentAt" IS NULL AND ${due(PICKUP_REMINDER_DAY)} AND ${notYet(PICKUP_FINAL_REMINDER_DAY)}`,
+        (tx, id) => this.pickupHoldOnce(tx, id, 'reminder'),
+      ),
+      await step(
+        'pickupFinalReminders',
+        Prisma.sql`bo."pickupFinalReminderSentAt" IS NULL AND ${due(PICKUP_FINAL_REMINDER_DAY)} AND ${notYet(PICKUP_HOLD_DAYS)}`,
+        (tx, id) => this.pickupHoldOnce(tx, id, 'final'),
+      ),
+      await step('pickupExpiry', due(PICKUP_HOLD_DAYS), (tx, id) =>
+        this.pickupHoldOnce(tx, id, 'expired'),
+      ),
+    ];
+  }
+
+  private async pickupHoldOnce(
+    tx: Prisma.TransactionClient,
+    id: string,
+    stage: 'reminder' | 'final' | 'expired',
+  ): Promise<boolean> {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM branch_orders WHERE id = ${id} FOR UPDATE SKIP LOCKED`;
+    if (locked.length === 0) return false;
+    const o = await tx.branchOrder.findUniqueOrThrow({
+      where: { id },
+      select: {
+        vendorId: true,
+        branchId: true,
+        status: true,
+        fulfilmentMethod: true,
+        readyAt: true,
+        pickupReminderSentAt: true,
+        pickupFinalReminderSentAt: true,
+        pickupExpiredAt: true,
+        customerOrder: { select: { customer: { select: { userId: true } } } },
+      },
+    });
+    if (
+      o.status !== 'PREPARING' ||
+      o.fulfilmentMethod !== 'PICKUP' ||
+      !o.readyAt ||
+      o.pickupExpiredAt
+    )
+      return false;
+    const age = Date.now() - o.readyAt.getTime();
+    const day = 86_400_000;
+    const holdUntil = new Date(o.readyAt.getTime() + PICKUP_HOLD_DAYS * day);
+    const payload = {
+      branch_order_id: id,
+      vendor_id: o.vendorId,
+      branch_id: o.branchId,
+    };
+    if (stage === 'reminder') {
+      if (o.pickupReminderSentAt || age < PICKUP_REMINDER_DAY * day)
+        return false;
+      await tx.branchOrder.update({
+        where: { id },
+        data: { pickupReminderSentAt: new Date() },
+      });
+    } else if (stage === 'final') {
+      if (o.pickupFinalReminderSentAt || age < PICKUP_FINAL_REMINDER_DAY * day)
+        return false;
+      await tx.branchOrder.update({
+        where: { id },
+        data: { pickupFinalReminderSentAt: new Date() },
+      });
+    } else {
+      if (age < PICKUP_HOLD_DAYS * day) return false;
+      await tx.branchOrder.update({
+        where: { id },
+        data: { pickupExpiredAt: new Date() },
+      });
+    }
+    await this.auditLog.record(
+      {
+        actorId: null,
+        correlationId: randomUUID(),
+        action:
+          stage === 'reminder'
+            ? 'branch_order.pickup_reminder_sent'
+            : stage === 'final'
+              ? 'branch_order.pickup_final_reminder_sent'
+              : 'branch_order.pickup_expired',
+        entityType: 'BranchOrder',
+        entityId: id,
+        afterState: {
+          hold_until: holdUntil.toISOString(),
+          branch_id: o.branchId,
+        },
+      },
+      tx,
+    );
+    if (stage === 'expired') {
+      // the store checks the pieces (not the shopper, who sees it on her order)
+      await this.notifyBranch(
+        tx,
+        o.vendorId,
+        o.branchId,
+        'branch_order.pickup_expired',
+        payload,
+        o.customerOrder.customer.userId,
+      );
+    } else {
+      await this.notifyCustomer(
+        tx,
+        id,
+        stage === 'reminder'
+          ? 'branch_order.pickup_reminder'
+          : 'branch_order.pickup_final_reminder',
+        payload,
+      );
+    }
+    return true;
   }
 
   /** «وعد التجهيز» (2026-11-25): keeps `delayDueAt` of every open order (not

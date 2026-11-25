@@ -93,6 +93,19 @@ export const NOTIFICATION_TYPES_AFTER_TB26: Record<
     audience: 'STORE',
     migration: '20261202120000_order_delays',
   },
+  // package C: the uncollected pickup order
+  PICKUP_REMINDER: {
+    audience: 'CUSTOMER',
+    migration: '20261205120000_pickup_not_collected',
+  },
+  PICKUP_FINAL_REMINDER: {
+    audience: 'CUSTOMER',
+    migration: '20261205120000_pickup_not_collected',
+  },
+  PICKUP_EXPIRED: {
+    audience: 'STORE',
+    migration: '20261205120000_pickup_not_collected',
+  },
 };
 
 /** Every type of the CURRENT schema: TB-26's, plus the ones added after it. */

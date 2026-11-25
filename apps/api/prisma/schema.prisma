@@ -1353,6 +1353,12 @@ enum NotificationType {
   /// order's own branch's active employees) - once per order, the first time
   /// the delay sweep finds it late now. Never to the customer.
   ORDER_DELAYED
+  /// package C (2026-11-25): to the customer - her pickup order is waiting
+  /// (day 3) / the last day to collect it (day 6); to the store - the 7-day
+  /// hold ended, the branch should check the pieces (day 7).
+  PICKUP_REMINDER
+  PICKUP_FINAL_REMINDER
+  PICKUP_EXPIRED
 }
 
 /// TB-12.2: the kinds of platform alert an administrator can subscribe to.
@@ -3273,7 +3279,7 @@ model BranchOrder {
   /// «نافذة إلغاء أوضح» (2026-11-25): the structured reason the owner / branch
   /// employee chose when cancelling the WHOLE order (CUSTOMER_REQUEST |
   /// OUT_OF_STOCK | ITEM_DAMAGED | CUSTOMER_UNREACHABLE | DUPLICATE_ORDER |
-  /// OTHER; CHECK in SQL). The shopper reads a fixed message for it - never
+  /// OTHER | NOT_COLLECTED (package C); CHECK in SQL). The shopper reads a fixed message for it - never
   /// the team's own text (cancellationReason). Null on older / other
   /// cancellations (no backfill).
   cancellationReasonCode             String?
@@ -3289,6 +3295,14 @@ model BranchOrder {
   /// successful hand-over. The code itself is never stored anywhere else.
   pickupCodeFailedAttempts           Int         @default(0)
   pickupCodeLockedUntil              DateTime?
+  /// «عدم استلام طلب الاستلام» (2026-11-25, package C): a ready PICKUP order
+  /// is held 7 days from readyAt. The day-3 and day-6 reminders to the shopper
+  /// and the day-7 «انتهت مهلة الاستلام - بانتظار فحص الفرع» sub-state (still
+  /// PREPARING + readyAt; nothing returned to stock until a member confirms
+  /// «إعادة القطع للمخزون»). Set once each by the fulfilment exception sweep.
+  pickupReminderSentAt               DateTime?
+  pickupFinalReminderSentAt          DateTime?
+  pickupExpiredAt                    DateTime?
 
   items   BranchOrderItem[]
   refunds BranchOrderRefund[]

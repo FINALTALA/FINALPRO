@@ -33,6 +33,8 @@ export interface QueueRow {
   is_late: boolean;
   /** 2026-11-25: since when it is «متأخر الآن» (null when not late) */
   late_since?: string | null;
+  /** package C: the 7-day pickup hold ended */
+  pickup_expired_at?: string | null;
   customer_short: string | null;
   phone_last4: string;
   item_count: number;
@@ -67,7 +69,8 @@ export type ActionKey =
   | "mark_ready"
   | "record_delay_reason"
   | "item_unavailable"
-  | "item_damaged";
+  | "item_damaged"
+  | "restock_uncollected";
 export interface QueueAction {
   key: ActionKey;
   primary?: boolean;
@@ -107,6 +110,9 @@ export interface OrderDetail {
   due_at: string | null;
   is_late: boolean;
   late_since?: string | null;
+  /** package C: held until (ready pickup); the hold ended */
+  pickup_hold_until?: string | null;
+  pickup_expired_at?: string | null;
   /** 2026-11-25: «متأخر الآن» and the team's delay reasons (store only) */
   delay?: OrderDelay;
   customer: { name: string | null; phone: string };
@@ -332,6 +338,8 @@ const ACTION_PATH: Partial<Record<ActionKey, string>> = {
   approve_refund: "approve-refund",
   cancel: "cancel",
   mark_ready: "mark-ready",
+  // package C
+  restock_uncollected: "restock-uncollected",
 };
 export function runOrderAction(vendorId: string, branchId: string, id: string, action: ActionKey, body: Record<string, unknown> = {}) {
   const path = ACTION_PATH[action];

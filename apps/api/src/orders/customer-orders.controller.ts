@@ -10,6 +10,7 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
+import { PICKUP_HOLD_DAYS } from './cancel-reasons';
 import { Request } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
@@ -124,6 +125,19 @@ function orderDto(o: OrderRow) {
       o.fulfilmentMethod === 'PICKUP' &&
       o.status === 'PREPARING' &&
       o.readyAt !== null,
+    // package C: held 7 days from «جاهز»; after that the branch checks it
+    pickup_hold_until:
+      o.fulfilmentMethod === 'PICKUP' &&
+      o.status === 'PREPARING' &&
+      o.readyAt !== null
+        ? new Date(
+            o.readyAt.getTime() + PICKUP_HOLD_DAYS * 86_400_000,
+          ).toISOString()
+        : null,
+    pickup_expired:
+      o.fulfilmentMethod === 'PICKUP' &&
+      o.status === 'PREPARING' &&
+      o.pickupExpiredAt !== null,
     fulfilment_method: o.fulfilmentMethod,
     payment_method: o.paymentMethod,
     delivery_attempt_count: o.deliveryAttemptCount,

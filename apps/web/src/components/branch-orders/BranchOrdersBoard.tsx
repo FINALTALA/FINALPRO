@@ -681,9 +681,10 @@ function OrdersQueueBoard({ vendorId, branchId }: { vendorId: string; branchId: 
             const slot = r.scheduled_date && r.window ? `${shortDay(r.scheduled_date, lang)} · ${hours}` : null;
             const slotFull = r.scheduled_date && r.window ? `${dayLabel(r.scheduled_date, lang)} · ${hours}` : undefined;
             // phase 2: a ready order says so - «جاهز للاستلام» / «جاهز للإرسال»
-            const ready = r.is_ready === true;
-            const statusFull = ready ? t(`bo.ready.${r.fulfilment_method}`) : t(statusKey(r.status));
-            const statusShort = !ready && SHORT_STATUS.has(r.status) ? t(`bo.short.${r.status}`) : null;
+            const expired = Boolean(r.pickup_expired_at);
+            const ready = r.is_ready === true && !expired;
+            const statusFull = expired ? t("bo.pickup.expired") : ready ? t(`bo.ready.${r.fulfilment_method}`) : t(statusKey(r.status));
+            const statusShort = expired ? t("bo.short.expired") : !ready && SHORT_STATUS.has(r.status) ? t(`bo.short.${r.status}`) : null;
             // cash on delivery, still open: what to collect (both roles); otherwise
             // the owner sees the order's total, the employee no amount at all
             const collect = r.payment_method === "COD" && r.bucket !== "done" && r.amount_due !== null ? r.amount_due : null;

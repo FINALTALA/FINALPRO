@@ -163,8 +163,8 @@ function PickupCodeField({
   );
 }
 
-type Dialog = null | "pickup_handover" | "cancel" | "mark_delivered" | "mark_delivery_failed" | "approve_refund" | "owner_required";
-const DIALOG_ACTIONS: ActionKey[] = ["pickup_handover", "cancel", "mark_delivered", "mark_delivery_failed", "approve_refund"];
+type Dialog = null | "pickup_handover" | "cancel" | "mark_delivered" | "mark_delivery_failed" | "approve_refund" | "owner_required" | "restock_uncollected";
+const DIALOG_ACTIONS: ActionKey[] = ["pickup_handover", "cancel", "mark_delivered", "mark_delivery_failed", "approve_refund", "restock_uncollected"];
 
 export default function OrderDetailView({
   vendorId,
@@ -217,6 +217,8 @@ export default function OrderDetailView({
   /** 2026-11-25: the clearer cancel dialog - 1 = the reason, 2 = what will happen + confirm */
   const [cancelStep, setCancelStep] = useState<1 | 2>(1);
   const [cancelCode, setCancelCode] = useState<CancelReasonCode | null>(null);
+  /** package C: «تحققتُ من وجود القطع» before «إعادة القطع للمخزون» */
+  const [piecesChecked, setPiecesChecked] = useState(false);
 
   // (a different order mounts a new view - the parent keys it by the order id)
   useEffect(() => {
@@ -319,6 +321,7 @@ export default function OrderDetailView({
       return;
     }
     if (DIALOG_ACTIONS.includes(a.key)) {
+      if (a.key === "restock_uncollected") setPiecesChecked(false);
       if (a.key === "cancel") {
         setCancelStep(1);
         setCancelCode(null);
@@ -498,6 +501,15 @@ export default function OrderDetailView({
                 </div>
               )}
             </div>
+          )}
+          {/* package C: the pickup hold */}
+          {order.pickup_expired_at ? (
+            <div className="bo-warn" role="status" data-testid="bo-pickup-expired">
+              <strong>{t("bo.pickup.expired")}</strong>
+              <p className="bo-pickup-lead">{fillBo(t("bo.pickup.expired_lead"), { date: exactTime(order.pickup_expired_at, lang) })}</p>
+            </div>
+          ) : (
+            order.pickup_hold_until && <p className="bo-muted" data-testid="bo-pickup-hold">{fillBo(t("bo.pickup.hold"), { date: exactTime(order.pickup_hold_until, lang) })}</p>
           )}
           {order.not_received.open && (
             <p className="bo-warn">
@@ -916,6 +928,55 @@ export default function OrderDetailView({
           </Modal>
         );
       })()}
+
+      {dialog === "restock_uncollected" && (
+        <Modal title={fillBo(t("bo.restock.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-restock">
+          <p>{t("bo.restock.lead")}</p>
+          <dl className="bo-cancel-effects" data-testid="bo-restock-effects">
+            <div>
+              <dt>{t("bo.cancel.e.stock")}</dt>
+              <dd>{order.item_count === 1 ? t("bo.cancel.stock_one") : fillBo(t("bo.cancel.stock_n"), { n: order.item_count })}</dd>
+            </div>
+            <div>
+              <dt>{t("bo.cancel.e.payment")}</dt>
+              <dd>
+                {order.payment.method !== "ONLINE"
+                  ? t("bo.cancel.pay_cod")
+                  : isOwner && order.payment.total !== undefined
+                    ? fillBo(t("bo.cancel.pay_online_amount"), { amount: money((order.payment.total ?? 0) - (order.payment.refunded ?? 0), lang) })
+                    : t("bo.cancel.pay_online")}
+              </dd>
+            </div>
+            <div>
+              <dt>{t("bo.cancel.e.customer")}</dt>
+              <dd>{fillBo(t("bo.restock.shopper"), { m: cancelShopperMessage("NOT_COLLECTED", lang) ?? "" })}</dd>
+            </div>
+          </dl>
+          <label className="bo-cancel-opt">
+            <input type="checkbox" checked={piecesChecked} onChange={(e) => { setPiecesChecked(e.target.checked); setError(null); }} data-testid="bo-restock-checked" />
+            <span>{t("bo.restock.checked")}</span>
+          </label>
+          {dialogError}
+          <div className="bo-row bo-dialog-actions">
+            <button
+              type="button"
+              className="bo-btn bo-btn-danger"
+              disabled={busy !== null}
+              aria-busy={busy === "restock_uncollected"}
+              onClick={() => {
+                if (!piecesChecked) return setError(t("bo.restock.need_check"));
+                void run("restock_uncollected");
+              }}
+              data-testid="bo-restock-submit"
+            >
+              {t("bo.restock.confirm")}
+            </button>
+            <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={() => { setDialog(null); setError(null); }}>
+              {t("bo.close")}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {dialog === "owner_required" && (
         <Modal title={t("bo.owner_required.title")} busy={false} onClose={() => setDialog(null)} testId="bo-owner-required">

@@ -38,6 +38,9 @@ export type NotificationType =
   // worded for either reader.
   | "PREP_REMINDER"
   | "ORDER_DELAYED"
+  | "PICKUP_REMINDER"
+  | "PICKUP_FINAL_REMINDER"
+  | "PICKUP_EXPIRED"
   | "SLOT_MISSED"
   | "ORDER_CANCELLED"
   | "ORDER_RESCHEDULED"
@@ -96,6 +99,9 @@ export const NOTIFICATION_TITLES: Record<NotificationType, Words> = {
   FOLLOWED_STORE_DISCOUNT: { ar: "خصم جديد من متجر تتابعينه", en: "New discount from a store you follow" },
   PREP_REMINDER: { ar: "تذكير: طلب يجب تجهيزه قريباً", en: "Reminder: an order needs preparing soon" },
   ORDER_DELAYED: { ar: "طلب متأخر في فرعك: لم يصبح جاهزاً في وقته", en: "An order in your branch is running late" },
+  PICKUP_REMINDER: { ar: "تذكير: طلبكِ ينتظركِ في الفرع", en: "Reminder: your order is waiting at the branch" },
+  PICKUP_FINAL_REMINDER: { ar: "تذكير أخير: غداً آخر يوم لاستلام طلبكِ", en: "Last reminder: tomorrow is the last day to collect your order" },
+  PICKUP_EXPIRED: { ar: "طلب لم يُستلم: انتهت مهلة الاستلام ويحتاج فحص الفرع", en: "An order was not collected: the hold ended and the branch should check it" },
   SLOT_MISSED: { ar: "لم يُجهَّز الطلب في موعده", en: "An order wasn't ready on time" },
   ORDER_CANCELLED: { ar: "أُلغي طلب", en: "An order was cancelled" },
   ORDER_RESCHEDULED: { ar: "تم اختيار موعد توصيل جديد لطلب", en: "A new delivery time was chosen for an order" },
@@ -338,7 +344,8 @@ export function notificationHref(
       n.type === "ORDER_RESCHEDULED" ||
       n.type === "REFUND_REQUESTED" ||
       n.type === "PREP_REMINDER" ||
-      n.type === "ORDER_DELAYED")
+      n.type === "ORDER_DELAYED" ||
+      n.type === "PICKUP_EXPIRED")
   ) {
     return branchOrders ?? (n.vendor_id ? `/vendor/${n.vendor_id}/orders` : "/account");
   }
