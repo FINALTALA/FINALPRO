@@ -11,6 +11,7 @@ import { VendorMembership } from '../auth/vendor-membership.guard';
 import { legacyVariantBarcode, normalizeBarcode } from '../common/barcode.util';
 import { IdempotencyCompletionService } from '../common/idempotency/idempotency-completion.service';
 import {
+  claimLowStockAlert,
   crossesIntoLowStock,
   enqueueLowStockAlert,
 } from '../common/low-stock-alert.util';
@@ -710,7 +711,8 @@ export class StoreSalesService {
         const after = updated[0].quantity - updated[0].reservedQuantity;
         // 2026-11-22: the owner's safety threshold first (1-3 only as a fallback)
         if (
-          crossesIntoLowStock(before, after, updated[0].safetyStockThreshold)
+          crossesIntoLowStock(before, after, updated[0].safetyStockThreshold) &&
+          (await claimLowStockAlert(tx, branchId, l.offerVariantId))
         ) {
           await enqueueLowStockAlert(tx, this.outbox, {
             vendorId,

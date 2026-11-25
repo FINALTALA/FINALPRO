@@ -36,6 +36,8 @@
  */
 export const BRANCH_ARCHIVED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements',
+  // 2026-11-25: «تصحيح إدخال خاطئ» is a new stock movement too.
+  'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements/:movementId/correct',
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/confirm-count',
   'PUT vendors/:vendorId/branches/:branchId/stock/:offerVariantId/safety-stock',
   'POST vendors/:vendorId/branches/:branchId/staff-invites',

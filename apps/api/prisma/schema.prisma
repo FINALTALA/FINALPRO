@@ -2565,6 +2565,16 @@ model BranchStock {
   /// migration - no backfill) means "never physically confirmed",
   /// itself `is_stale` by definition, not an absent/assumed fact.
   lastPhysicalCountAt  DateTime?
+  /// «سلامة المخزون» (2026-11-25): units promised (open orders + holds)
+  /// that a real count did NOT find on the shelf. physical = quantity +
+  /// units of open orders - shortageQuantity. CHECK >= 0, and only while
+  /// quantity = reservedQuantity (nothing free); a BEFORE UPDATE trigger
+  /// covers it first with any unit that becomes free (migration
+  /// 20261206120000_stock_integrity, src/inventory/stock-integrity.ts).
+  shortageQuantity     Int          @default(0)
+  /// The low-stock alert latch: set when the alert is sent, cleared by the
+  /// same trigger on a real rise above the threshold (or a new threshold).
+  lowStockAlertedAt    DateTime?
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 
@@ -2619,6 +2629,10 @@ enum StockMovementReason {
   /// positive, linked to the BranchOrder. Written in the same transaction
   /// as the existing restock; changes nothing else.
   ORDER_CANCEL_RESTOCK
+  /// «سلامة المخزون» (2026-11-25): «تصحيح إدخال خاطئ» - the opposite of
+  /// part or all of one earlier MANUAL line (correctsMovementId); the
+  /// original line is never edited or deleted.
+  ENTRY_CORRECTION
 }
 
 /// Sprint 6 (RB-INV-003, PDR-021): "Manual non-sale stock reductions
@@ -2661,6 +2675,16 @@ model StockMovement {
   /// EXCHANGE_FULFILLED).
   returnId          String?
   return            Return?             @relation(fields: [returnId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// 2026-11-25: ENTRY_CORRECTION only (CHECK) - the manual line it reverses.
+  correctsMovementId String?
+  correctsMovement   StockMovement?     @relation("StockMovementCorrection", fields: [correctsMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  corrections        StockMovement[]    @relation("StockMovementCorrection")
+  /// 2026-11-25: INTERNAL_USE only - SAMPLE_PHOTO | GIFT | STAFF_USE |
+  /// TEMP_TRANSFER | OTHER (CHECK); NULL on older lines.
+  outCategory       String?
+  /// 2026-11-25: the line's shortage right after this movement (written by
+  /// a trigger from the stock row; NULL on older lines).
+  shortageAfter     Int?
   createdAt         DateTime            @default(now())
 
   /// The in-store sale line this movement sold, or the line whose void
@@ -2671,6 +2695,7 @@ model StockMovement {
   @@index([vendorId, branchId, offerVariantId])
   @@index([branchOrderId])
   @@index([returnId])
+  @@index([correctsMovementId])
   /// the branch stock line's log, newest first (paginated)
   @@index([branchId, offerVariantId, createdAt(sort: Desc), id(sort: Desc)], map: "stock_movements_ledger_idx")
   @@index([createdAt])

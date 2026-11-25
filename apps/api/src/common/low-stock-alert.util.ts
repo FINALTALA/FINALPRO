@@ -32,6 +32,28 @@ export function isLowNow(available: number, threshold = 0): boolean {
   return threshold > 0 ? available <= threshold : available <= 3;
 }
 
+/**
+ * «سلامة المخزون» (2026-11-25): the alert's latch - true only for the FIRST
+ * crossing since the line was last really above its threshold. Set here,
+ * atomically; cleared only by the stock row's own trigger when the line
+ * really rises above the threshold (a quantity increase) or the owner
+ * changes the threshold. A released checkout hold lifts the available
+ * number without re-arming it, so an abandoned checkout followed by another
+ * one never sends the same low-stock alert twice.
+ */
+export async function claimLowStockAlert(
+  tx: Prisma.TransactionClient,
+  branchId: string,
+  offerVariantId: string,
+): Promise<boolean> {
+  const claimed = await tx.$queryRaw<{ id: string }[]>`
+    UPDATE branch_stock SET "lowStockAlertedAt" = now()
+    WHERE "branchId" = ${branchId} AND "offerVariantId" = ${offerVariantId}
+      AND "lowStockAlertedAt" IS NULL
+    RETURNING id`;
+  return claimed.length > 0;
+}
+
 export async function enqueueLowStockAlert(
   tx: Prisma.TransactionClient,
   outbox: OutboxEventService,

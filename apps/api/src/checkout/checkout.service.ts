@@ -119,7 +119,10 @@ import {
 } from '../fulfilment/fulfilment-eligibility.service';
 import { SizeGuidesService } from '../size-guides/size-guides.service';
 import { assertCartLinesWithinLimit } from '../cart/cart-line-limit';
-import { crossesIntoLowStock } from '../common/low-stock-alert.util';
+import {
+  claimLowStockAlert,
+  crossesIntoLowStock,
+} from '../common/low-stock-alert.util';
 import {
   RESERVATION_UNITS_LIMIT,
   lockCustomerCheckout,
@@ -933,7 +936,12 @@ export class CheckoutService {
               select: { safetyStockThreshold: true },
             });
           if (
-            crossesIntoLowStock(available, afterReserve, safetyStockThreshold)
+            crossesIntoLowStock(
+              available,
+              afterReserve,
+              safetyStockThreshold,
+            ) &&
+            (await claimLowStockAlert(tx, g.branchId, item.offerVariantId))
           ) {
             await this.enqueueLowStockNotification(
               tx,
@@ -1021,7 +1029,10 @@ export class CheckoutService {
       offerVariantId: string;
       quantity: number;
     }[],
-    lockedStock: Map<string, { id: string; reservedQuantity: number }>,
+    lockedStock: Map<
+      string,
+      { id: string; quantity: number; reservedQuantity: number }
+    >,
   ): Promise<void> {
     for (const item of items) {
       const deleted = await tx.checkoutReservationItem.deleteMany({
@@ -1035,11 +1046,15 @@ export class CheckoutService {
       );
       const stock = lockedStock.get(key);
       if (!stock) continue;
-      await tx.branchStock.update({
+      // «سلامة المخزون» (2026-11-25): read back - a released hold on a line
+      // with a shortage covers it first (the stock row's trigger)
+      const written = await tx.branchStock.update({
         where: { id: stock.id },
         data: { reservedQuantity: { decrement: item.quantity } },
+        select: { quantity: true, reservedQuantity: true },
       });
-      stock.reservedQuantity -= item.quantity;
+      stock.quantity = written.quantity;
+      stock.reservedQuantity = written.reservedQuantity;
     }
   }
 

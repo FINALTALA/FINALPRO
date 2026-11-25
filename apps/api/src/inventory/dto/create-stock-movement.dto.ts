@@ -38,6 +38,19 @@ export const MANUAL_MOVEMENT_REASONS = [
 ] as const;
 export type ManualMovementReason = (typeof MANUAL_MOVEMENT_REASONS)[number];
 
+// «سلامة المخزون» (2026-11-25): a non-sale taking-out (INTERNAL_USE) always
+// carries one of these categories; OTHER needs a real explanation. A
+// temporary move to another branch is only a category here - never a formal
+// transfer (nothing is received automatically at the other branch).
+export const OUT_CATEGORIES = [
+  'SAMPLE_PHOTO',
+  'GIFT',
+  'STAFF_USE',
+  'TEMP_TRANSFER',
+  'OTHER',
+] as const;
+export type OutCategory = (typeof OUT_CATEGORIES)[number];
+
 export class CreateStockMovementDto {
   @IsIn([...MANUAL_MOVEMENT_REASONS, 'SALE'])
   reason!: ManualMovementReason | 'SALE';
@@ -67,4 +80,9 @@ export class CreateStockMovementDto {
   @IsNotEmpty()
   @MaxLength(1000)
   reason_note!: string;
+
+  /** INTERNAL_USE only (required there): the taking-out's category. */
+  @IsOptional()
+  @IsIn([...OUT_CATEGORIES])
+  out_category?: OutCategory;
 }

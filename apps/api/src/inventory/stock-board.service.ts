@@ -10,6 +10,8 @@ import {
 } from '../platform-admin/cursor.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { saleNumberLabel } from '../store-pos/store-sales.service';
+import { affectedOrders, physicalOf } from './stock-integrity';
+import { correctionRight } from './stock-line-write.service';
 
 /**
  * «إدارة مخزون الفرع v1» (2026-11-22): the branch's stock board, one line's
@@ -22,17 +24,33 @@ import { saleNumberLabel } from '../store-pos/store-sales.service';
  *   out of stock: available <= 0
  *   low:          available > 0 and at or below the owner's threshold, or
  *                 1-3 while no threshold is set (the alert's own rule)
- *   not counted lately: there is stock and no physical count in 7 days
+ *   not counted lately: there are pieces and no physical count in 7 days
+ *   short (2026-11-25): a count found fewer pieces than are promised
+ * The words physical / in open orders / reserved / shortage are defined
+ * once in stock-integrity.ts.
  */
 const STALE_DAYS = 7;
-export const BOARD_FILTERS = ['all', 'low', 'out', 'stale'] as const;
+export const BOARD_FILTERS = [
+  'all',
+  'low',
+  'out',
+  'stale',
+  'shortage',
+] as const;
 export type BoardFilter = (typeof BOARD_FILTERS)[number];
 
 const AVAILABLE = Prisma.sql`(COALESCE(bs.quantity, 0) - COALESCE(bs."reservedQuantity", 0))`;
 const THRESHOLD = Prisma.sql`COALESCE(bs."safetyStockThreshold", 0)`;
 const IS_OUT = Prisma.sql`(${AVAILABLE} <= 0)`;
 const IS_LOW = Prisma.sql`(${AVAILABLE} > 0 AND ((${THRESHOLD} > 0 AND ${AVAILABLE} <= ${THRESHOLD}) OR (${THRESHOLD} = 0 AND ${AVAILABLE} <= 3)))`;
-const IS_STALE = Prisma.sql`(COALESCE(bs.quantity, 0) > 0 AND (bs."lastPhysicalCountAt" IS NULL OR bs."lastPhysicalCountAt" < now() - make_interval(days => ${STALE_DAYS})))`;
+const SHORTAGE = Prisma.sql`COALESCE(bs."shortageQuantity", 0)`;
+const OPEN = Prisma.sql`COALESCE(oo.n, 0)`;
+const PHYSICAL = Prisma.sql`(COALESCE(bs.quantity, 0) + ${OPEN} - ${SHORTAGE})`;
+const IS_STALE = Prisma.sql`(${PHYSICAL} > 0 AND (bs."lastPhysicalCountAt" IS NULL OR bs."lastPhysicalCountAt" < now() - make_interval(days => ${STALE_DAYS})))`;
+const IS_SHORT = Prisma.sql`(${SHORTAGE} > 0)`;
+const LINE_COLUMNS = Prisma.sql`ov.id AS variant_id, COALESCE(bs.quantity, 0)::int AS quantity,
+  COALESCE(bs."reservedQuantity", 0)::int AS reserved, ${THRESHOLD}::int AS threshold,
+  bs."lastPhysicalCountAt" AS counted_at, ${SHORTAGE}::int AS shortage, ${OPEN}::int AS open`;
 
 interface BoardSqlRow {
   variant_id: string;
@@ -40,6 +58,8 @@ interface BoardSqlRow {
   reserved: number;
   threshold: number;
   counted_at: Date | null;
+  shortage: number;
+  open: number;
 }
 
 function likeEscape(s: string) {
@@ -73,6 +93,14 @@ export class StockBoardService {
       FROM offer_variants ov
       JOIN vendor_offers vo ON vo.id = ov."vendorOfferId"
       LEFT JOIN branch_stock bs ON bs."offerVariantId" = ov.id AND bs."branchId" = ${branchId}
+      LEFT JOIN (
+        SELECT boi."offerVariantId" AS vid, sum(boi.quantity)::int AS n
+        FROM branch_order_items boi
+        JOIN branch_orders bo ON bo.id = boi."branchOrderId"
+        WHERE bo."vendorId" = ${vendorId} AND bo."branchId" = ${branchId}
+          AND bo.status IN ('PLACED', 'PREPARING') AND boi."cancelledAt" IS NULL
+        GROUP BY boi."offerVariantId"
+      ) oo ON oo.vid = ov.id
       WHERE ${Prisma.join([Prisma.sql`ov."vendorId" = ${vendorId}`, ...where], ' AND ')}`;
   }
 
@@ -96,11 +124,10 @@ export class StockBoardService {
     if (filter === 'low') where.push(IS_LOW);
     if (filter === 'out') where.push(IS_OUT);
     if (filter === 'stale') where.push(IS_STALE);
+    if (filter === 'shortage') where.push(IS_SHORT);
 
     const rows = await this.prisma.$queryRaw<BoardSqlRow[]>`
-      SELECT ov.id AS variant_id, COALESCE(bs.quantity, 0)::int AS quantity,
-        COALESCE(bs."reservedQuantity", 0)::int AS reserved, ${THRESHOLD}::int AS threshold,
-        bs."lastPhysicalCountAt" AS counted_at
+      SELECT ${LINE_COLUMNS}
       ${this.base(vendorId, branchId, where)}
       ORDER BY vo."titleAr" ASC, vo.id ASC, ov."createdAt" ASC, ov.id ASC
       LIMIT ${limit + 1} OFFSET ${offset}`;
@@ -112,12 +139,14 @@ export class StockBoardService {
         low: number;
         out: number;
         stale: number;
+        short: number;
       }[]
     >`
-      SELECT COALESCE(sum(COALESCE(bs.quantity, 0)), 0)::int AS pieces, count(*)::int AS lines,
+      SELECT COALESCE(sum(${PHYSICAL}), 0)::int AS pieces, count(*)::int AS lines,
         (count(*) FILTER (WHERE ${IS_LOW}))::int AS low,
         (count(*) FILTER (WHERE ${IS_OUT}))::int AS out,
-        (count(*) FILTER (WHERE ${IS_STALE}))::int AS stale
+        (count(*) FILTER (WHERE ${IS_STALE}))::int AS stale,
+        (count(*) FILTER (WHERE ${IS_SHORT}))::int AS short
       ${this.base(vendorId, branchId, [])}`;
 
     let pinned: BoardSqlRow | null = null;
@@ -129,9 +158,7 @@ export class StockBoardService {
         });
       }
       const found = await this.prisma.$queryRaw<BoardSqlRow[]>`
-        SELECT ov.id AS variant_id, COALESCE(bs.quantity, 0)::int AS quantity,
-          COALESCE(bs."reservedQuantity", 0)::int AS reserved, ${THRESHOLD}::int AS threshold,
-          bs."lastPhysicalCountAt" AS counted_at
+        SELECT ${LINE_COLUMNS}
         ${this.base(vendorId, branchId, [Prisma.sql`ov.id = ${query.variant}`])}`;
       pinned = found[0] ?? null;
     }
@@ -148,6 +175,7 @@ export class StockBoardService {
         low: sum.low,
         out: sum.out,
         stale: sum.stale,
+        shortage: sum.short,
       },
       items: page.map((r) => views.get(r.variant_id)!),
       next_cursor: rows.length > limit ? String(offset + limit) : null,
@@ -222,25 +250,50 @@ export class StockBoardService {
     return out;
   }
 
-  /** One line: the board's row plus what open orders hold of it. */
-  async detail(vendorId: string, branchId: string, offerVariantId: string) {
+  /**
+   * One line: the board's row (physical / in open orders / reserved /
+   * available / shortage) and, while a count found fewer pieces than are
+   * promised, the shortage notice: the store OWNER gets the open orders of
+   * this line, oldest first, each marked covered or not (the pieces on the
+   * shelf go to the oldest orders first); a branch employee gets the
+   * operational warning and the counts only - deciding about those orders
+   * is the owner's. Read only.
+   */
+  async detail(
+    vendorId: string,
+    branchId: string,
+    offerVariantId: string,
+    role: string | null = null,
+  ) {
     const found = await this.prisma.$queryRaw<BoardSqlRow[]>`
-      SELECT ov.id AS variant_id, COALESCE(bs.quantity, 0)::int AS quantity,
-        COALESCE(bs."reservedQuantity", 0)::int AS reserved, ${THRESHOLD}::int AS threshold,
-        bs."lastPhysicalCountAt" AS counted_at
+      SELECT ${LINE_COLUMNS}
       ${this.base(vendorId, branchId, [Prisma.sql`ov.id = ${offerVariantId}`])}`;
     const views = await this.views(vendorId, found);
-    // read only: units of this line in this branch's orders not yet handed
-    // over (new / preparing) - already taken from the quantity at checkout;
-    // nothing about holds or orders changes
-    const [prep] = await this.prisma.$queryRaw<{ n: number }[]>`
-      SELECT COALESCE(sum(boi.quantity), 0)::int AS n
-      FROM branch_order_items boi
-      JOIN branch_orders bo ON bo.id = boi."branchOrderId"
-      WHERE bo."vendorId" = ${vendorId} AND bo."branchId" = ${branchId}
-        AND boi."offerVariantId" = ${offerVariantId}
-        AND bo.status IN ('PLACED', 'PREPARING') AND boi."cancelledAt" IS NULL`;
-    return { ...views.get(offerVariantId)!, in_open_orders: prep.n };
+    const view = views.get(offerVariantId)!;
+    let shortage: {
+      quantity: number;
+      affected_orders: number;
+      uncovered_orders: number;
+      orders: ReturnType<typeof affectedOrders> extends Promise<infer T>
+        ? T | null
+        : never;
+    } | null = null;
+    if (view.shortage_quantity > 0) {
+      const orders = await affectedOrders(
+        this.prisma,
+        vendorId,
+        branchId,
+        offerVariantId,
+        view.physical_quantity,
+      );
+      shortage = {
+        quantity: view.shortage_quantity,
+        affected_orders: orders.length,
+        uncovered_orders: orders.filter((o) => !o.is_covered).length,
+        orders: role === 'OWNER' ? orders : null,
+      };
+    }
+    return { ...view, shortage };
   }
 
   /** The line's stock log, newest first (keyset pages). */
@@ -249,6 +302,10 @@ export class StockBoardService {
     branchId: string,
     offerVariantId: string,
     query: { cursor?: string; limit?: string },
+    viewer: { userId: string; role: string | null } = {
+      userId: '',
+      role: null,
+    },
   ) {
     const limit = parseLimit(query.limit, 50);
     const cursor = decodeCursor(query.cursor, [isIsoDateString, isUuidLike]);
@@ -279,6 +336,9 @@ export class StockBoardService {
         actorRole: true,
         branchOrderId: true,
         returnId: true,
+        outCategory: true,
+        correctsMovementId: true,
+        shortageAfter: true,
         actor: {
           select: { customerProfile: { select: { displayName: true } } },
         },
@@ -292,6 +352,17 @@ export class StockBoardService {
     });
     const page = rows.slice(0, limit);
     const last = page[page.length - 1];
+    // 2026-11-25: how much of each line on this page was corrected so far
+    const corrected = new Map<string, number>();
+    if (page.length > 0) {
+      const sums = await this.prisma.$queryRaw<{ id: string; n: number }[]>`
+        SELECT "correctsMovementId" AS id, sum(abs("quantityDelta"))::int AS n
+        FROM stock_movements
+        WHERE "correctsMovementId" IN (${Prisma.join(page.map((m) => m.id))})
+        GROUP BY "correctsMovementId"`;
+      for (const r of sums) corrected.set(r.id, r.n);
+    }
+    const now = Date.now();
     return {
       items: page.map((m) => {
         const role = m.actorRole;
@@ -336,6 +407,13 @@ export class StockBoardService {
           note: m.reasonNote,
           actor,
           reference,
+          out_category: m.outCategory,
+          shortage_after: m.shortageAfter,
+          corrects_movement_id: m.correctsMovementId,
+          corrected_quantity: corrected.get(m.id) ?? 0,
+          correction: correctionView(
+            correctionRight(m, corrected.get(m.id) ?? 0, viewer, now),
+          ),
         };
       }),
       next_cursor:
@@ -344,6 +422,21 @@ export class StockBoardService {
           : null,
     };
   }
+}
+
+/** What the viewer may do with a log line: correct up to `remaining`, or
+ * why not (for the screen's words). Lines no one can correct say nothing. */
+function correctionView(r: {
+  allowed: boolean;
+  remaining: number;
+  blocked: string | null;
+}) {
+  if (r.blocked === 'NOT_CORRECTABLE') return null;
+  return {
+    allowed: r.allowed,
+    remaining: r.remaining,
+    blocked: r.allowed ? null : r.blocked,
+  };
 }
 
 function lineView(
@@ -367,6 +460,7 @@ function lineView(
   imageUrl: string | null,
 ) {
   const available = r.quantity - r.reserved;
+  const physical = physicalOf(r.quantity, r.open, r.shortage);
   const counted = r.counted_at ? new Date(r.counted_at) : null;
   return {
     offer_variant_id: v.id,
@@ -383,14 +477,21 @@ function lineView(
     store_barcode: v.storeInventoryBarcode,
     image_url: imageUrl,
     quantity: r.quantity,
+    /** live checkout holds (kept under its old name) */
     reserved_quantity: r.reserved,
     available_quantity: available,
+    // 2026-11-25: the counted words (stock-integrity.ts)
+    physical_quantity: physical,
+    in_open_orders: r.open,
+    reserved_total: r.open + r.reserved,
+    shortage_quantity: r.shortage,
+    is_short: r.shortage > 0,
     safety_stock_threshold: r.threshold,
     last_physical_count_at: counted?.toISOString() ?? null,
     is_out: available <= 0,
     is_low: isLowNow(available, r.threshold),
     is_stale:
-      r.quantity > 0 &&
+      physical > 0 &&
       (counted === null ||
         counted.getTime() < Date.now() - STALE_DAYS * 24 * 3600_000),
   };

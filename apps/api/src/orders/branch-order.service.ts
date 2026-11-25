@@ -6,6 +6,7 @@ import {
 import { BranchOrderStatus, Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { OutboxEventService } from '../outbox/outbox-event.service';
+import { capShortageAfterLeave } from '../inventory/stock-integrity';
 import { canTransition } from './branch-order-state-machine';
 
 /**
@@ -101,6 +102,40 @@ export class BranchOrderService {
       },
       tx,
     );
+    // «سلامة المخزون» (2026-11-25): the order's pieces just left the branch
+    // (sent / handed over). A line's shortage can never exceed what is still
+    // promised there - capped, audited, `quantity` untouched.
+    if (
+      (current.status === 'PLACED' || current.status === 'PREPARING') &&
+      (to === 'SENT' || to === 'PICKED_UP')
+    ) {
+      const capped = await capShortageAfterLeave(
+        tx,
+        updated.vendorId,
+        updated.branchId,
+        branchOrderId,
+      );
+      for (const c of capped) {
+        await this.auditLog.record(
+          {
+            actorId,
+            correlationId,
+            action: 'branch_stock.shortage_reduced_after_handover',
+            entityType: 'BranchOrder',
+            entityId: branchOrderId,
+            beforeState: {
+              offer_variant_id: c.offerVariantId,
+              shortage: c.before,
+            },
+            afterState: {
+              offer_variant_id: c.offerVariantId,
+              shortage: c.after,
+            },
+          },
+          tx,
+        );
+      }
+    }
     // PD-3 (decision 12): every path to COMPLETED (staff hand-over,
     // the customer's own confirmation, the 72h auto-confirm) passes
     // here, so the review invitation is written once, atomically with

@@ -46,11 +46,13 @@ import {
 import { Prisma } from '../../generated/prisma/client';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import {
+  claimLowStockAlert,
   crossesIntoLowStock,
   enqueueLowStockAlert,
 } from '../common/low-stock-alert.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { ConfirmPhysicalCountDto } from './dto/confirm-physical-count.dto';
+import { CorrectStockMovementDto } from './dto/correct-stock-movement.dto';
 import { CreateStockMovementDto } from './dto/create-stock-movement.dto';
 import { SetSafetyStockThresholdDto } from './dto/set-safety-stock-threshold.dto';
 import {
@@ -58,6 +60,11 @@ import {
   StockLedgerQueryDto,
 } from './dto/stock-board-query.dto';
 import { StockBoardService } from './stock-board.service';
+import { assertMovementIdentity } from './stock-integrity';
+import {
+  StockLineWriteService,
+  movementView,
+} from './stock-line-write.service';
 
 const STALE_AFTER_MS = 7 * 24 * 60 * 60 * 1000; // Sprint 18a (NFR-STALE-001): 7 days, manual-count only - no API/feed freshness source exists yet.
 
@@ -181,31 +188,9 @@ function enrichedStockDto(
   };
 }
 
-function movementDto(m: {
-  id: string;
-  vendorId: string;
-  branchId: string;
-  offerVariantId: string;
-  quantityDelta: number;
-  resultingQuantity: number;
-  reason: string;
-  reasonNote: string;
-  actorId: string | null;
-  createdAt: Date;
-}) {
-  return {
-    id: m.id,
-    vendor_id: m.vendorId,
-    branch_id: m.branchId,
-    offer_variant_id: m.offerVariantId,
-    quantity_delta: m.quantityDelta,
-    resulting_quantity: m.resultingQuantity,
-    reason: m.reason,
-    reason_note: m.reasonNote,
-    actor_id: m.actorId,
-    created_at: m.createdAt.toISOString(),
-  };
-}
+// «سلامة المخزون» (2026-11-25): one movement shape for every endpoint (now
+// with the out category, the corrected line and the shortage after it).
+const movementDto = movementView;
 
 // Sprint 6 (RB-INV-002/003/005, PDR-020/021): branch-level stock and
 // its movement log. Every route here has both :vendorId and :branchId,
@@ -235,6 +220,7 @@ export class InventoryController {
     private readonly idempotencyCompletion: IdempotencyCompletionService,
     private readonly outbox: OutboxEventService,
     private readonly board: StockBoardService,
+    private readonly lineWriter: StockLineWriteService,
   ) {}
 
   private async requireBranch(vendorId: string, branchId: string) {
@@ -426,10 +412,16 @@ export class InventoryController {
     @Param('vendorId') vendorId: string,
     @Param('branchId') branchId: string,
     @Param('offerVariantId') offerVariantId: string,
+    @Req() req: Request,
   ) {
     await this.requireBranch(vendorId, branchId);
     await this.requireOfferVariant(vendorId, offerVariantId);
-    return this.board.detail(vendorId, branchId, offerVariantId);
+    return this.board.detail(
+      vendorId,
+      branchId,
+      offerVariantId,
+      req.vendorMembership?.role ?? null,
+    );
   }
 
   // The line's stock log, newest first, paginated: every movement - manual,
@@ -440,10 +432,15 @@ export class InventoryController {
     @Param('branchId') branchId: string,
     @Param('offerVariantId') offerVariantId: string,
     @Query() query: StockLedgerQueryDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
   ) {
     await this.requireBranch(vendorId, branchId);
     await this.requireOfferVariant(vendorId, offerVariantId);
-    return this.board.ledger(vendorId, branchId, offerVariantId, query);
+    return this.board.ledger(vendorId, branchId, offerVariantId, query, {
+      userId: user.id,
+      role: req.vendorMembership?.role ?? null,
+    });
   }
 
   @Get(':vendorId/branches/:branchId/stock/:offerVariantId')
@@ -534,11 +531,43 @@ export class InventoryController {
       });
     }
     const reason = dto.reason;
-    // COUNT_CORRECTION from the screen: the counted quantity and the one the
-    // count started from; the difference is the server's. The older signed
-    // quantity_delta stays accepted for a count only (existing callers).
+    // «سلامة المخزون» (2026-11-25): a loss and a non-sale taking-out always
+    // say why; a taking-out always has its category, «سبب آخر» explained.
+    const note = dto.reason_note.trim();
+    if ((reason === 'LOSS' || reason === 'INTERNAL_USE') && note.length < 3) {
+      throw new BadRequestException({
+        code: 'REASON_NOTE_REQUIRED',
+        message: 'A loss or a taking-out needs a note',
+      });
+    }
+    if (dto.out_category !== undefined && reason !== 'INTERNAL_USE') {
+      throw new BadRequestException({
+        code: 'OUT_CATEGORY_NOT_ALLOWED',
+        message: 'Only a non-sale taking-out has a category',
+      });
+    }
+    if (reason === 'INTERNAL_USE') {
+      if (dto.out_category === undefined) {
+        throw new BadRequestException({
+          code: 'OUT_CATEGORY_REQUIRED',
+          message:
+            'Choose why the pieces left: sample / photo, gift, staff use, temporary move to a branch, or another reason',
+        });
+      }
+      if (dto.out_category === 'OTHER' && note.length < 10) {
+        throw new BadRequestException({
+          code: 'OUT_CATEGORY_NOTE_REQUIRED',
+          message: 'Explain the other reason (at least 10 characters)',
+        });
+      }
+    }
+    // COUNT_CORRECTION from the screen: the counted pieces and the PHYSICAL
+    // number the screen showed (open orders' pieces behind the counter
+    // included) - the line is set by its physical count, with a shortage
+    // when fewer pieces are found than are promised (StockLineWriteService).
+    // The older signed quantity_delta stays accepted for a count only
+    // (existing callers) on the older path below.
     let delta: number;
-    let expected: number | null = null;
     if (reason === 'COUNT_CORRECTION' && dto.counted_quantity !== undefined) {
       if (dto.expected_quantity === undefined) {
         throw new BadRequestException({
@@ -552,15 +581,20 @@ export class InventoryController {
           message: 'Send the counted quantity, not a difference',
         });
       }
-      expected = dto.expected_quantity;
-      delta = dto.counted_quantity - dto.expected_quantity;
-      if (delta === 0) {
-        throw new ConflictException({
-          code: 'COUNT_NO_DIFFERENCE',
-          message:
-            'The count matches the stock - confirm the count instead (confirm-count)',
-        });
-      }
+      return this.lineWriter.count(
+        {
+          vendorId,
+          branchId,
+          offerVariantId,
+          userId: user.id,
+          role: req.vendorMembership?.role ?? null,
+          correlationId: req.correlationId,
+          idempotencyClaimId: req.idempotencyClaimId,
+        },
+        dto.counted_quantity,
+        dto.expected_quantity,
+        dto.reason_note,
+      );
     } else {
       if (dto.quantity_delta === undefined) {
         throw new BadRequestException({
@@ -590,12 +624,6 @@ export class InventoryController {
         });
       }
     }
-    const recountNeeded = () =>
-      new ConflictException({
-        code: 'STOCK_CHANGED_RECOUNT',
-        message:
-          'The stock changed since the count began - count this line again',
-      });
     // the low-stock alert decision of a decrease (DAMAGE / LOSS / INTERNAL_USE)
     let lowStock: { before: number; after: number; threshold: number } | null =
       null;
@@ -634,11 +662,19 @@ export class InventoryController {
           siblingBranchIds: siblingBranches.map((b) => b.id),
         });
         resultingQuantity = restock.targetStock.quantity;
-        // a count: the stock it started from must still be there (else the
-        // whole transaction - the restock included - is rolled back)
-        if (expected !== null && resultingQuantity - delta !== expected) {
-          throw recountNeeded();
-        }
+        // «سلامة المخزون»: the row as written - a shortage is covered first
+        const [w] = await tx.$queryRaw<
+          { reservedQuantity: number; shortageQuantity: number }[]
+        >`SELECT "reservedQuantity", "shortageQuantity" FROM branch_stock WHERE id = ${restock.targetStock.id}`;
+        assertMovementIdentity(
+          restock.previous ?? { quantity: 0, shortage: 0 },
+          {
+            quantity: resultingQuantity,
+            held: w.reservedQuantity,
+            shortage: w.shortageQuantity,
+          },
+          delta,
+        );
         restockBefore = restock.before;
         restockAfter = restock.after;
       } else {
@@ -664,30 +700,29 @@ export class InventoryController {
           {
             quantity: number;
             reservedQuantity: number;
+            shortageQuantity: number;
             safetyStockThreshold: number;
           }[]
         >`
-          SELECT quantity, "reservedQuantity", "safetyStockThreshold" FROM branch_stock
+          SELECT quantity, "reservedQuantity", "shortageQuantity", "safetyStockThreshold" FROM branch_stock
           WHERE "branchId" = ${branchId} AND "offerVariantId" = ${offerVariantId}
         `;
-        if (expected !== null) {
-          if (current.quantity !== expected) throw recountNeeded();
-          // a count never goes below what open orders hold
-          if (current.quantity + delta < current.reservedQuantity) {
-            throw new ConflictException({
-              code: 'COUNT_BELOW_RESERVED',
-              message:
-                'The counted quantity is below what open orders hold for this line',
-            });
-          }
-        }
-        const updated = await tx.$queryRaw<{ id: string; quantity: number }[]>`
+        // a decrease takes only what is free (never a promised piece; a
+        // count is how a missing promised piece is recorded)
+        const updated = await tx.$queryRaw<
+          {
+            id: string;
+            quantity: number;
+            reservedQuantity: number;
+            shortageQuantity: number;
+          }[]
+        >`
           UPDATE branch_stock
           SET quantity = quantity + ${delta}, "updatedAt" = now()
           WHERE "branchId" = ${branchId}
             AND "offerVariantId" = ${offerVariantId}
             AND quantity + ${delta} - "reservedQuantity" >= 0
-          RETURNING id, quantity
+          RETURNING id, quantity, "reservedQuantity", "shortageQuantity"
         `;
         if (
           reason === 'DAMAGE' ||
@@ -709,6 +744,15 @@ export class InventoryController {
               'This movement would take branch stock below zero - not applied',
           });
         }
+        assertMovementIdentity(
+          { quantity: current.quantity, shortage: current.shortageQuantity },
+          {
+            quantity: updated[0].quantity,
+            held: updated[0].reservedQuantity,
+            shortage: updated[0].shortageQuantity,
+          },
+          delta,
+        );
         resultingQuantity = updated[0].quantity;
       }
 
@@ -724,6 +768,8 @@ export class InventoryController {
           actorId: user.id,
           // 2026-11-22: the actor's store role at this moment (the stock log)
           actorRole: req.vendorMembership?.role ?? null,
+          // 2026-11-25: a taking-out's category
+          outCategory: reason === 'INTERNAL_USE' ? dto.out_category : null,
         },
       });
 
@@ -819,7 +865,12 @@ export class InventoryController {
       // again while it stays there; 1-3 only while no threshold is set)
       if (
         lowStock &&
-        crossesIntoLowStock(lowStock.before, lowStock.after, lowStock.threshold)
+        crossesIntoLowStock(
+          lowStock.before,
+          lowStock.after,
+          lowStock.threshold,
+        ) &&
+        (await claimLowStockAlert(tx, branchId, offerVariantId))
       ) {
         await enqueueLowStockAlert(tx, this.outbox, {
           vendorId,
@@ -840,6 +891,51 @@ export class InventoryController {
     });
 
     return body;
+  }
+
+  // «سلامة المخزون وتصحيح الحركات» (2026-11-25): «تصحيح إدخال خاطئ» - a NEW
+  // line opposite to (part of) one earlier MANUAL line of this colour x size
+  // of this branch; the original is never edited or deleted. A branch
+  // employee: only her own entry, within 24 hours; the owner: any manual
+  // entry, any time. Never an order / return / sale / hold line.
+  @BlockWhenSuspended()
+  @BlockWhenBranchArchived()
+  @Post(
+    ':vendorId/branches/:branchId/stock/:offerVariantId/movements/:movementId/correct',
+  )
+  @HttpCode(201)
+  @UseInterceptors(IdempotencyInterceptor)
+  async correctMovement(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('offerVariantId') offerVariantId: string,
+    @Param('movementId') movementId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: CorrectStockMovementDto,
+    @Req() req: Request,
+  ) {
+    await this.requireBranch(vendorId, branchId);
+    await this.requireOfferVariant(vendorId, offerVariantId);
+    if (!isUuidLike(movementId)) {
+      throw new NotFoundException({
+        code: 'STOCK_MOVEMENT_NOT_FOUND',
+        message: 'No such stock line on this colour and size of this branch',
+      });
+    }
+    return this.lineWriter.correct(
+      {
+        vendorId,
+        branchId,
+        offerVariantId,
+        userId: user.id,
+        role: req.vendorMembership?.role ?? null,
+        correlationId: req.correlationId,
+        idempotencyClaimId: req.idempotencyClaimId,
+      },
+      movementId,
+      dto.quantity,
+      dto.reason_note,
+    );
   }
 
   // Sprint 18a (review-round fix): a dedicated, explicit "I physically

@@ -227,11 +227,15 @@ export async function lockAndSweepStockRowAssumingReservationsLocked(
   await tx.checkoutReservationItem.deleteMany({
     where: { id: { in: expired.map((e) => e.id) } },
   });
-  await tx.branchStock.update({
+  // «سلامة المخزون» (2026-11-25): read back - a released hold on a line with
+  // a shortage covers it first (the stock row's trigger), so `quantity` may
+  // have changed too.
+  const written = await tx.branchStock.update({
     where: { id: stock.id },
     data: { reservedQuantity: { decrement: releasedQty } },
+    select: { quantity: true, reservedQuantity: true },
   });
-  return { ...stock, reservedQuantity: stock.reservedQuantity - releasedQty };
+  return { ...stock, ...written };
 }
 
 /**
@@ -404,7 +408,12 @@ export interface RestockMutation {
 }
 
 export interface RestockMutationResult {
+  /** The target row AS WRITTEN (read back from the update - so a
+   * shortage the stock row's trigger covered is already reflected). */
   targetStock: LockedStock;
+  /** «سلامة المخزون» (2026-11-25): the target row just before this write
+   * (null: the row did not exist) - for the stock equation check. */
+  previous: { quantity: number; shortage: number } | null;
   /** Only set when this mutation carried `siblingBranchIds`. */
   before?: number;
   after?: number;
@@ -581,9 +590,10 @@ export async function lockOffersWideForRestock(
       offerVariantId: string;
       quantity: number;
       reservedQuantity: number;
+      shortageQuantity: number;
     }[]
   >`
-    SELECT id, "branchId", "offerVariantId", quantity, "reservedQuantity"
+    SELECT id, "branchId", "offerVariantId", quantity, "reservedQuantity", "shortageQuantity"
     FROM branch_stock
     WHERE ("branchId", "offerVariantId") IN (${Prisma.join(pairs)})
     ORDER BY "branchId", "offerVariantId"
@@ -635,17 +645,21 @@ export async function lockOffersWideForRestock(
       // (if any) above - never two separate writes to reservedQuantity,
       // which would risk the second overwriting the first.
       reservedQuantity += m.reservedQuantityDelta ?? 0;
-      await tx.branchStock.update({
+      // «سلامة المخزون» (2026-11-25): the row as written - the stock row's
+      // trigger may have covered a shortage with freed units, so the result
+      // is read back, never assumed to be `before + delta`.
+      const written = await tx.branchStock.update({
         where: { id: existingTarget.id },
         data: {
           quantity: { increment: m.quantityDelta },
           reservedQuantity,
         },
+        select: { quantity: true, reservedQuantity: true },
       });
       targetStock = {
         id: existingTarget.id,
-        quantity: existingTarget.quantity + m.quantityDelta,
-        reservedQuantity,
+        quantity: written.quantity,
+        reservedQuantity: written.reservedQuantity,
       };
     } else {
       if (m.quantityDelta < 0) {
@@ -674,7 +688,17 @@ export async function lockOffersWideForRestock(
         (before ?? 0) - (existingTarget?.quantity ?? 0) + targetStock.quantity;
     }
 
-    results.set(tKey, { targetStock, before, after });
+    results.set(tKey, {
+      targetStock,
+      previous: existingTarget
+        ? {
+            quantity: existingTarget.quantity,
+            shortage: existingTarget.shortageQuantity,
+          }
+        : null,
+      before,
+      after,
+    });
   }
 
   return results;

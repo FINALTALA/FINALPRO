@@ -184,3 +184,27 @@ textarea.sk-input { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   .sk * { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* ---- «سلامة المخزون» (2026-11-25): shortage, categories, corrections */
+.sk-chip.is-shortage b { color: #8a2b20; }
+.sk-badge.is-short { background: #8a2b20; color: #fff; }
+.sk-badge.is-ok { background: #e7f3ec; color: #1f5e3a; }
+.sk-num-split { display: block; margin-block-start: 2px; font-size: 0.72rem; font-weight: 600; color: var(--wz-muted); }
+/* a sixth summary chip («نقص», only while a line is short) keeps one row on a wide board */
+@container (min-width: 860px) {
+  .sk-summary:has(> li:nth-child(6)) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+.sk-numbers > .is-short { border-color: #d9a39b; background: #fbecea; }
+.sk-numbers > .is-short dd { color: #8a2b20; }
+.sk-short { margin-block-start: 12px; padding: 10px 12px; border: 1px solid #d9a39b; border-radius: 12px; background: #fdf4f2; }
+.sk-short p { margin: 4px 0; font-size: 0.88rem; }
+.sk-short-orders { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 4px; }
+.sk-short-orders li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 6px 8px; border-radius: 8px; background: var(--wz-paper); border: 1px solid var(--wz-line); font-size: 0.86rem; }
+.sk-short-orders li.is-uncovered { border-color: #d9a39b; }
+.sk-short-orders .sk-badge { margin-inline-start: auto; }
+.sk-hint-box { margin: 4px 0; padding: 8px 10px; border-radius: 10px; background: var(--wz-sand-soft); color: var(--wz-sand-ink); font-size: 0.86rem; }
+.sk-short-preview { margin: 4px 0; padding: 8px 10px; border-radius: 10px; background: #fbecea; color: #8a2b20; font-size: 0.86rem; font-weight: 600; }
+.sk-kind-cats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 2px 10px; }
+.sk-ledger-short { color: #8a2b20; font-weight: 700; }
+.sk-ledger-fix { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 0; font-size: 0.82rem; }
+.sk-btn-small { min-block-size: 32px; padding: 0 10px; font-size: 0.82rem; }

@@ -58,6 +58,8 @@ export const SUSPENDED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/offers/:offerId/variants/:variantId/match-review/candidates/:candidateId/decision',
   'POST vendors/:vendorId/canonical-products/:canonicalProductId/name-change-requests',
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements',
+  // 2026-11-25: «تصحيح إدخال خاطئ» - a new stock line, same bucket.
+  'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements/:movementId/correct',
   // Sprint 18a.
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/confirm-count',
   'PUT vendors/:vendorId/branches/:branchId/stock/:offerVariantId/safety-stock',

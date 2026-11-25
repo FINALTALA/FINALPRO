@@ -286,8 +286,8 @@ export default function StockBoard({ vendorId, branchId }: { vendorId: string; b
             </span>
             <span className="sk-row-nums">
               <span><b data-testid="sk-row-available">{r.available_quantity}</b> {t("sk.available")}</span>
-              <span>{r.reserved_quantity} {t("sk.reserved")}</span>
-              <span>{r.quantity} {t("sk.physical")}</span>
+              <span>{r.reserved_total} {t("sk.reserved")}</span>
+              <span>{r.physical_quantity} {t("sk.physical")}</span>
               <span className="sk-muted">
                 {r.last_physical_count_at ? relativeTime(r.last_physical_count_at, lang) : t("sk.never_counted")}
               </span>
@@ -304,6 +304,10 @@ export default function StockBoard({ vendorId, branchId }: { vendorId: string; b
     { key: "low", label: t("sk.sum.low"), value: summary?.low, testId: "sk-sum-low" },
     { key: "out", label: t("sk.sum.out"), value: summary?.out, testId: "sk-sum-out" },
     { key: "stale", label: t("sk.sum.stale"), value: summary?.stale, testId: "sk-sum-stale" },
+    // 2026-11-25: only while some line is short (a quiet board otherwise)
+    ...(summary && summary.shortage > 0
+      ? [{ key: "shortage" as BoardFilter, label: t("sk.sum.shortage"), value: summary.shortage, testId: "sk-sum-shortage" }]
+      : []),
   ];
 
   const list = (
@@ -376,7 +380,7 @@ export default function StockBoard({ vendorId, branchId }: { vendorId: string; b
             <li key={c.testId}>
               <button
                 type="button"
-                className={`sk-chip${c.key !== "all" && filter === c.key ? " is-on" : ""}${c.key === "low" || c.key === "out" ? ` is-${c.key}` : ""}`}
+                className={`sk-chip${c.key !== "all" && filter === c.key ? " is-on" : ""}${c.key === "low" || c.key === "out" || c.key === "shortage" ? ` is-${c.key}` : ""}`}
                 aria-pressed={c.key !== "all" ? filter === c.key : undefined}
                 onClick={() => go({ filter: c.key === "all" || filter === c.key ? null : c.key })}
                 data-testid={c.testId}
