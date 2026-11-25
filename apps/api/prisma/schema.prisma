@@ -3277,6 +3277,18 @@ model BranchOrder {
   /// the team's own text (cancellationReason). Null on older / other
   /// cancellations (no backfill).
   cancellationReasonCode             String?
+  /// «وعد التجهيز» (2026-11-25): the business-hours deadline of the CURRENT
+  /// stage - PLACED: 2 opening hours from createdAt; PREPARING (new path): 2
+  /// opening hours from preparationStartedAt. Closed hours and temporary
+  /// closures do not count (common/branch-opening.util.ts businessDeadline).
+  /// Written by start-preparation and refreshed by the fulfilment exception
+  /// sweep (hours / closures may change). Null = not computed yet / none.
+  delayDueAt                         DateTime?
+  /// Pickup-code guessing guard (2026-11-25): wrong codes in a row for this
+  /// order, and until when the hand-over is locked after too many. Reset by a
+  /// successful hand-over. The code itself is never stored anywhere else.
+  pickupCodeFailedAttempts           Int         @default(0)
+  pickupCodeLockedUntil              DateTime?
 
   items   BranchOrderItem[]
   refunds BranchOrderRefund[]

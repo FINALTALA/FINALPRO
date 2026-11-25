@@ -127,7 +127,7 @@ export interface OrderDetail {
   preparation?: Preparation;
   actions: QueueAction[];
 }
-export type DelayCause = "PREP_OVERDUE" | "WINDOW_STARTED";
+export type DelayCause = "NOT_STARTED" | "PREP_OVERDUE" | "WINDOW_STARTED";
 export interface OrderDelay {
   late: boolean;
   since: string | null;
@@ -385,6 +385,11 @@ export function actionErrorKey(err: unknown): string {
         return "bo.err.invalid";
       case "CANCELLATION_NOTE_REQUIRED":
         return "bo.cancel.note_needed";
+      // 2026-11-25 (package A)
+      case "ORDER_ALREADY_STARTED":
+        return "bo.err.already_started";
+      case "PICKUP_CODE_LOCKED":
+        return "bo.err.code_locked";
       case "ORDER_ALREADY_READY":
       case "ORDER_NOT_PREPARING":
       case "INVALID_BRANCH_ORDER_TRANSITION":

@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  HttpException,
+  HttpStatus,
   HttpCode,
   Body,
   ConflictException,
@@ -29,6 +31,13 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
 import { BranchOrderDelayService } from './branch-order-delay.service';
+import { delayDueAtFor } from './order-delay-deadline';
+
+/** 2026-11-25: the pickup-code guessing guard - wrong codes in a row before
+ * the hand-over of that order is locked, and for how long. */
+export const PICKUP_CODE_MAX_ATTEMPTS = 5;
+export const PICKUP_CODE_LOCK_MINUTES = 15;
+class WrongPickupCode extends Error {}
 import { computeAmountDue } from './branch-order-money.util';
 import { BranchOrderService } from './branch-order.service';
 import {
@@ -425,6 +434,19 @@ export class BranchOrdersStaffController {
       // atomic write as the status - and with it, this order is on the new
       // path (mark it ready before sending / handing it over).
       const actor = this.prepActor(req, user);
+      // 2026-11-25: two members pressing «بدء التجهيز» at once - the row lock
+      // serialises them; the second is told plainly that it was already
+      // started (no name, nothing she could not read anyway)
+      const [current] = await tx.$queryRaw<
+        { status: string; branchId: string }[]
+      >`SELECT status, "branchId" FROM branch_orders WHERE id = ${id} FOR UPDATE`;
+      if (current?.status === 'PREPARING') {
+        throw new ConflictException({
+          code: 'ORDER_ALREADY_STARTED',
+          message: 'Another member of the team has already started this order',
+        });
+      }
+      const startedAt = new Date();
       return this.branchOrderService.transition(
         tx,
         id,
@@ -432,9 +454,13 @@ export class BranchOrdersStaffController {
         user.id,
         req.correlationId,
         {
-          preparationStartedAt: new Date(),
+          preparationStartedAt: startedAt,
           preparationStartedBy: { connect: { id: user.id } },
           preparationStartedByRole: actor.role,
+          // «وعد التجهيز»: the new stage's business-hours deadline at once
+          delayDueAt: current
+            ? await delayDueAtFor(tx, current.branchId, startedAt)
+            : null,
         },
       );
     });
@@ -731,53 +757,126 @@ export class BranchOrdersStaffController {
       req,
       user,
     );
-    const updated = await this.prisma.$transaction(async (tx) => {
-      // TB-28: fulfilling one's own order is allowed, but recorded.
-      await auditSelfFulfilment(
-        tx,
-        this.auditLog,
-        id,
-        user.id,
-        'PICKUP_HANDOVER',
-        req.correlationId,
-      );
-      const order = await tx.branchOrder.findUniqueOrThrow({ where: { id } });
-      if (order.fulfilmentMethod !== 'PICKUP') {
-        throw new ConflictException({
-          code: 'PICKUP_HANDOVER_NOT_APPLICABLE',
-          message: 'This is not a PICKUP order',
+    const updated = await this.prisma
+      .$transaction(async (tx) => {
+        // TB-28: fulfilling one's own order is allowed, but recorded.
+        await auditSelfFulfilment(
+          tx,
+          this.auditLog,
+          id,
+          user.id,
+          'PICKUP_HANDOVER',
+          req.correlationId,
+        );
+        await tx.$queryRaw`SELECT id FROM branch_orders WHERE id = ${id} FOR UPDATE`;
+        const order = await tx.branchOrder.findUniqueOrThrow({ where: { id } });
+        if (order.fulfilmentMethod !== 'PICKUP') {
+          throw new ConflictException({
+            code: 'PICKUP_HANDOVER_NOT_APPLICABLE',
+            message: 'This is not a PICKUP order',
+          });
+        }
+        // phase 2: an order on the new path is handed over only once ready -
+        // checked before the code, so a not-ready order says nothing about it
+        await assertReadyIfRequired(tx, id);
+        // 2026-11-25: the guessing guard - locked for a while after too many
+        // wrong codes in a row (the code is never echoed, logged or stored)
+        if (
+          order.pickupCodeLockedUntil &&
+          order.pickupCodeLockedUntil.getTime() > Date.now()
+        ) {
+          throw new HttpException(
+            {
+              code: 'PICKUP_CODE_LOCKED',
+              message:
+                'Too many wrong pickup codes for this order - try again later',
+              details: [
+                { retry_after: order.pickupCodeLockedUntil.toISOString() },
+              ],
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
+        if (!order.pickupCode || order.pickupCode !== dto.pickup_code) {
+          // recorded OUTSIDE this transaction (it is rolled back) - see below
+          throw new WrongPickupCode();
+        }
+        const codData = await this.computeCodCollectionExtraData(tx, id);
+        // Sprint 21 (FR-RET-001 prerequisite): mirrors markDelivered()'s
+        // own deliveredAt - the return-window anchor for a PICKUP order,
+        // written in this same transaction, never a separate unguarded
+        // write.
+        await this.branchOrderService.transition(
+          tx,
+          id,
+          'PICKED_UP',
+          user.id,
+          req.correlationId,
+          {
+            pickedUpAt: new Date(),
+            ...codData,
+            pickupCodeFailedAttempts: 0,
+            pickupCodeLockedUntil: null,
+          },
+        );
+        return this.branchOrderService.transition(
+          tx,
+          id,
+          'COMPLETED',
+          user.id,
+          req.correlationId,
+        );
+      })
+      .catch(async (err: unknown) => {
+        if (!(err instanceof WrongPickupCode)) throw err;
+        // one more wrong code in a row; the 5th locks the hand-over for 15
+        // minutes and starts a new count (atomic - parallel tries all count)
+        const [row] = await this.prisma.$queryRaw<
+          { attempts: number; locked_until: Date | null }[]
+        >`UPDATE branch_orders SET
+            "pickupCodeFailedAttempts" = CASE WHEN "pickupCodeFailedAttempts" + 1 >= ${PICKUP_CODE_MAX_ATTEMPTS} THEN 0 ELSE "pickupCodeFailedAttempts" + 1 END,
+            "pickupCodeLockedUntil" = CASE WHEN "pickupCodeFailedAttempts" + 1 >= ${PICKUP_CODE_MAX_ATTEMPTS}
+              THEN (now() AT TIME ZONE 'UTC') + make_interval(mins => ${PICKUP_CODE_LOCK_MINUTES}::int)
+              ELSE "pickupCodeLockedUntil" END
+          WHERE id = ${id}
+          RETURNING "pickupCodeFailedAttempts" AS attempts, "pickupCodeLockedUntil" AS locked_until`;
+        const lockedNow =
+          row?.locked_until && row.locked_until.getTime() > Date.now();
+        await this.auditLog.record({
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.pickup_code_failed',
+          entityType: 'BranchOrder',
+          entityId: id,
+          // never the code - only the count and whether it is now locked
+          afterState: {
+            failed_in_a_row: lockedNow
+              ? PICKUP_CODE_MAX_ATTEMPTS
+              : row?.attempts,
+            locked_until: lockedNow ? row!.locked_until!.toISOString() : null,
+          },
         });
-      }
-      // phase 2: an order on the new path is handed over only once ready -
-      // checked before the code, so a not-ready order says nothing about it
-      await assertReadyIfRequired(tx, id);
-      if (!order.pickupCode || order.pickupCode !== dto.pickup_code) {
+        if (lockedNow) {
+          throw new HttpException(
+            {
+              code: 'PICKUP_CODE_LOCKED',
+              message:
+                'Too many wrong pickup codes for this order - try again later',
+              details: [{ retry_after: row!.locked_until!.toISOString() }],
+            },
+            HttpStatus.TOO_MANY_REQUESTS,
+          );
+        }
         throw new ConflictException({
           code: 'WRONG_PICKUP_CODE',
           message: 'The pickup code does not match this order',
+          details: [
+            {
+              attempts_left: PICKUP_CODE_MAX_ATTEMPTS - (row?.attempts ?? 0),
+            },
+          ],
         });
-      }
-      const codData = await this.computeCodCollectionExtraData(tx, id);
-      // Sprint 21 (FR-RET-001 prerequisite): mirrors markDelivered()'s
-      // own deliveredAt - the return-window anchor for a PICKUP order,
-      // written in this same transaction, never a separate unguarded
-      // write.
-      await this.branchOrderService.transition(
-        tx,
-        id,
-        'PICKED_UP',
-        user.id,
-        req.correlationId,
-        { pickedUpAt: new Date(), ...codData },
-      );
-      return this.branchOrderService.transition(
-        tx,
-        id,
-        'COMPLETED',
-        user.id,
-        req.correlationId,
-      );
-    });
+      });
     return { id: updated.id, status: updated.status };
   }
 

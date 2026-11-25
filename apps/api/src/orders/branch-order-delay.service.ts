@@ -65,6 +65,7 @@ export class BranchOrderDelayService {
           readyAt: true,
           preparationStartedAt: true,
           scheduledDate: true,
+          delayDueAt: true,
           deliveryWindow: { select: { startMinute: true } },
         },
       });
@@ -74,6 +75,7 @@ export class BranchOrderDelayService {
         preparationStartedAt: o.preparationStartedAt,
         scheduledDate: o.scheduledDate,
         windowStartMinute: o.deliveryWindow?.startMinute ?? null,
+        delayDueAt: o.delayDueAt,
       });
       if (!delay.late) {
         throw new ConflictException({

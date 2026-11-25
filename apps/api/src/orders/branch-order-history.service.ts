@@ -24,7 +24,7 @@ export const HISTORY_STATUSES = ['COMPLETED', 'CANCELLED', 'REFUNDED'] as const;
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
 
-type Who =
+export type Who =
   | {
       kind: 'owner' | 'employee';
       name: string | null;
@@ -35,7 +35,7 @@ type Who =
   | { kind: 'platform' }
   | { kind: 'unrecorded' };
 
-interface Step {
+export interface Step {
   at: string | null;
   by: Who | null;
 }

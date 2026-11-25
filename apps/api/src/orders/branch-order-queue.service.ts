@@ -606,6 +606,7 @@ export class BranchOrderQueueService {
       preparationStartedAt: o.preparationStartedAt,
       scheduledDate: o.scheduledDate,
       windowStartMinute: o.deliveryWindow?.startMinute ?? null,
+      delayDueAt: o.delayDueAt,
     });
     const items = o.items.map((i) => ({
       id: i.id,
@@ -1124,7 +1125,8 @@ function delayCausesOf(state: unknown): string[] {
   const c = (state as Record<string, unknown>).causes;
   return Array.isArray(c)
     ? c.filter(
-        (x): x is string => x === 'PREP_OVERDUE' || x === 'WINDOW_STARTED',
+        (x): x is string =>
+          x === 'NOT_STARTED' || x === 'PREP_OVERDUE' || x === 'WINDOW_STARTED',
       )
     : [];
 }

@@ -105,6 +105,32 @@ export function openingState(
   };
 }
 
+/**
+ * «وعد التجهيز» (2026-11-25), pure: the instant at which `minutes` of OPENING
+ * time have passed since `from` - closed hours and temporary closures do not
+ * count (the clock stops). A branch without any hours set counts plain time.
+ * null = the minutes are not reached within the search window (e.g. a very
+ * long closure) - the caller treats it as «not late yet».
+ */
+export function businessDeadline(
+  hours: HoursRow[],
+  closures: ClosureSpan[],
+  from: Date,
+  minutes: number,
+  days = OPENING_SEARCH_DAYS,
+): Date | null {
+  const t0 = from.getTime();
+  if (hours.length === 0) return new Date(t0 + minutes * 60_000);
+  let left = minutes * 60_000;
+  for (const s of subtract(templateSpans(hours, from, days), closures)) {
+    const start = Math.max(s.start, t0);
+    if (s.end <= start) continue;
+    if (s.end - start >= left) return new Date(start + left);
+    left -= s.end - start;
+  }
+  return null;
+}
+
 /** Today's periods (Palestine day) of a template, as "HH:MM" pairs. */
 export function periodsOn(
   hours: HoursRow[],

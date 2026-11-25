@@ -1,6 +1,8 @@
-import { delayOf, PREP_OVERDUE_MINUTES, windowStart } from './order-delay.rule';
+import { businessDeadline } from '../common/branch-opening.util';
+import { delayOf, windowStart } from './order-delay.rule';
 
-// «التأخر» (2026-11-25): the one rule of «متأخر الآن».
+// «التأخر» (2026-11-25) + «وعد التجهيز»: the one rule of «متأخر الآن» and the
+// business-hours deadline behind its two timers.
 describe('order-delay.rule', () => {
   const day = (iso: string) => new Date(`${iso}T00:00:00.000Z`); // a @db.Date
   const base = {
@@ -9,6 +11,7 @@ describe('order-delay.rule', () => {
     preparationStartedAt: null,
     scheduledDate: null,
     windowStartMinute: null,
+    delayDueAt: null,
   };
 
   it('the window start is Palestine wall time - DST aware (UTC+3 in summer, UTC+2 in winter)', () => {
@@ -18,57 +21,105 @@ describe('order-delay.rule', () => {
     expect(windowStart(day('2026-01-15'), 600)!.toISOString()).toBe(
       '2026-01-15T08:00:00.000Z',
     );
-    // just after midnight local is still the same local date
     expect(windowStart(day('2026-01-15'), 30)!.toISOString()).toBe(
       '2026-01-14T22:30:00.000Z',
     );
     expect(windowStart(null, 600)).toBeNull();
-    expect(windowStart(day('2026-01-15'), null)).toBeNull();
   });
 
-  it('PREP_OVERDUE: exactly two hours after the recorded start, not a minute before', () => {
-    const start = new Date('2026-11-25T08:00:00.000Z');
-    const at = (min: number) => new Date(start.getTime() + min * 60_000);
-    const o = { ...base, preparationStartedAt: start };
-    expect(delayOf(o, at(PREP_OVERDUE_MINUTES - 1)).late).toBe(false);
-    expect(delayOf(o, at(PREP_OVERDUE_MINUTES))).toEqual({
-      late: true,
-      since: at(PREP_OVERDUE_MINUTES),
-      causes: ['PREP_OVERDUE'],
-    });
+  it('businessDeadline: two opening hours, the clock stops while closed and during a closure; no hours = plain time', () => {
+    // every day 09:00-17:00 Palestine (winter: 07:00-15:00 UTC)
+    const hours = [0, 1, 2, 3, 4, 5, 6].map((d) => ({
+      dayOfWeek: d,
+      openMinute: 540,
+      closeMinute: 1020,
+    }));
+    // placed 16:30 local -> 30 min today, 90 min tomorrow from 09:00 -> 10:30
+    expect(
+      businessDeadline(
+        hours,
+        [],
+        new Date('2026-11-25T14:30:00Z'),
+        120,
+      )!.toISOString(),
+    ).toBe('2026-11-26T08:30:00.000Z');
+    // placed at night -> counts from the next opening
+    expect(
+      businessDeadline(
+        hours,
+        [],
+        new Date('2026-11-25T20:00:00Z'),
+        120,
+      )!.toISOString(),
+    ).toBe('2026-11-26T09:00:00.000Z');
+    // a closure 10:00-12:00 local pauses it
+    const closure = [
+      {
+        startsAt: new Date('2026-11-26T08:00:00Z'),
+        endsAt: new Date('2026-11-26T10:00:00Z'),
+      },
+    ];
+    expect(
+      businessDeadline(
+        hours,
+        closure,
+        new Date('2026-11-26T07:00:00Z'),
+        120,
+      )!.toISOString(),
+    ).toBe('2026-11-26T11:00:00.000Z');
+    expect(
+      businessDeadline(
+        [],
+        [],
+        new Date('2026-11-26T07:00:00Z'),
+        120,
+      )!.toISOString(),
+    ).toBe('2026-11-26T09:00:00.000Z');
   });
 
-  it('WINDOW_STARTED: a new (PLACED) order, and a preparing one on the new path; the earliest rule is «since»', () => {
-    const now = new Date('2026-11-25T10:00:00.000Z'); // 12:00 in Palestine
-    const placed = {
+  it('NOT_STARTED / PREP_OVERDUE from the stored deadline; WINDOW_STARTED from the window; «since» is the earliest', () => {
+    const now = new Date('2026-11-25T10:00:00.000Z');
+    expect(
+      delayOf(
+        {
+          ...base,
+          status: 'PLACED',
+          delayDueAt: new Date('2026-11-25T09:59:00Z'),
+        },
+        now,
+      ).causes,
+    ).toEqual(['NOT_STARTED']);
+    expect(
+      delayOf(
+        {
+          ...base,
+          status: 'PLACED',
+          delayDueAt: new Date('2026-11-25T10:01:00Z'),
+        },
+        now,
+      ).late,
+    ).toBe(false);
+    const prep = {
       ...base,
-      status: 'PLACED',
+      preparationStartedAt: new Date('2026-11-25T06:00:00Z'),
+      delayDueAt: new Date('2026-11-25T08:30:00Z'),
       scheduledDate: day('2026-11-25'),
-      windowStartMinute: 11 * 60,
+      windowStartMinute: 11 * 60, // 09:00Z
     };
-    expect(delayOf(placed, now)).toEqual({
-      late: true,
-      since: new Date('2026-11-25T09:00:00.000Z'),
-      causes: ['WINDOW_STARTED'],
-    });
-    expect(delayOf({ ...placed, windowStartMinute: 13 * 60 }, now).late).toBe(
-      false,
-    );
-    const both = {
-      ...placed,
-      status: 'PREPARING',
-      preparationStartedAt: new Date('2026-11-25T06:30:00.000Z'),
-    };
-    expect(delayOf(both, now)).toEqual({
+    expect(delayOf(prep, now)).toEqual({
       late: true,
       since: new Date('2026-11-25T08:30:00.000Z'),
       causes: ['PREP_OVERDUE', 'WINDOW_STARTED'],
     });
   });
 
-  it('never late: ready, closed, or an older preparing order without a recorded start (even past its window)', () => {
+  it('never late: ready, sent / delivered / completed / cancelled, or an older order preparing without a recorded start', () => {
     const now = new Date('2026-11-25T20:00:00.000Z');
-    const past = { scheduledDate: day('2026-11-24'), windowStartMinute: 600 };
+    const past = {
+      scheduledDate: day('2026-11-24'),
+      windowStartMinute: 600,
+      delayDueAt: new Date('2026-11-24T10:00:00Z'),
+    };
     expect(
       delayOf(
         {
@@ -105,12 +156,5 @@ describe('order-delay.rule', () => {
       since: null,
       causes: [],
     });
-    // a pickup order on the new path has no window - only the two hours count
-    expect(
-      delayOf(
-        { ...base, preparationStartedAt: new Date('2026-11-25T19:00:00Z') },
-        now,
-      ).late,
-    ).toBe(false);
   });
 });

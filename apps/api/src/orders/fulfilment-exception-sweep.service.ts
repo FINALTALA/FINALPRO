@@ -19,6 +19,7 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
 import { delayOf, SQL_IS_LATE_NOW, SQL_WINDOW_START } from './order-delay.rule';
+import { delayDueAtFor } from './order-delay-deadline';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -104,6 +105,7 @@ export class FulfilmentExceptionSweepService
     slotMissedTimeouts: new SweepBackoff(),
     deliveryFailureTimeouts: new SweepBackoff(),
     orderDelays: new SweepBackoff(),
+    delayDeadlines: new SweepBackoff(),
   };
   /** TB-11: the last tick's per-step results (tests read it). */
   lastTick: SweepStepResult[] = [];
@@ -135,7 +137,9 @@ export class FulfilmentExceptionSweepService
       await this.sweepPrepReminders(),
       await this.sweepSlotMissedDetection(),
       ...(await this.sweepTimeouts()),
-      // 2026-11-25: «متأخر الآن» - the branch is told once per order
+      // «وعد التجهيز»: the business-hours deadlines first (hours / closures
+      // may have changed), then «متأخر الآن» - the branch is told once
+      await this.sweepDelayDeadlines(),
       await this.sweepOrderDelays(),
     ];
     this.lastTick = steps;
@@ -144,7 +148,7 @@ export class FulfilmentExceptionSweepService
       prepReminders: steps[0].done,
       slotMissedDetected: steps[1].done,
       timeoutsResolved: steps[2].done + steps[3].done,
-      orderDelaysNotified: steps[4].done,
+      orderDelaysNotified: steps[5].done,
     };
   }
 
@@ -279,6 +283,63 @@ export class FulfilmentExceptionSweepService
     });
   }
 
+  /** «وعد التجهيز» (2026-11-25): keeps `delayDueAt` of every open order (not
+   * started, or preparing from a recorded start, not ready) equal to the
+   * business-hours deadline of its current stage - the branch's hours or
+   * closures may change after it was computed. Only a changed value is
+   * written; nothing is sent here. */
+  private sweepDelayDeadlines(): Promise<SweepStepResult> {
+    return runSweepStep({
+      step: 'delayDeadlines',
+      logger: this.logger,
+      backoff: this.backoff.delayDeadlines,
+      findCandidates: async (excluded) =>
+        (
+          await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT bo.id
+      FROM branch_orders bo
+      WHERE bo."readyAt" IS NULL
+        AND (bo.status = 'PLACED'
+          OR (bo.status = 'PREPARING' AND bo."preparationStartedAt" IS NOT NULL))
+        AND bo.id <> ALL(${excluded}::text[])
+      ORDER BY bo."createdAt" ASC
+      LIMIT ${BATCH_LIMIT}
+    `
+        ).map((r) => r.id),
+      processItem: async (id) => {
+        const o = await this.prisma.branchOrder.findUnique({
+          where: { id },
+          select: {
+            branchId: true,
+            status: true,
+            createdAt: true,
+            preparationStartedAt: true,
+            readyAt: true,
+            delayDueAt: true,
+          },
+        });
+        if (!o || o.readyAt) return false;
+        const anchor =
+          o.status === 'PLACED' ? o.createdAt : o.preparationStartedAt;
+        if (!anchor) return false;
+        const due = await delayDueAtFor(this.prisma, o.branchId, anchor);
+        if ((due?.getTime() ?? null) === (o.delayDueAt?.getTime() ?? null))
+          return false;
+        // only while the stage it was computed for still holds
+        const r = await this.prisma.branchOrder.updateMany({
+          where: {
+            id,
+            status: o.status,
+            readyAt: null,
+            preparationStartedAt: o.preparationStartedAt,
+          },
+          data: { delayDueAt: due },
+        });
+        return r.count > 0;
+      },
+    });
+  }
+
   private async notifyDelayOnce(
     tx: Prisma.TransactionClient,
     branchOrderId: string,
@@ -297,6 +358,7 @@ export class FulfilmentExceptionSweepService
         preparationStartedAt: true,
         scheduledDate: true,
         delayNotifiedAt: true,
+        delayDueAt: true,
         deliveryWindow: { select: { startMinute: true } },
         customerOrder: {
           select: { customer: { select: { userId: true } } },
@@ -310,6 +372,7 @@ export class FulfilmentExceptionSweepService
       preparationStartedAt: o.preparationStartedAt,
       scheduledDate: o.scheduledDate,
       windowStartMinute: o.deliveryWindow?.startMinute ?? null,
+      delayDueAt: o.delayDueAt,
     });
     if (!delay.late) return false;
     await tx.branchOrder.update({

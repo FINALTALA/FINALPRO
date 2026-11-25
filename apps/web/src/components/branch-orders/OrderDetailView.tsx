@@ -290,7 +290,7 @@ export default function OrderDetailView({
       const k = actionErrorKey(err);
       setError(t(k));
       if (key === "pickup_handover" && k === "bo.err.wrong_code") setCode("");
-      if (k === "bo.err.changed") await onChanged();
+      if (k === "bo.err.changed" || k === "bo.err.already_started") await onChanged();
     } finally {
       setBusy(null);
     }
