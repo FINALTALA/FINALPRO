@@ -10,8 +10,10 @@ import { BranchOrderIntegrityService } from './branch-order-integrity.service';
 import { BranchOrderPrepService } from './branch-order-prep.service';
 import {
   BranchOrderQueueController,
+  VendorOrderHistoryController,
   VendorOrderQueueController,
 } from './branch-order-queue.controller';
+import { BranchOrderHistoryService } from './branch-order-history.service';
 import { BranchOrderQueueService } from './branch-order-queue.service';
 import { OrderActorContextInterceptor } from './order-actor-context.interceptor';
 import { BranchOrderRescheduleService } from './branch-order-reschedule.service';
@@ -46,6 +48,8 @@ import { FulfilmentSweepService } from './fulfilment-sweep.service';
     CustomerOrdersController,
     BranchOrderQueueController,
     VendorOrderQueueController,
+    // 2026-11-25: «سجل الإنجاز» (owner)
+    VendorOrderHistoryController,
   ],
   providers: [
     BranchOrderQueueService,
@@ -53,6 +57,7 @@ import { FulfilmentSweepService } from './fulfilment-sweep.service';
     BranchOrderPrepService,
     // 2026-11-25: «تسجيل سبب التأخير»
     BranchOrderDelayService,
+    BranchOrderHistoryService,
     OrderActorContextInterceptor,
     BranchOrderService,
     BranchOrderCancellationService,

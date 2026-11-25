@@ -704,6 +704,8 @@ export class BranchOrderQueueService {
           }
         : { open: o.notReceivedReportedAt !== null },
       ...(owner ? { cancellation_reason: o.cancellationReason } : {}),
+      // 2026-11-25: the structured reason of a store cancellation (team)
+      cancellation_reason_code: o.cancellationReasonCode,
       delivery_attempt_count: o.deliveryAttemptCount,
       is_own_order: ownOrder,
       // «إدارة طلبات الفرع v2» phase 2: preparation, the saved checklist, «جاهز»
@@ -867,6 +869,16 @@ export class BranchOrderQueueService {
             : {}),
           ...(kind === 'delay_detected'
             ? { causes: delayCausesOf(r.afterState) }
+            : {}),
+          // the reason code to the team; the team's own text to the owner only
+          // (the same rule as the closing step's reason above)
+          ...(kind === 'cancel_details'
+            ? {
+                reason_code: stringField(r.afterState, 'reason_code'),
+                ...(owner
+                  ? { reason_note: stringField(r.afterState, 'reason_note') }
+                  : {}),
+              }
             : {}),
           // phase 2: which checklist item (a closed key)
           ...(kind === 'prep_check' || kind === 'prep_uncheck'
@@ -1051,7 +1063,8 @@ type EventKind =
   | 'prep_uncheck'
   | 'ready'
   | 'delay_detected'
-  | 'delay_reason';
+  | 'delay_reason'
+  | 'cancel_details';
 
 /** A closed list: an audit action not named here is never shown. */
 function eventKind(action: string): EventKind | null {
@@ -1086,9 +1099,18 @@ function eventKind(action: string): EventKind | null {
       return 'delay_detected';
     case 'branch_order.delay_reason_recorded':
       return 'delay_reason';
+    // 2026-11-25: the store's cancellation decision (structured reason)
+    case 'branch_order.cancelled_by_store':
+      return 'cancel_details';
     default:
       return action.startsWith('branch_order.integrity') ? 'integrity' : null;
   }
+}
+
+function stringField(state: unknown, key: string): string | null {
+  if (!state || typeof state !== 'object') return null;
+  const v = (state as Record<string, unknown>)[key];
+  return typeof v === 'string' ? v : null;
 }
 
 function delayReasonOf(state: unknown): string | null {

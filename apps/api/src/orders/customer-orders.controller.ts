@@ -183,7 +183,10 @@ function orderDto(o: OrderRow) {
       o.paymentMethod === 'ONLINE'
         ? computeRemainingRefundable(o.total, o.refunds).toNumber()
         : null,
-    cancellation_reason: o.cancellationReason,
+    // 2026-11-25: a store cancellation with a structured reason shows the
+    // shopper a fixed message for its code - never the team's own text
+    cancellation_reason_code: o.cancellationReasonCode ?? null,
+    cancellation_reason: o.cancellationReasonCode ? null : o.cancellationReason,
     delivery_failed_at: o.deliveryFailedAt?.toISOString() ?? null,
     slot_missed_at: o.slotMissedAt?.toISOString() ?? null,
     cod_collected_amount:

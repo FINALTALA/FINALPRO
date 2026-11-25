@@ -119,6 +119,8 @@ export interface OrderDetail {
   internal_store_note: string | null;
   not_received: { open: boolean; reported_at?: string | null; reason?: string | null };
   cancellation_reason?: string | null;
+  /** 2026-11-25: a store cancellation's structured reason */
+  cancellation_reason_code?: string | null;
   delivery_attempt_count: number;
   is_own_order: boolean;
   /** phase 2: preparation, the saved checklist, «جاهز» */
@@ -174,6 +176,9 @@ export interface TimelineEvent {
   item?: string | null;
   /** 2026-11-25: delay_detected - which rule(s) made it late */
   causes?: string[];
+  /** 2026-11-25: cancel_details - the structured reason; the note (owner only) */
+  reason_code?: string | null;
+  reason_note?: string | null;
 }
 
 export interface QueueFilters {
@@ -216,6 +221,60 @@ export function fetchQueue(vendorId: string, branchId: string, f: QueueFilters, 
   const path = f.scope === "all" ? `/vendors/${vendorId}/order-queue` : `${base(vendorId, branchId)}/order-queue`;
   return apiFetch<QueuePage>(`${path}${qs ? `?${qs}` : ""}`);
 }
+// ---------------------------------------------------------------- «سجل الإنجاز» (2026-11-25, owner only)
+export type HistoryWho =
+  | { kind: "owner" | "employee"; name: string | null; branch_name?: string | null }
+  | { kind: "customer" | "system" | "platform" | "unrecorded" };
+export interface HistoryStep {
+  at: string | null;
+  by: HistoryWho | null;
+}
+export interface HistoryRow {
+  id: string;
+  number: string;
+  branch_id: string;
+  branch_name: string;
+  status: "COMPLETED" | "CANCELLED" | "REFUNDED";
+  outcome: "completed" | "cancelled";
+  fulfilment_method: Method;
+  payment_method: "COD" | "ONLINE";
+  customer_short: string | null;
+  steps: {
+    created: HistoryStep;
+    preparation_started: HistoryStep | null;
+    ready: HistoryStep | null;
+    sent?: HistoryStep | null;
+    handed_over: HistoryStep | null;
+    finished: HistoryStep | null;
+  };
+  durations: { to_preparation: number | null; preparation_to_ready: number | null; ready_to_finished: number | null; total: number | null };
+  cancellation: { reason_code: string | null; reason_note: string | null } | null;
+}
+export interface HistoryPage {
+  items: HistoryRow[];
+  next_cursor: string | null;
+  scope: "branch" | "all";
+}
+export function fetchHistory(vendorId: string, branchId: string | null, cursor?: string | null) {
+  const p = new URLSearchParams();
+  if (branchId) p.set("branch", branchId);
+  if (cursor) p.set("cursor", cursor);
+  const qs = p.toString();
+  return apiFetch<HistoryPage>(`/vendors/${vendorId}/order-history${qs ? `?${qs}` : ""}`);
+}
+/** «45 د» / «3 س 10 د» / «2 ي 4 س» - a duration in minutes. */
+export function durationLabel(mins: number, lang: Lang): string {
+  const nf = new Intl.NumberFormat(locale(lang));
+  const [d, h, m] = lang === "en" ? ["d", "h", "min"] : ["ي", "س", "د"];
+  if (mins < 60) return `${nf.format(mins)} ${m}`;
+  if (mins < 48 * 60) {
+    const rest = mins % 60;
+    return `${nf.format(Math.floor(mins / 60))} ${h}${rest ? ` ${nf.format(rest)} ${m}` : ""}`;
+  }
+  const hours = Math.round((mins % 1440) / 60);
+  return `${nf.format(Math.floor(mins / 1440))} ${d}${hours ? ` ${nf.format(hours)} ${h}` : ""}`;
+}
+
 export const fetchOrder = (vendorId: string, branchId: string, id: string) =>
   apiFetch<OrderDetail>(`${base(vendorId, branchId)}/order-queue/${encodeURIComponent(id)}`);
 export const fetchTimeline = (vendorId: string, branchId: string, id: string) =>
@@ -324,6 +383,8 @@ export function actionErrorKey(err: unknown): string {
         return "bo.err.reason_short";
       case "DELAY_REASON_TOO_LONG":
         return "bo.err.invalid";
+      case "CANCELLATION_NOTE_REQUIRED":
+        return "bo.cancel.note_needed";
       case "ORDER_ALREADY_READY":
       case "ORDER_NOT_PREPARING":
       case "INVALID_BRANCH_ORDER_TRANSITION":

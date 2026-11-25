@@ -373,3 +373,45 @@ html[dir="rtl"] .bo-row-link.is-selected, [dir="rtl"] .bo-row-link.is-selected {
 .bo-delay-by { margin: 2px 0 0; font-size: 0.82rem; }
 .bo-delay-open { justify-self: start; }
 .bo-delay-chars { margin: 0; font-size: 0.78rem; text-align: end; }
+
+/* 2026-11-25: the clearer cancel dialog */
+.bo-cancel-reasons { border: 0; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.bo-cancel-opt { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--wz-line); border-radius: 10px; cursor: pointer; min-block-size: 44px; }
+.bo-cancel-opt.is-on { border-color: var(--wz-wine); background: var(--wz-sand-soft); font-weight: 600; }
+.bo-cancel-opt input { inline-size: 18px; block-size: 18px; flex: none; }
+.bo-cancel-effects { margin: 6px 0 10px; display: grid; gap: 8px; }
+.bo-cancel-effects > div { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; }
+.bo-cancel-effects dt { color: var(--wz-muted); font-weight: 600; }
+.bo-cancel-effects dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 480px) { .bo-cancel-effects > div { grid-template-columns: 1fr; gap: 2px; } }
+
+/* 2026-11-25: the owner's two views of «إدارة الطلبات» and «سجل الإنجاز» */
+.bo-modes { display: flex; gap: 6px; margin: 0 0 10px; flex-wrap: wrap; }
+.bo-mode { padding: 6px 14px; border-radius: 999px; border: 1px solid var(--wz-line); color: var(--wz-muted); font-weight: 600; text-decoration: none; min-block-size: 36px; display: inline-flex; align-items: center; }
+.bo-mode.is-on { border-color: rgba(100, 40, 59, 0.3); background: var(--wz-wine-soft); color: var(--wz-wine); }
+.bo-mode:focus-visible { outline: 2px solid var(--wz-wine); outline-offset: 2px; }
+.bo-hist-denied { padding: 16px; border: 1px solid var(--wz-line); border-radius: 12px; background: var(--wz-paper); display: grid; gap: 8px; }
+.bo-hist-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 16px; align-items: start; }
+.bo-history.is-narrow .bo-hist-split { grid-template-columns: minmax(0, 1fr); }
+.bo-hist-list, .bo-hist-detail { border: 1px solid var(--wz-line); border-radius: 14px; background: var(--wz-paper); padding: 12px; min-inline-size: 0; }
+.bo-hist-detail { position: sticky; top: 12px; display: grid; gap: 6px; }
+.bo-history.is-narrow .bo-hist-detail { position: static; }
+.bo-hist-lead { margin: 4px 0 10px; font-size: 0.85rem; }
+.bo-hist-rows { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+.bo-hist-row { inline-size: 100%; text-align: start; display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--wz-line); border-radius: 10px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.bo-hist-row:hover { border-color: rgba(100, 40, 59, 0.3); }
+.bo-hist-row.is-selected { border-color: var(--wz-wine); background: var(--wz-wine-soft); }
+.bo-hist-row:focus-visible { outline: 2px solid var(--wz-wine); outline-offset: 2px; }
+.bo-hist-row-top, .bo-hist-row-bottom { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-inline-size: 0; }
+.bo-hist-row-bottom { font-size: 0.85rem; }
+.bo-hist-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.bo-hist-steps li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 8px; padding-block: 4px; border-block-end: 1px dashed var(--wz-line); overflow-wrap: anywhere; }
+.bo-hist-step-name { font-weight: 600; }
+.bo-hist-durations { margin: 0; display: grid; gap: 4px; }
+.bo-hist-durations > div { display: grid; grid-template-columns: 12em minmax(0, 1fr); gap: 8px; }
+.bo-hist-durations dt { color: var(--wz-muted); }
+.bo-hist-durations dd { margin: 0; font-weight: 600; }
+.bo-chip.is-refunded { color: #8a2b20; background: #fbecea; }
+@media (max-width: 480px) {
+  .bo-hist-steps li, .bo-hist-durations > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}

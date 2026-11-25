@@ -29,6 +29,7 @@ import {
 } from "@/lib/branchOrders";
 import { isUnauthorized } from "@/lib/apiErrors";
 import { fillBo } from "@/lib/branchOrdersText";
+import { CANCEL_REASON_CODES, cancelReasonLabel, cancelShopperMessage, type CancelReasonCode } from "@/lib/cancelReasons";
 import type { Lang } from "@/lib/i18n";
 import { useSessionExpiredRedirect } from "@/lib/useSessionExpiredRedirect";
 import OrderTimeline from "./OrderTimeline";
@@ -213,6 +214,9 @@ export default function OrderDetailView({
   const [delayError, setDelayError] = useState<string | null>(null);
   const delayRef = useRef<HTMLTextAreaElement>(null);
   const delayOpenRef = useRef<HTMLButtonElement>(null);
+  /** 2026-11-25: the clearer cancel dialog - 1 = the reason, 2 = what will happen + confirm */
+  const [cancelStep, setCancelStep] = useState<1 | 2>(1);
+  const [cancelCode, setCancelCode] = useState<CancelReasonCode | null>(null);
 
   // (a different order mounts a new view - the parent keys it by the order id)
   useEffect(() => {
@@ -302,6 +306,11 @@ export default function OrderDetailView({
       return;
     }
     if (DIALOG_ACTIONS.includes(a.key)) {
+      if (a.key === "cancel") {
+        setCancelStep(1);
+        setCancelCode(null);
+        setReason("");
+      }
       setDialog(a.key as Dialog);
       return;
     }
@@ -485,7 +494,10 @@ export default function OrderDetailView({
           )}
           {order.status === "DELIVERY_FAILED" && <p className="bo-warn">{t("bo.failed_wait")}</p>}
           {order.delivery_attempt_count > 0 && <p className="bo-muted">{fillBo(t("bo.attempts"), { n: order.delivery_attempt_count })}</p>}
-          {order.cancellation_reason && <p className="bo-muted" dir="auto">{fillBo(t("bo.cancellation_reason"), { r: order.cancellation_reason })}</p>}
+          {order.cancellation_reason_code && (
+            <p className="bo-muted" data-testid="bo-cancel-code">{fillBo(t("bo.cancellation_reason"), { r: cancelReasonLabel(order.cancellation_reason_code, lang) ?? "" })}</p>
+          )}
+          {order.cancellation_reason && <p className="bo-muted" dir="auto">{fillBo(t(order.cancellation_reason_code ? "bo.cancellation_note" : "bo.cancellation_reason"), { r: order.cancellation_reason })}</p>}
           {/* the owner's own order: no cancel / refund (TB-27); an employee's own order: the action bar says she can do nothing */}
           {order.is_own_order && isOwner && <p className="bo-muted">{t("bo.own_order")}</p>}
         </section>
@@ -796,36 +808,100 @@ export default function OrderDetailView({
         </Modal>
       )}
 
-      {dialog === "cancel" && cancelAction && (
-        <Modal title={fillBo(t("bo.cancel.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-cancel">
-          <p>{t("bo.cancel.lead")}</p>
-          <label htmlFor="bo-cancel-reason" className="bo-label">{t("bo.cancel.reason")}</label>
-          <textarea id="bo-cancel-reason" className="bo-input" rows={3} maxLength={1000} dir="auto" value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby="bo-cancel-hint" autoFocus data-testid="bo-cancel-reason" />
-          <p id="bo-cancel-hint" className="bo-muted">{cancelAction.reason === "required" ? t("bo.cancel.reason_required") : t("bo.cancel.reason_optional")}</p>
-          {dialogError}
-          <div className="bo-row bo-dialog-actions">
-            <button
-              type="button"
-              className="bo-btn bo-btn-danger"
-              disabled={busy !== null}
-              aria-busy={busy === "cancel"}
-              onClick={() => {
-                if (!reasonValid(cancelAction.reason === "required")) {
-                  setError(t(cancelAction.reason === "required" ? "bo.err.reason_required" : "bo.err.reason_short"));
-                  return;
-                }
-                void run("cancel", reason.trim() ? { reason: reason.trim() } : {});
-              }}
-              data-testid="bo-cancel-submit"
-            >
-              {t("bo.cancel.submit")}
-            </button>
-            <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={() => { setDialog(null); setError(null); }}>
-              {t("bo.close")}
-            </button>
-          </div>
-        </Modal>
-      )}
+      {dialog === "cancel" && cancelAction && (() => {
+        const close = () => { setDialog(null); setError(null); };
+        const other = cancelCode === "OTHER";
+        const noteOk = other ? reason.trim().length >= 10 : reason.trim().length === 0 || reason.trim().length >= 10;
+        const online = order.payment.method === "ONLINE";
+        const refund = isOwner && order.payment.total !== undefined ? (order.payment.total ?? 0) - (order.payment.refunded ?? 0) : null;
+        return (
+          <Modal title={fillBo(t("bo.cancel.title"), { n })} busy={busy !== null} onClose={close} testId="bo-cancel">
+            {cancelStep === 1 ? (
+              <>
+                <p className="bo-muted" data-testid="bo-cancel-step">{t("bo.cancel.step1")}</p>
+                <fieldset className="bo-cancel-reasons" data-testid="bo-cancel-reasons">
+                  <legend className="bo-label">{t("bo.cancel.why")}</legend>
+                  {CANCEL_REASON_CODES.map((c, i) => (
+                    <label key={c} className={`bo-cancel-opt${cancelCode === c ? " is-on" : ""}`}>
+                      <input type="radio" name="bo-cancel-code" value={c} checked={cancelCode === c} onChange={() => { setCancelCode(c); setError(null); }} autoFocus={i === 0} data-testid={`bo-cancel-code-${c}`} />
+                      <span>{cancelReasonLabel(c, lang)}</span>
+                    </label>
+                  ))}
+                </fieldset>
+                <label htmlFor="bo-cancel-reason" className="bo-label">{t(other ? "bo.cancel.note_required" : "bo.cancel.note_optional")}</label>
+                <textarea id="bo-cancel-reason" className="bo-input" rows={3} maxLength={1000} dir="auto" value={reason} required={other} aria-required={other} aria-describedby="bo-cancel-hint" onChange={(e) => setReason(e.target.value)} data-testid="bo-cancel-reason" />
+                <p id="bo-cancel-hint" className="bo-muted">{t("bo.cancel.note_hint")}</p>
+                {dialogError}
+                <div className="bo-row bo-dialog-actions">
+                  <button
+                    type="button"
+                    className="bo-btn bo-btn-primary"
+                    onClick={() => {
+                      if (!cancelCode) return setError(t("bo.cancel.pick_reason"));
+                      if (!noteOk) return setError(t(other ? "bo.cancel.note_needed" : "bo.err.reason_short"));
+                      setError(null);
+                      setCancelStep(2);
+                    }}
+                    data-testid="bo-cancel-next"
+                  >
+                    {t("bo.cancel.next")}
+                  </button>
+                  <button type="button" className="bo-btn bo-btn-quiet" onClick={close}>{t("bo.close")}</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="bo-muted" data-testid="bo-cancel-step">{t("bo.cancel.step2")}</p>
+                <dl className="bo-cancel-effects" data-testid="bo-cancel-effects">
+                  <div>
+                    <dt>{t("bo.cancel.e.reason")}</dt>
+                    <dd>
+                      {cancelReasonLabel(cancelCode, lang)}
+                      {reason.trim() && <span className="bo-muted" dir="auto"> - {reason.trim()}</span>}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("bo.cancel.e.stock")}</dt>
+                    <dd data-testid="bo-cancel-stock">{order.item_count === 1 ? t("bo.cancel.stock_one") : fillBo(t("bo.cancel.stock_n"), { n: order.item_count })}</dd>
+                  </div>
+                  <div>
+                    <dt>{t("bo.cancel.e.payment")}</dt>
+                    <dd data-testid="bo-cancel-payment">
+                      {!online
+                        ? t("bo.cancel.pay_cod")
+                        : refund !== null
+                          ? fillBo(t("bo.cancel.pay_online_amount"), { amount: money(refund, lang) })
+                          : t("bo.cancel.pay_online")}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{t("bo.cancel.e.customer")}</dt>
+                    <dd data-testid="bo-cancel-shopper">{fillBo(t("bo.cancel.shopper"), { m: cancelShopperMessage(cancelCode, lang) ?? "" })}</dd>
+                  </div>
+                </dl>
+                <p className="bo-warn">{t("bo.cancel.final")}</p>
+                {dialogError}
+                <div className="bo-row bo-dialog-actions">
+                  <button
+                    type="button"
+                    className="bo-btn bo-btn-danger"
+                    disabled={busy !== null}
+                    aria-busy={busy === "cancel"}
+                    autoFocus
+                    onClick={() => void run("cancel", { reason_code: cancelCode, ...(reason.trim() ? { reason: reason.trim() } : {}) })}
+                    data-testid="bo-cancel-submit"
+                  >
+                    {t("bo.cancel.confirm")}
+                  </button>
+                  <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={() => { setCancelStep(1); setError(null); }} data-testid="bo-cancel-back">
+                    {t("bo.cancel.back")}
+                  </button>
+                </div>
+              </>
+            )}
+          </Modal>
+        );
+      })()}
 
       {dialog === "mark_delivered" && (
         <Modal title={fillBo(t("bo.delivered.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-delivered">

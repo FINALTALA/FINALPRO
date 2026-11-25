@@ -2,6 +2,7 @@
 
 import { exactTime, relativeTime, statusKey, type TimelineActor, type TimelineEvent } from "@/lib/branchOrders";
 import { fillBo } from "@/lib/branchOrdersText";
+import { cancelReasonLabel } from "@/lib/cancelReasons";
 import type { Lang } from "@/lib/i18n";
 
 /** Who did it, in words - only what the server let this viewer see. */
@@ -87,6 +88,11 @@ export default function OrderTimeline({
                   {extra && <span className="bo-muted"> · {extra}</span>}
                 </p>
                 {e.reason && <p className="bo-tl-reason" dir="auto">{fillBo(t("bo.tl.reason"), { r: e.reason })}</p>}
+                {/* 2026-11-25: the store's cancellation decision */}
+                {e.kind === "cancel_details" && cancelReasonLabel(e.reason_code, lang) && (
+                  <p className="bo-tl-reason" data-testid="bo-tl-cancel-code">{fillBo(t("bo.tl.reason"), { r: cancelReasonLabel(e.reason_code, lang)! })}</p>
+                )}
+                {e.kind === "cancel_details" && e.reason_note && <p className="bo-tl-reason" dir="auto">{fillBo(t("bo.tl.note"), { r: e.reason_note })}</p>}
                 <p className="bo-tl-when">
                   <time dateTime={e.at} title={exactTime(e.at, lang)}>{relativeTime(e.at, lang)}</time>
                   <span className="bo-muted"> · {exactTime(e.at, lang)}</span>

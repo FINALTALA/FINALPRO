@@ -128,6 +128,8 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/order-queue',
   // the owner's queue of every branch («كل الفروع»)
   'GET vendors/:vendorId/order-queue',
+  // 2026-11-25: «سجل الإنجاز» (owner, read)
+  'GET vendors/:vendorId/order-history',
   'GET vendors/:vendorId/branches/:branchId/order-queue/:branchOrderId',
   'GET vendors/:vendorId/branches/:branchId/order-queue/:branchOrderId/timeline',
   // 2026-11-24: the internal prep sheet of one order (read).

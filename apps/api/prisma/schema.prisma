@@ -3270,6 +3270,13 @@ model BranchOrder {
   /// same transaction as the notification). Null = never notified (older
   /// orders included; no backfill).
   delayNotifiedAt                    DateTime?
+  /// «نافذة إلغاء أوضح» (2026-11-25): the structured reason the owner / branch
+  /// employee chose when cancelling the WHOLE order (CUSTOMER_REQUEST |
+  /// OUT_OF_STOCK | ITEM_DAMAGED | CUSTOMER_UNREACHABLE | DUPLICATE_ORDER |
+  /// OTHER; CHECK in SQL). The shopper reads a fixed message for it - never
+  /// the team's own text (cancellationReason). Null on older / other
+  /// cancellations (no backfill).
+  cancellationReasonCode             String?
 
   items   BranchOrderItem[]
   refunds BranchOrderRefund[]

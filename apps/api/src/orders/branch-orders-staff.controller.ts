@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpCode,
   Body,
   ConflictException,
@@ -968,7 +969,19 @@ export class BranchOrdersStaffController {
       // TB-28: a staff cancellation (it refunds an online payment) is
       // never made on one's own order.
       await assertNotOwnBranchOrder(tx, branchOrderId, user.id);
-      this.requireReasonIfPreparing(order.status, dto.reason);
+      // 2026-11-25: a structured reason (the improved dialog) satisfies the
+      // «reason once preparing» rule; «سبب آخر» needs the team's own text.
+      // Without a code, the old rule is unchanged.
+      if (dto.reason_code === 'OTHER' && !dto.reason) {
+        throw new BadRequestException({
+          code: 'CANCELLATION_NOTE_REQUIRED',
+          message:
+            '«سبب آخر» needs an explanation of 10-1000 characters (reason)',
+        });
+      }
+      if (!dto.reason_code) {
+        this.requireReasonIfPreparing(order.status, dto.reason);
+      }
       const r = await this.cancellation.cancelWholeOrder(
         tx,
         order,
@@ -976,6 +989,33 @@ export class BranchOrdersStaffController {
         'STAFF',
         dto.reason ?? null,
         req.correlationId,
+      );
+      if (dto.reason_code) {
+        await tx.branchOrder.update({
+          where: { id: branchOrderId },
+          data: { cancellationReasonCode: dto.reason_code },
+        });
+      }
+      // the full record of the decision (the actor snapshot - role, branch,
+      // name - is added by OrderActorContextInterceptor)
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.cancelled_by_store',
+          entityType: 'BranchOrder',
+          entityId: branchOrderId,
+          afterState: {
+            reason_code: dto.reason_code ?? null,
+            reason_note: dto.reason ?? null,
+            role: this.prepActor(req, user).role,
+            branch_id: branchId,
+            status_before: order.status,
+            payment_method: order.paymentMethod,
+            refunded_amount: r.refundedAmount.toNumber(),
+          },
+        },
+        tx,
       );
       await this.notifyCustomer(tx, branchOrderId, 'branch_order.cancelled', {
         branch_order_id: branchOrderId,

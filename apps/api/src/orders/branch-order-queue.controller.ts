@@ -9,6 +9,8 @@ import { VendorMembershipGuard } from '../auth/vendor-membership.guard';
 import { RequireVendorRole } from '../auth/vendor-role.decorator';
 import { BranchOrderQueueService } from './branch-order-queue.service';
 import { BranchOrderQueueQueryDto } from './dto/branch-order-queue-query.dto';
+import { OrderHistoryQueryDto } from './dto/order-history-query.dto';
+import { BranchOrderHistoryService } from './branch-order-history.service';
 
 /**
  * «إدارة طلبات الفرع v1» (2026-11-22): the branch's operating queue, one
@@ -145,5 +147,28 @@ export class VendorOrderQueueController {
       },
       req.correlationId,
     );
+  }
+}
+
+/**
+ * 2026-11-25: «سجل الإنجاز» - the owner's record of finished orders (completed
+ * / cancelled), one branch (?branch=) or every branch. OWNER only: a branch
+ * employee gets 403 here whatever the link (the guard + RequireVendorRole).
+ */
+@Controller('vendors/:vendorId/order-history')
+@UseGuards(SessionAuthGuard, VendorMembershipGuard)
+export class VendorOrderHistoryController {
+  constructor(private readonly history: BranchOrderHistoryService) {}
+
+  @Get()
+  @RequireVendorRole('OWNER')
+  list(
+    @Param('vendorId') vendorId: string,
+    @Query() query: OrderHistoryQueryDto,
+  ) {
+    return this.history.list(vendorId, query.branch ?? null, {
+      cursor: query.cursor,
+      limit: query.limit,
+    });
   }
 }

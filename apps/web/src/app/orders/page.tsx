@@ -20,6 +20,7 @@ import { useLang } from "@/lib/useLang";
 import { useTaxonomy } from "@/lib/taxonomy";
 import { colorName, pickText, sizeName } from "@/lib/localized";
 import { fmt } from "@/lib/shopText";
+import { cancelShopperMessage } from "@/lib/cancelReasons";
 import { type UiMsg, uiMsgText } from "@/lib/storeText";
 
 import { loginHref } from "@/lib/loginRedirect";
@@ -247,6 +248,8 @@ interface OrderDto {
   amount_refunded: number | null;
   amount_refundable_remaining: number | null;
   cancellation_reason: string | null;
+  /** 2026-11-25: a store cancellation's structured reason (a fixed message) */
+  cancellation_reason_code?: string | null;
   delivery_failed_at: string | null;
   slot_missed_at: string | null;
   cod_collected_amount: number | null;
@@ -633,6 +636,10 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
                   {fmt(t("ord.refunded"), { n: o.amount_refunded ?? 0 })}
                   {o.amount_refundable_remaining ? fmt(t("ord.remaining"), { n: o.amount_refundable_remaining }) : ""}
                 </div>
+              )}
+              {/* 2026-11-25: a store cancellation with a structured reason: a clear, fixed message */}
+              {cancelShopperMessage(o.cancellation_reason_code, lang) && (
+                <div className="customer-order-detail" data-testid="order-cancel-message">{cancelShopperMessage(o.cancellation_reason_code, lang)}</div>
               )}
               {o.cancellation_reason && (
                 <div className="muted customer-order-detail">{fmt(t("ord.cancel_reason"), { r: o.cancellation_reason })}</div>

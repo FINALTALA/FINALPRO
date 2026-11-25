@@ -1,4 +1,5 @@
-import { IsOptional } from 'class-validator';
+import { IsIn, IsOptional } from 'class-validator';
+import { CANCEL_REASON_CODES, type CancelReasonCode } from '../cancel-reasons';
 import { TrimmedText } from '../../common/validation/trimmed-text.decorator';
 
 // PDR-028: "before preparation ... after preparation but before Sent,
@@ -11,6 +12,13 @@ import { TrimmedText } from '../../common/validation/trimmed-text.decorator';
 // controller/service, not here. This DTO only validates the SHAPE of
 // a reason that IS provided (10-1000 chars after trimming).
 export class StaffCancelBranchOrderDto {
+  /** 2026-11-25: the structured reason (the improved cancel dialog). When it
+   * is given it satisfies «a reason is required once preparing»; OTHER also
+   * needs `reason` (the team's explanation). Without it the old rule holds. */
+  @IsOptional()
+  @IsIn(CANCEL_REASON_CODES)
+  reason_code?: CancelReasonCode;
+
   @IsOptional()
   @TrimmedText(10, 1000)
   reason?: string;

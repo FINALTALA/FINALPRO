@@ -32,6 +32,8 @@ import { orderListLoadError } from "@/lib/orders";
 import { useLang, useT } from "@/lib/useLang";
 import { useSessionExpiredRedirect } from "@/lib/useSessionExpiredRedirect";
 import OrderDetailView, { MethodIcon } from "./OrderDetailView";
+import OrderHistoryBoard from "./OrderHistoryBoard";
+import Link from "next/link";
 import "@/components/branch-delivery/deliveryBoard.css";
 import "./branchOrders.css";
 
@@ -75,7 +77,56 @@ function readFilters(sp: URLSearchParams): QueueFilters {
  * branch in ?ob= and its actions go to that branch). An employee never gets
  * the scope (the server refuses it too).
  */
+/**
+ * 2026-11-25: «إدارة الطلبات» has two views for the OWNER - «الطلبات الحالية»
+ * (the queue below) and «سجل الإنجاز» (?view=history, OrderHistoryBoard). A
+ * branch employee has the queue only; a history link shows her a note (the
+ * API refuses her too).
+ */
 export default function BranchOrdersBoard({ vendorId, branchId }: { vendorId: string; branchId: string }) {
+  const t = useT();
+  const lang = useLang();
+  const sp = useSearchParams();
+  const pathname = usePathname();
+  const ws = useBranchWorkspace(vendorId);
+  const history = sp.get("view") === "history";
+  const branchName = ws.branches?.find((b) => b.id === branchId)?.name ?? null;
+  const href = (h: boolean) => {
+    const p = new URLSearchParams();
+    if (sp.get("scope") === "all") p.set("scope", "all");
+    if (h) p.set("view", "history");
+    const qs = p.toString();
+    return `${pathname}${qs ? `?${qs}` : ""}`;
+  };
+  return (
+    <>
+      {ws.ready && ws.isOwner && (
+        <nav className="bo-modes" aria-label={t("bo.mode")} data-testid="bo-modes">
+          <Link href={href(false)} className={`bo-mode${!history ? " is-on" : ""}`} aria-current={!history ? "page" : undefined} data-testid="bo-mode-orders">
+            {t("bo.mode.orders")}
+          </Link>
+          <Link href={href(true)} className={`bo-mode${history ? " is-on" : ""}`} aria-current={history ? "page" : undefined} data-testid="bo-mode-history">
+            {t("bo.mode.history")}
+          </Link>
+        </nav>
+      )}
+      {!history ? (
+        <OrdersQueueBoard vendorId={vendorId} branchId={branchId} />
+      ) : !ws.ready ? (
+        <div className="skeleton" style={{ height: 320, width: "100%" }} />
+      ) : ws.isOwner ? (
+        <OrderHistoryBoard vendorId={vendorId} branchId={branchId} branchName={branchName} lang={lang} t={t} />
+      ) : (
+        <div className="bo-hist-denied" role="alert" data-testid="bo-hist-denied">
+          <p>{t("bo.hist.owner_only")}</p>
+          <Link href={href(false)} className="bo-link">{t("bo.hist.back_orders")}</Link>
+        </div>
+      )}
+    </>
+  );
+}
+
+function OrdersQueueBoard({ vendorId, branchId }: { vendorId: string; branchId: string }) {
   const t = useT();
   const lang = useLang();
   const router = useRouter();

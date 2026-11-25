@@ -18,7 +18,7 @@ import { AuditLogService } from '../audit/audit-log.service';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
-import { delayOf, SQL_IS_LATE_NOW } from './order-delay.rule';
+import { delayOf, SQL_IS_LATE_NOW, SQL_WINDOW_START } from './order-delay.rule';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -53,6 +53,10 @@ interface LockedOrderRow {
  * natural trigger point (no request from anyone necessarily touches an
  * order in the window between "the slot passed" and "the customer
  * happens to reload their order list").
+ *
+ * 2026-11-25: every "the slot's start" below is the window's local start
+ * in Palestine (SQL_WINDOW_START - Asia/Hebron, DST-aware, the same instant
+ * as checkout and the order queue); it used to be the date read as UTC.
  *
  * 1. Prep reminder - 6h before a still-unprepared DELIVERY order's own
  *    slot, notifies the BRANCH (owners + this branch's employees).
@@ -167,9 +171,9 @@ export class FulfilmentExceptionSweepService
           OR bo."prepReminderSentForDate" IS NULL
           OR bo."prepReminderSentForDate" != bo."scheduledDate"
         )
-        AND (bo."scheduledDate" AT TIME ZONE 'UTC') + (dw."startMinute" || ' minutes')::interval
+        AND ${SQL_WINDOW_START}
             <= now() + make_interval(hours => ${PREP_REMINDER_LEAD_HOURS})
-        AND (bo."scheduledDate" AT TIME ZONE 'UTC') + (dw."startMinute" || ' minutes')::interval > now()
+        AND ${SQL_WINDOW_START} > now()
         AND bo.id <> ALL(${excluded}::text[])
       ORDER BY bo."createdAt" ASC
       LIMIT ${BATCH_LIMIT}
@@ -361,7 +365,7 @@ export class FulfilmentExceptionSweepService
         AND bo."fulfilmentMethod" = 'DELIVERY'
         AND bo."scheduledDate" IS NOT NULL
         AND bo."slotMissedAt" IS NULL
-        AND (bo."scheduledDate" AT TIME ZONE 'UTC') + (dw."startMinute" || ' minutes')::interval <= now()
+        AND ${SQL_WINDOW_START} <= now()
         AND bo.id <> ALL(${excluded}::text[])
       ORDER BY bo."createdAt" ASC
       LIMIT ${BATCH_LIMIT}
