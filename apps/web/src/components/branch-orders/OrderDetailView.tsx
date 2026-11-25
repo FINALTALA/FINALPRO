@@ -163,7 +163,7 @@ function PickupCodeField({
   );
 }
 
-type Dialog = null | "pickup_handover" | "cancel" | "mark_delivered" | "mark_delivery_failed" | "approve_refund";
+type Dialog = null | "pickup_handover" | "cancel" | "mark_delivered" | "mark_delivery_failed" | "approve_refund" | "owner_required";
 const DIALOG_ACTIONS: ActionKey[] = ["pickup_handover", "cancel", "mark_delivered", "mark_delivery_failed", "approve_refund"];
 
 export default function OrderDetailView({
@@ -303,6 +303,19 @@ export default function OrderDetailView({
       setNote(order.internal_store_note ?? "");
       setEditingNote(true);
       window.setTimeout(() => noteRef.current?.focus(), 0);
+      return;
+    }
+    // package B: an online refund is the owner's - say so instead
+    if (a.owner_required) {
+      setDialog("owner_required");
+      return;
+    }
+    // package B: «قطعة غير متوفرة» / «قطعة تالفة» - straight to the confirmation, reason set
+    if (a.key === "item_unavailable" || a.key === "item_damaged") {
+      setCancelCode((a.codes?.[0] as CancelReasonCode | undefined) ?? null);
+      setReason("");
+      setCancelStep(2);
+      setDialog("cancel");
       return;
     }
     if (DIALOG_ACTIONS.includes(a.key)) {
@@ -821,7 +834,7 @@ export default function OrderDetailView({
                 <p className="bo-muted" data-testid="bo-cancel-step">{t("bo.cancel.step1")}</p>
                 <fieldset className="bo-cancel-reasons" data-testid="bo-cancel-reasons">
                   <legend className="bo-label">{t("bo.cancel.why")}</legend>
-                  {CANCEL_REASON_CODES.map((c, i) => (
+                  {CANCEL_REASON_CODES.filter((c) => !cancelAction.codes || cancelAction.codes.includes(c)).map((c, i) => (
                     <label key={c} className={`bo-cancel-opt${cancelCode === c ? " is-on" : ""}`}>
                       <input type="radio" name="bo-cancel-code" value={c} checked={cancelCode === c} onChange={() => { setCancelCode(c); setError(null); }} autoFocus={i === 0} data-testid={`bo-cancel-code-${c}`} />
                       <span>{cancelReasonLabel(c, lang)}</span>
@@ -879,6 +892,7 @@ export default function OrderDetailView({
                     <dd data-testid="bo-cancel-shopper">{fillBo(t("bo.cancel.shopper"), { m: cancelShopperMessage(cancelCode, lang) ?? "" })}</dd>
                   </div>
                 </dl>
+                <p className="bo-muted" data-testid="bo-cancel-whole">{t("bo.cancel.whole_only")}</p>
                 <p className="bo-warn">{t("bo.cancel.final")}</p>
                 {dialogError}
                 <div className="bo-row bo-dialog-actions">
@@ -902,6 +916,17 @@ export default function OrderDetailView({
           </Modal>
         );
       })()}
+
+      {dialog === "owner_required" && (
+        <Modal title={t("bo.owner_required.title")} busy={false} onClose={() => setDialog(null)} testId="bo-owner-required">
+          <p>{fillBo(t("bo.owner_required.lead"), { n })}</p>
+          <div className="bo-row bo-dialog-actions">
+            <button type="button" className="bo-btn bo-btn-primary" onClick={() => setDialog(null)} autoFocus>
+              {t("bo.close")}
+            </button>
+          </div>
+        </Modal>
+      )}
 
       {dialog === "mark_delivered" && (
         <Modal title={fillBo(t("bo.delivered.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-delivered">

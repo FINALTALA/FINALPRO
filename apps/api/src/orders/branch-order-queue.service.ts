@@ -19,6 +19,10 @@ import {
   PREP_ITEMS,
 } from './branch-order-prep.service';
 import {
+  CANCEL_REASON_CODES,
+  EMPLOYEE_CANCEL_REASON_CODES,
+} from './cancel-reasons';
+import {
   delayOf,
   SQL_LATE_SINCE,
   SQL_WINDOW_START,
@@ -955,7 +959,9 @@ export interface QueueAction {
     | 'cancel'
     | 'internal_note'
     | 'mark_ready'
-    | 'record_delay_reason';
+    | 'record_delay_reason'
+    | 'item_unavailable'
+    | 'item_damaged';
   primary?: boolean;
   /** mark_ready: the mandatory checklist items still missing (none = it can be done) */
   missing?: string[];
@@ -963,6 +969,10 @@ export interface QueueAction {
   reason?: 'optional' | 'required';
   /** mark_delivery_failed: this attempt closes the order (COD, second failure). */
   closes_order?: boolean;
+  /** package B: cancel / item_unavailable / item_damaged - the reasons this
+   * viewer may choose; owner_required = an online refund, the owner's to confirm */
+  codes?: readonly string[];
+  owner_required?: boolean;
 }
 
 /**
@@ -993,10 +1003,22 @@ export function allowedActions(
   // none is offered
   if (ownOrder && viewerRole === 'BRANCH_EMPLOYEE') return [];
   const a: QueueAction[] = [];
+  // package B: who may cancel what (the server checks the same)
+  const employee = viewerRole === 'BRANCH_EMPLOYEE';
+  const ownerRequired = employee && o.paymentMethod !== 'COD';
+  const cancelCodes = employee
+    ? EMPLOYEE_CANCEL_REASON_CODES
+    : CANCEL_REASON_CODES;
+  const cancel = (reason: 'optional' | 'required'): QueueAction => ({
+    key: 'cancel',
+    reason,
+    codes: cancelCodes,
+    ...(ownerRequired ? { owner_required: true } : {}),
+  });
   switch (o.status) {
     case 'PLACED':
       a.push({ key: 'start_preparation', primary: true });
-      if (!ownOrder) a.push({ key: 'cancel', reason: 'optional' });
+      if (!ownOrder) a.push(cancel('optional'));
       break;
     case 'PREPARING': {
       // phase 2: an order on the new path is sent / handed over only once
@@ -1023,7 +1045,14 @@ export function allowedActions(
         if (o.fulfilmentMethod === 'PICKUP')
           a.push({ key: 'pickup_handover', primary: true });
       }
-      if (!ownOrder) a.push({ key: 'cancel', reason: 'required' });
+      if (!ownOrder) {
+        // package B: «قطعة غير متوفرة» / «قطعة تالفة» - the whole order is
+        // cancelled in V1 (no partial cancellation, no substitute)
+        const quick = ownerRequired ? { owner_required: true } : {};
+        a.push({ key: 'item_unavailable', codes: ['OUT_OF_STOCK'], ...quick });
+        a.push({ key: 'item_damaged', codes: ['ITEM_DAMAGED'], ...quick });
+        a.push(cancel('required'));
+      }
       break;
     }
     case 'SENT':

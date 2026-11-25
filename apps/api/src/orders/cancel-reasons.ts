@@ -14,3 +14,17 @@ export const CANCEL_REASON_CODES = [
   'OTHER',
 ] as const;
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
+
+/**
+ * «سياسة الإلغاء الآمنة» (2026-11-25, package B): the operational reasons a
+ * BRANCH EMPLOYEE may cancel with - and only a cash-on-delivery order before
+ * the hand-over (a cancellation that triggers an online refund needs the
+ * owner). «سبب آخر» is the owner's.
+ */
+export const EMPLOYEE_CANCEL_REASON_CODES: readonly CancelReasonCode[] = [
+  'OUT_OF_STOCK',
+  'ITEM_DAMAGED',
+  'DUPLICATE_ORDER',
+  'CUSTOMER_UNREACHABLE',
+  'CUSTOMER_REQUEST',
+];

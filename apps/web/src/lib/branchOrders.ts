@@ -65,12 +65,18 @@ export type ActionKey =
   | "cancel"
   | "internal_note"
   | "mark_ready"
-  | "record_delay_reason";
+  | "record_delay_reason"
+  | "item_unavailable"
+  | "item_damaged";
 export interface QueueAction {
   key: ActionKey;
   primary?: boolean;
   /** mark_ready: the mandatory checklist items still missing (empty = it can be done) */
   missing?: string[];
+  /** package B: the cancellation reasons this viewer may choose */
+  codes?: string[];
+  /** package B: an online refund - the owner must confirm it */
+  owner_required?: boolean;
   reason?: "optional" | "required";
   closes_order?: boolean;
 }
@@ -388,6 +394,10 @@ export function actionErrorKey(err: unknown): string {
       // 2026-11-25 (package A)
       case "ORDER_ALREADY_STARTED":
         return "bo.err.already_started";
+      case "OWNER_CONFIRMATION_REQUIRED":
+        return "bo.err.owner_required";
+      case "EMPLOYEE_CANCEL_REASON_REQUIRED":
+        return "bo.cancel.pick_reason";
       case "PICKUP_CODE_LOCKED":
         return "bo.err.code_locked";
       case "ORDER_ALREADY_READY":

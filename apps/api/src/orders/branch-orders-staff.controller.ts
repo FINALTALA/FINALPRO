@@ -31,6 +31,7 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { BranchOrderCancellationService } from './branch-order-cancellation.service';
 import { BranchOrderDelayService } from './branch-order-delay.service';
+import { EMPLOYEE_CANCEL_REASON_CODES } from './cancel-reasons';
 import { delayDueAtFor } from './order-delay-deadline';
 
 /** 2026-11-25: the pickup-code guessing guard - wrong codes in a row before
@@ -1068,6 +1069,12 @@ export class BranchOrdersStaffController {
       // TB-28: a staff cancellation (it refunds an online payment) is
       // never made on one's own order.
       await assertNotOwnBranchOrder(tx, branchOrderId, user.id);
+      // package B: an employee cancels only a COD order, with an operational reason
+      this.requireEmployeeMayCancel(
+        req,
+        order.paymentMethod,
+        dto.reason_code ?? null,
+      );
       // 2026-11-25: a structured reason (the improved dialog) satisfies the
       // «reason once preparing» rule; «سبب آخر» needs the team's own text.
       // Without a code, the old rule is unchanged.
@@ -1163,6 +1170,8 @@ export class BranchOrdersStaffController {
       );
       // TB-28: see cancelOrder.
       await assertNotOwnBranchOrder(tx, branchOrderId, user.id);
+      // package B: no partial cancellation (or online refund) by an employee
+      this.requireEmployeeMayCancel(req, order.paymentMethod, null, true);
       this.requireReasonIfPreparing(order.status, dto.reason);
       const r = await this.cancellation.cancelSingleItem(
         tx,
@@ -1194,6 +1203,46 @@ export class BranchOrdersStaffController {
    * auditable record of that contact, so it is mandatory once
    * preparation has started, optional (matching the customer's own
    * window) while still PLACED. */
+  /**
+   * «سياسة الإلغاء الآمنة» (2026-11-25, package B): a branch employee may
+   * cancel only a cash-on-delivery order (nothing to refund) and only with one
+   * of the operational reasons; a cancellation that would trigger an online
+   * refund is the owner's (403 OWNER_CONFIRMATION_REQUIRED). The owner keeps
+   * every cancellation the existing rules allow her.
+   */
+  private requireEmployeeMayCancel(
+    req: Request,
+    paymentMethod: string,
+    reasonCode: string | null,
+    partial = false,
+  ): void {
+    if (req.vendorMembership?.role !== 'BRANCH_EMPLOYEE') return;
+    if (paymentMethod !== 'COD') {
+      throw new ForbiddenException({
+        code: 'OWNER_CONFIRMATION_REQUIRED',
+        message:
+          'Cancelling an order paid online triggers a refund - the store owner must confirm it',
+      });
+    }
+    if (partial) {
+      throw new ForbiddenException({
+        code: 'PARTIAL_CANCEL_NOT_ALLOWED',
+        message:
+          'A branch employee cancels a whole order only (no partial cancellation)',
+      });
+    }
+    if (
+      !reasonCode ||
+      !(EMPLOYEE_CANCEL_REASON_CODES as readonly string[]).includes(reasonCode)
+    ) {
+      throw new BadRequestException({
+        code: 'EMPLOYEE_CANCEL_REASON_REQUIRED',
+        message:
+          'A branch employee cancels with one of the operational reasons only',
+      });
+    }
+  }
+
   private requireReasonIfPreparing(
     status: string,
     reason: string | undefined,
