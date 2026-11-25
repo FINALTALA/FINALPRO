@@ -61,6 +61,9 @@ export interface AffectedOrder {
   is_covered: boolean;
 }
 export interface StockLineDetail extends StockLine {
+  /** 2026-11-26: the product's existing barcode for a receipt label (null: none yet) */
+  label: { code: string; display_code: string; format: "EAN13" | "EAN8" | "UPCA" | "CODE128" } | null;
+  store_name: string;
   /** a count found fewer pieces than are promised; the list is the owner's */
   shortage: {
     quantity: number;
@@ -92,6 +95,7 @@ export type LedgerReference =
   | { kind: "order"; id: string; number: string }
   | { kind: "store_sale"; number: string }
   | { kind: "return"; id: string; number: string }
+  | { kind: "count_session"; id: string; number: string }
   | null;
 export interface LedgerEntry {
   id: string;

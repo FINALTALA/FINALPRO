@@ -3,7 +3,10 @@ import {
   InternalServerErrorException,
 } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
-import { lockOfferWideForRestock } from '../checkout/stock-lock.util';
+import {
+  lockOfferWideForRestock,
+  lockOffersWideForRestock,
+} from '../checkout/stock-lock.util';
 
 /**
  * «سلامة المخزون وتصحيح الحركات» (2026-11-25) - the stock words, ONE
@@ -347,4 +350,106 @@ export async function affectedOrders(
       is_covered: covered === r.units,
     };
   });
+}
+
+/**
+ * 2026-11-26 (full count commit): locks MANY lines of one branch in ONE
+ * sorted pass (lockOffersWideForRestock with a zero delta - advisory locks,
+ * expired holds swept, reservations, vendor, stock rows, siblings read only,
+ * all in the global order) - never a loop of single-line locks, which could
+ * deadlock against a checkout. Missing rows are created at 0. Returns each
+ * line read fresh, keyed by offer variant.
+ */
+export async function lockLinesBatch(
+  tx: Prisma.TransactionClient,
+  vendorId: string,
+  branchId: string,
+  offerVariantIds: string[],
+): Promise<Map<string, LockedLine>> {
+  const out = new Map<string, LockedLine>();
+  const ids = [...new Set(offerVariantIds)];
+  if (ids.length === 0) return out;
+  const siblings = await tx.storeBranch.findMany({
+    where: {
+      vendorId,
+      isPhysical: true,
+      archivedAt: null,
+      id: { not: branchId },
+    },
+    select: { id: true },
+  });
+  const siblingBranchIds = siblings.map((b) => b.id);
+  const locked = await lockOffersWideForRestock(
+    tx,
+    ids.map((offerVariantId) => ({
+      vendorId,
+      branchId,
+      offerVariantId,
+      quantityDelta: 0,
+      siblingBranchIds,
+    })),
+  );
+  const rows = await tx.$queryRaw<
+    {
+      id: string;
+      offerVariantId: string;
+      quantity: number;
+      reservedQuantity: number;
+      shortageQuantity: number;
+      safetyStockThreshold: number;
+    }[]
+  >`
+    SELECT id, "offerVariantId", quantity, "reservedQuantity", "shortageQuantity", "safetyStockThreshold"
+    FROM branch_stock WHERE "branchId" = ${branchId} AND "offerVariantId" IN (${Prisma.join(ids)})`;
+  const open = await tx.$queryRaw<{ vid: string; n: number }[]>`
+    SELECT boi."offerVariantId" AS vid, COALESCE(sum(boi.quantity), 0)::int AS n
+    FROM branch_order_items boi
+    JOIN branch_orders bo ON bo.id = boi."branchOrderId"
+    WHERE bo."vendorId" = ${vendorId} AND bo."branchId" = ${branchId}
+      AND boi."offerVariantId" IN (${Prisma.join(ids)})
+      AND bo.status IN ('PLACED', 'PREPARING') AND boi."cancelledAt" IS NULL
+    GROUP BY boi."offerVariantId"`;
+  const openBy = new Map(open.map((o) => [o.vid, o.n]));
+  for (const r of rows) {
+    const k = openBy.get(r.offerVariantId) ?? 0;
+    out.set(r.offerVariantId, {
+      id: r.id,
+      vendorId,
+      branchId,
+      offerVariantId: r.offerVariantId,
+      quantity: r.quantity,
+      held: r.reservedQuantity,
+      shortage: r.shortageQuantity,
+      threshold: r.safetyStockThreshold,
+      inOpenOrders: k,
+      physical: physicalOf(r.quantity, k, r.shortageQuantity),
+      offerWideBefore:
+        locked.get(`${branchId}:${r.offerVariantId}`)?.before ?? 0,
+    });
+  }
+  return out;
+}
+
+/** The physical count of many lines right now (read only, no locks). */
+export async function physicalNow(
+  db: Prisma.TransactionClient,
+  vendorId: string,
+  branchId: string,
+  offerVariantIds: string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (offerVariantIds.length === 0) return out;
+  const rows = await db.$queryRaw<{ vid: string; p: number }[]>`
+    SELECT ov.id AS vid,
+      (COALESCE(bs.quantity, 0) - COALESCE(bs."shortageQuantity", 0) + COALESCE((
+        SELECT sum(boi.quantity) FROM branch_order_items boi
+        JOIN branch_orders bo ON bo.id = boi."branchOrderId"
+        WHERE bo."vendorId" = ${vendorId} AND bo."branchId" = ${branchId}
+          AND boi."offerVariantId" = ov.id
+          AND bo.status IN ('PLACED', 'PREPARING') AND boi."cancelledAt" IS NULL), 0))::int AS p
+    FROM offer_variants ov
+    LEFT JOIN branch_stock bs ON bs."offerVariantId" = ov.id AND bs."branchId" = ${branchId}
+    WHERE ov."vendorId" = ${vendorId} AND ov.id IN (${Prisma.join(offerVariantIds)})`;
+  for (const r of rows) out.set(r.vid, r.p);
+  return out;
 }

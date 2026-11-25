@@ -128,6 +128,11 @@ model User {
   storeSalesSold       StoreSale[]    @relation("StoreSaleSeller")
   storeSalesVoided     StoreSale[]    @relation("StoreSaleVoider")
 
+  // 2026-11-26: full stock counts (StockCountSession)
+  stockCountSessionsStarted   StockCountSession[] @relation("StockCountSessionStarter")
+  stockCountSessionsCommitted StockCountSession[] @relation("StockCountSessionCommitter")
+  stockCountSessionsCancelled StockCountSession[] @relation("StockCountSessionCanceller")
+
   @@map("users")
   offerDraftsLastEdited OfferDraft[] @relation("OfferDraftLastEditor")
 }
@@ -937,6 +942,8 @@ model StoreBranch {
   @@unique([vendorId, id])
   @@index([vendorId])
   @@index([verificationStatus, evidenceSubmittedAt])
+  stockCountSessions StockCountSession[]
+
   @@map("store_branches")
 }
 
@@ -2268,6 +2275,8 @@ model OfferVariant {
   @@index([colorCode])
   @@index([offerColorId])
   @@index([sizeCode])
+  stockCountLines StockCountSessionLine[]
+
   @@map("offer_variants")
 }
 
@@ -2307,6 +2316,7 @@ model TaxonomyCategory {
 
   audiences TaxonomyCategoryAudience[]
   offers    VendorOfferCategory[]
+  stockCountSessions StockCountSession[]
 
   @@map("taxonomy_categories")
 }
@@ -2691,11 +2701,15 @@ model StockMovement {
   /// put it back (2026-11-20) - at most one each.
   storeSaleItemSold   StoreSaleItem? @relation("StoreSaleItemSaleMovement")
   storeSaleItemVoided StoreSaleItem? @relation("StoreSaleItemVoidMovement")
+  /// 2026-11-26: the full count session whose commit wrote this line.
+  countSessionId      String?
+  countSession        StockCountSession? @relation(fields: [countSessionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
 
   @@index([vendorId, branchId, offerVariantId])
   @@index([branchOrderId])
   @@index([returnId])
   @@index([correctsMovementId])
+  @@index([countSessionId])
   /// the branch stock line's log, newest first (paginated)
   @@index([branchId, offerVariantId, createdAt(sort: Desc), id(sort: Desc)], map: "stock_movements_ledger_idx")
   @@index([createdAt])
@@ -5200,6 +5214,67 @@ enum BarcodeFormat {
   EAN8
   UPCA
   CODE128
+}
+
+/// «أدوات وتقارير المخزون والجرد الشامل بالمسح» (2026-11-26): a full count of
+/// ONE branch (optionally one taxonomy category), scanned or typed into a
+/// draft - nothing in branch_stock changes until COMMITTED (one
+/// COUNT_CORRECTION per differing line, linked by countSessionId), and a
+/// CANCELLED draft leaves no trace in the stock. At most one DRAFT per branch
+/// (partial unique index, migration 20261207120000_stock_count_sessions).
+model StockCountSession {
+  id            String                  @id @default(uuid())
+  vendorId      String
+  branchId      String
+  branch        StoreBranch             @relation(fields: [vendorId, branchId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  status        StockCountSessionStatus @default(DRAFT)
+  categoryCode  String?
+  category      TaxonomyCategory?       @relation(fields: [categoryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  startedById   String
+  startedBy     User                    @relation("StockCountSessionStarter", fields: [startedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// OWNER | BRANCH_EMPLOYEE (CHECK)
+  startedByRole String
+  startedAt     DateTime                @default(now())
+  committedById String?
+  committedBy   User?                   @relation("StockCountSessionCommitter", fields: [committedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  committedAt   DateTime?
+  cancelledById String?
+  cancelledBy   User?                   @relation("StockCountSessionCanceller", fields: [cancelledById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  cancelledAt   DateTime?
+  cancelReason  String?
+
+  lines     StockCountSessionLine[]
+  movements StockMovement[]
+
+  @@index([vendorId, branchId, startedAt])
+  @@map("stock_count_sessions")
+}
+
+/// One colour x size of a count session: the physical count when it entered
+/// the session (baselinePhysical - a later change of the shelf is detected
+/// against it at commit), what was counted, and when (NULL = not counted
+/// yet: reviewed as 0).
+model StockCountSessionLine {
+  id               String            @id @default(uuid())
+  sessionId        String
+  session          StockCountSession @relation(fields: [sessionId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  vendorId         String
+  offerVariantId   String
+  offerVariant     OfferVariant      @relation(fields: [vendorId, offerVariantId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  baselinePhysical Int
+  counted          Int               @default(0)
+  scans            Int               @default(0)
+  countedAt        DateTime?
+  addedAt          DateTime          @default(now())
+
+  @@unique([sessionId, offerVariantId])
+  @@map("stock_count_session_lines")
+}
+
+enum StockCountSessionStatus {
+  DRAFT
+  COMMITTED
+  CANCELLED
 }
 
 model OfferBarcode {

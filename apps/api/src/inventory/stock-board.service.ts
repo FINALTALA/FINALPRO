@@ -10,6 +10,7 @@ import {
 } from '../platform-admin/cursor.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { saleNumberLabel } from '../store-pos/store-sales.service';
+import { printableBarcode } from '../common/barcode.util';
 import { affectedOrders, physicalOf } from './stock-integrity';
 import { correctionRight } from './stock-line-write.service';
 
@@ -293,7 +294,36 @@ export class StockBoardService {
         orders: role === 'OWNER' ? orders : null,
       };
     }
-    return { ...view, shortage };
+    // 2026-11-26: what a receipt label prints - the product's existing
+    // barcode (the primary one, else the first; the store's own barcode
+    // system, never a new one) and the store's name. Never a price.
+    const offer = await this.prisma.offerVariant.findUnique({
+      where: { id: offerVariantId },
+      select: { vendorOfferId: true },
+    });
+    const barcode = offer
+      ? await this.prisma.offerBarcode.findFirst({
+          where: { vendorId, vendorOfferId: offer.vendorOfferId },
+          orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }],
+          select: { code: true, format: true },
+        })
+      : null;
+    const vendor = await this.prisma.vendor.findUnique({
+      where: { id: vendorId },
+      select: { displayName: true, legalName: true },
+    });
+    return {
+      ...view,
+      shortage,
+      label: barcode
+        ? {
+            code: barcode.code,
+            display_code: printableBarcode(barcode.code, barcode.format),
+            format: barcode.format,
+          }
+        : null,
+      store_name: vendor?.displayName || vendor?.legalName || '',
+    };
   }
 
   /** The line's stock log, newest first (keyset pages). */
@@ -339,6 +369,7 @@ export class StockBoardService {
         outCategory: true,
         correctsMovementId: true,
         shortageAfter: true,
+        countSessionId: true,
         actor: {
           select: { customerProfile: { select: { displayName: true } } },
         },
@@ -397,7 +428,14 @@ export class StockBoardService {
                   id: m.returnId,
                   number: m.returnId.slice(0, 8),
                 }
-              : null;
+              : m.countSessionId
+                ? {
+                    // 2026-11-26: a full count's commit
+                    kind: 'count_session' as const,
+                    id: m.countSessionId,
+                    number: m.countSessionId.slice(0, 8),
+                  }
+                : null;
         return {
           id: m.id,
           at: m.createdAt.toISOString(),

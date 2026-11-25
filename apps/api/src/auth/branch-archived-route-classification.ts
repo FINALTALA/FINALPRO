@@ -38,6 +38,12 @@ export const BRANCH_ARCHIVED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements',
   // 2026-11-25: «تصحيح إدخال خاطئ» is a new stock movement too.
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements/:movementId/correct',
+  // 2026-11-26: a full count of an archived branch is new stock work.
+  'POST vendors/:vendorId/branches/:branchId/stock-counts',
+  'POST vendors/:vendorId/branches/:branchId/stock-counts/:sessionId/scan',
+  'PUT vendors/:vendorId/branches/:branchId/stock-counts/:sessionId/lines/:offerVariantId',
+  'POST vendors/:vendorId/branches/:branchId/stock-counts/:sessionId/lines/:offerVariantId/recount',
+  'POST vendors/:vendorId/branches/:branchId/stock-counts/:sessionId/commit',
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/confirm-count',
   'PUT vendors/:vendorId/branches/:branchId/stock/:offerVariantId/safety-stock',
   'POST vendors/:vendorId/branches/:branchId/staff-invites',
@@ -79,6 +85,13 @@ export const BRANCH_ARCHIVED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/stock/page',
   // 2026-11-22: the stock board, one line and its log (reads).
   'GET vendors/:vendorId/branches/:branchId/stock/board',
+  // 2026-11-26: the stock log + CSV and the full count (reads); cancelling a
+  // draft count of an archived branch only ends it (the stock is untouched).
+  'GET vendors/:vendorId/branches/:branchId/stock-log',
+  'GET vendors/:vendorId/branches/:branchId/stock-log/export',
+  'GET vendors/:vendorId/branches/:branchId/stock-counts/current',
+  'GET vendors/:vendorId/branches/:branchId/stock-counts/:sessionId',
+  'POST vendors/:vendorId/branches/:branchId/stock-counts/:sessionId/cancel',
   'GET vendors/:vendorId/branches/:branchId/stock/:offerVariantId/detail',
   'GET vendors/:vendorId/branches/:branchId/stock/:offerVariantId/ledger',
   'GET vendors/:vendorId/branches/:branchId/stock/lookup',

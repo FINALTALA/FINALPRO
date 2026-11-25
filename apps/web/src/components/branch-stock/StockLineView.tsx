@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { fillSt } from "@/lib/stockToolsText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import SafeImage from "@/components/SafeImage";
 import { isUnauthorized } from "@/lib/apiErrors";
@@ -90,6 +91,9 @@ export default function StockLineView({
   const [category, setCategory] = useState<OutCategory | null>(null);
   /** the log line being corrected */
   const [fixing, setFixing] = useState<LedgerEntry | null>(null);
+  /** 2026-11-26: just received - offer the labels (count editable, default = received) */
+  const [received, setReceived] = useState<number | null>(null);
+  const [labelCount, setLabelCount] = useState("");
   const [shelf, setShelf] = useState("");
   /** the PHYSICAL number the count started from (what the screen showed) */
   const [expected, setExpected] = useState(line.physical_quantity);
@@ -170,6 +174,10 @@ export default function StockLineView({
       await postMovement(vendorId, branchId, line.offer_variant_id, body);
       setForm(null);
       setBigAsk(null);
+      if (body.reason === "RECEIVE") {
+        setReceived(body.quantity_delta);
+        setLabelCount(String(body.quantity_delta));
+      }
       onNotice(t(doneKey));
       await onChanged();
       await loadLedger();
@@ -362,6 +370,30 @@ export default function StockLineView({
           </div>
         </dl>
 
+        {received !== null && (
+          <section className="st-labels-offer" aria-label={t("st.labels.print")} data-testid="sk-labels-offer">
+            <p>{fillSt(t("st.labels.done"), { n: received })}</p>
+            {line.label ? (
+              <div className="st-labels-row">
+                <label className="st-field">
+                  <span>{t("st.labels.count")}</span>
+                  <input inputMode="numeric" dir="ltr" className="sk-input sk-input-num" value={labelCount} onChange={(e) => setLabelCount(e.target.value.replace(/\D/g, "").slice(0, 3))} data-testid="sk-labels-count" />
+                </label>
+                <Link
+                  href={`/print/stock-labels/${vendorId}/${branchId}/${line.offer_variant_id}?n=${Math.max(1, Number(labelCount) || 1)}`}
+                  className="sk-btn sk-btn-primary"
+                  data-testid="sk-labels-print"
+                >
+                  {t("st.labels.print")}
+                </Link>
+                <button type="button" className="sk-btn sk-btn-quiet" onClick={() => setReceived(null)}>{t("st.labels.dismiss")}</button>
+              </div>
+            ) : (
+              <p className="sk-muted" data-testid="sk-labels-no-barcode">{t("st.labels.no_barcode")}</p>
+            )}
+          </section>
+        )}
+
         {line.shortage && <ShortageNotice line={line} vendorId={vendorId} branchId={branchId} lang={lang} t={t} />}
 
         <section className="sk-sec" aria-labelledby="sk-threshold-title">
@@ -409,6 +441,8 @@ export default function StockLineView({
                           {" · "}
                           {m.reference.kind === "order" ? (
                             <Link href={`/vendor/${vendorId}/branches/${branchId}/orders?order=${m.reference.id}`} className="sk-link">{fillSk(t("sk.ref.order"), { n: m.reference.number })}</Link>
+                          ) : m.reference.kind === "count_session" ? (
+                            <span>{fillSt(t("st.ref.count_session"), { n: m.reference.number })}</span>
                           ) : m.reference.kind === "store_sale" ? (
                             <span>{fillSk(t("sk.ref.store_sale"), { n: m.reference.number })}</span>
                           ) : (
