@@ -35,12 +35,15 @@ export async function computeAvailableSlots(
   branchId: string,
   now: Date = new Date(),
   days = BOOKING_HORIZON_DAYS,
+  /** «التوصيل v2»: a reschedule lists slots without counting the order moved */
+  excludeOrderId?: string,
 ): Promise<SlotOption[]> {
   const states = await loadSlotStates(prisma, {
     vendorId,
     branchId,
     dates: calendarDates(now, days),
     now,
+    excludeOrderId,
   });
   return states
     .filter((s) => s.status === 'OPEN')

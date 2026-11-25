@@ -19,6 +19,7 @@ import { pickText } from "@/lib/localized";
 import { fmt } from "@/lib/shopText";
 import { type UiMsg, uiMsgText } from "@/lib/storeText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
+import DeliverySlotPicker from "@/components/DeliverySlotPicker";
 
 // TB-25: the checkout's own words (Arabic unchanged). Branch names are
 // data; the server's own blocker sentences stay as they are in Arabic and
@@ -34,7 +35,7 @@ registerTranslations({
     "co.slot.SLOT_NO_LONGER_AVAILABLE": "موعد التوصيل الذي اخترتِه بدأ أو أصبح قريباً جداً على التجهيز - اختاري موعداً لاحقاً.",
     "co.slot.SLOT_CAPACITY_EXCEEDED": "اكتمل حجز موعد التوصيل الذي اخترتِه - اختاري موعداً آخر.",
     "co.slot.SLOT_CLOSED": "الفرع مغلق في هذا اليوم - اختاري موعداً آخر.",
-    "co.slot.INVALID_SLOT_DATE": "هذا الموعد لم يعد ضمن الأيام الثلاثة المتاحة - اختاري موعداً آخر.",
+    "co.slot.INVALID_SLOT_DATE": "هذا الموعد لم يعد ضمن الأيام السبعة المتاحة - اختاري موعداً آخر.",
     "co.err.reserve": "تعذّر حجز الطلب",
     "co.err.confirm": "تعذّر تأكيد الطلب",
     "co.created": "تم إنشاء الطلب",
@@ -66,7 +67,7 @@ registerTranslations({
     "co.pick_address": "اختاري عنواناً",
     "co.no_addresses": "لا توجد عناوين محفوظة بعد.",
     "co.new_address": "+ عنوان جديد",
-    "co.slot": "الموعد (خلال الأيام السبعة القادمة)",
+    "co.slot": "موعد التوصيل المتوقع (خلال الأيام السبعة القادمة)",
     "co.pick_slot": "اختاري موعداً",
     "co.payment": "طريقة الدفع",
     "co.cod": "الدفع عند الاستلام",
@@ -89,7 +90,7 @@ registerTranslations({
     "co.slot.SLOT_NO_LONGER_AVAILABLE": "The delivery time you chose has started or is now too close to prepare - choose a later time.",
     "co.slot.SLOT_CAPACITY_EXCEEDED": "The delivery time you chose is fully booked - choose another time.",
     "co.slot.SLOT_CLOSED": "The branch is closed on that day - choose another time.",
-    "co.slot.INVALID_SLOT_DATE": "This time is no longer within the three available days - choose another time.",
+    "co.slot.INVALID_SLOT_DATE": "This time is no longer within the seven available days - choose another time.",
     "co.err.reserve": "Couldn't hold the order",
     "co.err.confirm": "Couldn't confirm the order",
     "co.created": "Order placed",
@@ -121,7 +122,7 @@ registerTranslations({
     "co.pick_address": "Choose an address",
     "co.no_addresses": "No saved addresses yet.",
     "co.new_address": "+ New address",
-    "co.slot": "Time (within the next seven days)",
+    "co.slot": "Expected delivery time (within the next seven days)",
     "co.pick_slot": "Choose a time",
     "co.payment": "Payment method",
     "co.cod": "Pay on delivery",
@@ -792,24 +793,18 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
                     </div>
                   )}
                   <div className="field">
-                    <label>{t("co.slot")}</label>
-                    <select
-                      value={`${choice.deliveryWindowId}|${choice.scheduledDate}`}
-                      onChange={(e) => {
-                        const [windowId, date] = e.target.value.split("|");
-                        updateChoice(key, { deliveryWindowId: windowId, scheduledDate: date });
-                      }}
-                    >
-                      <option value="|">{t("co.pick_slot")}</option>
-                      {branch.available_slots.map((s) => (
-                        <option
-                          key={`${s.delivery_window_id}-${s.date}`}
-                          value={`${s.delivery_window_id}|${s.date}`}
-                        >
-                          {t(`co.day.${s.day_of_week}`)} {s.date} ({s.start_time}-{s.end_time})
-                        </option>
-                      ))}
-                    </select>
+                    <span className="dsp-heading">{t("co.slot")}</span>
+                    {/* «التوصيل v2»: days, then that day's times - no ids, no typed dates */}
+                    <DeliverySlotPicker
+                      slots={branch.available_slots}
+                      value={
+                        choice.deliveryWindowId && choice.scheduledDate
+                          ? { windowId: choice.deliveryWindowId, date: choice.scheduledDate }
+                          : null
+                      }
+                      onChange={(c) => updateChoice(key, { deliveryWindowId: c.windowId, scheduledDate: c.date })}
+                      testId={`co-slot-${key}`}
+                    />
                   </div>
                 </>
               )}

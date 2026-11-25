@@ -1,0 +1,26 @@
+/* «التوصيل v2»: the shopper's choice of a delivery time (checkout, reschedule). */
+.dsp { display: grid; gap: 10px; min-inline-size: 0; }
+.dsp-set { border: 0; margin: 0; padding: 0; min-inline-size: 0; display: grid; gap: 6px; }
+.dsp-legend { padding: 0; font-weight: 700; font-size: 0.9rem; }
+.dsp-days { display: flex; gap: 8px; overflow-x: auto; padding-block-end: 4px; scrollbar-width: thin; }
+.dsp-day {
+  flex: 0 0 auto; display: grid; gap: 1px; justify-items: start; min-inline-size: 92px; min-block-size: 64px; padding: 8px 10px;
+  border: 1px solid var(--wz-line-strong, #d9cfc9); border-radius: 12px; background: var(--wz-paper, #fffdf9);
+  color: var(--wz-ink, #2a1f22); font: inherit; text-align: start; cursor: pointer;
+}
+.dsp-day.is-on { border-color: var(--wz-wine, #64283b); background: var(--wz-wine-soft, #f6ecef); box-shadow: inset 0 -3px 0 var(--wz-wine, #64283b); }
+.dsp-day-name { font-weight: 800; }
+.dsp-day-date, .dsp-day-n { font-size: 0.8rem; color: var(--wz-muted, #6d625e); }
+.dsp-times { display: flex; flex-wrap: wrap; gap: 8px; }
+.dsp-time {
+  display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding: 0 14px;
+  border: 1px solid var(--wz-line-strong, #d9cfc9); border-radius: 10px; background: var(--wz-paper, #fffdf9);
+  font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.dsp-time.is-on { border-color: var(--wz-wine, #64283b); background: var(--wz-wine-soft, #f6ecef); }
+.dsp-time input { accent-color: var(--wz-wine, #64283b); inline-size: 18px; block-size: 18px; min-height: 0; padding: 0; margin: 0; border: 0; }
+/* inside a checkout .field: a plain heading, not the form-label look */
+.dsp-heading { font-size: 14px; font-weight: 600; color: var(--color-navy, inherit); }
+.dsp-day:focus-visible, .dsp-time:focus-within { outline: 2px solid var(--wz-wine, #64283b); outline-offset: 2px; }
+.dsp-expected { margin: 0; display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: #f3f7f4; color: #24402f; }
+.dsp-expected span, .dsp-hint, .dsp-none { font-size: 0.85rem; color: var(--wz-muted, #6d625e); margin: 0; }

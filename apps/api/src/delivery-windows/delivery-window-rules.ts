@@ -16,6 +16,8 @@ export async function lockBranchWindowRows(
   vendorId: string,
   branchId: string,
   dayOfWeek?: number,
+  /** «التوصيل v2»: with a day, the weekly rows of its weekday + that date's dated rows */
+  date?: Date,
 ): Promise<{ id: string }[]> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('finalpro:delivery_windows:' || ${vendorId} || ':' || ${branchId}))`;
   const rows =
@@ -28,6 +30,7 @@ export async function lockBranchWindowRows(
           SELECT id FROM delivery_windows
           WHERE "vendorId" = ${vendorId} AND "branchId" = ${branchId}
             AND "dayOfWeek" = ${dayOfWeek}
+            AND ("serviceDate" IS NULL OR "serviceDate" = ${date ? date.toISOString().slice(0, 10) : null}::date)
           ORDER BY id FOR UPDATE`;
   return rows;
 }

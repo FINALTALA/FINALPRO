@@ -913,6 +913,13 @@ model StoreBranch {
   /// window starts - a window closer than this is not offered or bookable
   /// (delivery-calendar.util.ts). Owner-set; 0 = only windows not started yet.
   deliveryLeadMinutes  Int                      @default(0)
+  /// «التوصيل v2 - تقويم بالتواريخ»: the first Palestine calendar date from
+  /// which this branch's delivery calendar is DATE-BASED (windows created for
+  /// one exact date). Null = the branch still uses its recurring weekly
+  /// windows exactly as before. From this date on, a weekly window is only the
+  /// copy template - except on a date where it already holds an active order
+  /// or a live checkout hold (that booking keeps its slot, never reinterpreted).
+  deliveryDatedFrom    DateTime?                @db.Date
 
   vendorUsers              VendorUser[]
   staffInvites             StaffInvite[]
@@ -3960,6 +3967,11 @@ model DeliveryWindow {
   /// while paused (CHECK delivery_windows_paused_reason_check).
   pausedAt     DateTime? @db.Timestamptz(3)
   pausedReason String?
+  /// «التوصيل v2»: set = a window of ONE calendar date (dayOfWeek is that
+  /// date's weekday - CHECK delivery_windows_service_date_dow_check). Null =
+  /// a weekly window (the recurring rule of a weekly branch, the copy
+  /// template of a date-based one - see StoreBranch.deliveryDatedFrom).
+  serviceDate  DateTime? @db.Date
 
   exceptions               DeliveryWindowException[]
   branchOrders             BranchOrder[]
@@ -3975,6 +3987,7 @@ model DeliveryWindow {
   /// the same vendor (Codex review round 1 on commit e12d77a).
   @@unique([vendorId, branchId, id])
   @@index([vendorId, branchId, dayOfWeek])
+  @@index([branchId, serviceDate])
   /// PDR-024's "non-overlapping" requirement, enforced ATOMICALLY at the
   /// DB level (this migration's own hand-written SQL adds a
   /// btree_gist-backed EXCLUDE constraint on (branchId, dayOfWeek,

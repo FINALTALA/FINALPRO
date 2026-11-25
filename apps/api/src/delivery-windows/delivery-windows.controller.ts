@@ -73,9 +73,14 @@ function windowDto(w: {
   capacity: number;
   pausedAt?: Date | null;
   pausedReason?: string | null;
+  serviceDate?: Date | null;
 }) {
   return {
     id: w.id,
+    // «التوصيل v2»: a window of one date (null = weekly)
+    service_date: w.serviceDate
+      ? w.serviceDate.toISOString().slice(0, 10)
+      : null,
     day_of_week: w.dayOfWeek,
     start_time: minutesToTime(w.startMinute),
     end_time: minutesToTime(w.endMinute),
@@ -119,6 +124,22 @@ function exceptionDto(e: {
     is_closed: e.isClosed,
     capacity_override: e.capacityOverride,
   };
+}
+
+/** «التوصيل v2»: the windows that make a slot on this date (window-status). */
+async function liveWindowIds(
+  tx: Prisma.TransactionClient,
+  vendorId: string,
+  branchId: string,
+  date: Date,
+): Promise<Set<string>> {
+  const states = await loadSlotStates(tx, {
+    vendorId,
+    branchId,
+    dates: [date],
+    now: new Date(),
+  });
+  return new Set(states.map((s) => s.windowId));
 }
 
 function isExclusionViolation(err: unknown, constraintName: string): boolean {
@@ -284,8 +305,9 @@ export class DeliveryWindowsController {
    * deleted, and its day/time never edited) and its exceptions.
    */
   private async templateOf(vendorId: string, branchId: string) {
+    // «التوصيل v2»: the weekly windows only (dated ones live in the calendar)
     const windows = await this.prisma.deliveryWindow.findMany({
-      where: { vendorId, branchId },
+      where: { vendorId, branchId, serviceDate: null },
       orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
       include: { exceptions: { orderBy: { exceptionDate: 'asc' } } },
     });
@@ -333,6 +355,7 @@ export class DeliveryWindowsController {
         const overlapping = await tx.deliveryWindow.findFirst({
           where: {
             branchId,
+            serviceDate: null,
             dayOfWeek: dto.day_of_week,
             startMinute: { lt: endMinute },
             endMinute: { gt: startMinute },
@@ -394,6 +417,13 @@ export class DeliveryWindowsController {
     @Req() req: Request,
   ) {
     const existing = await this.requireWindow(vendorId, branchId, windowId);
+    if (existing.serviceDate) {
+      // «التوصيل v2»: a dated window is edited in the calendar
+      throw new ConflictException({
+        code: 'NOT_A_WEEKLY_WINDOW',
+        message: 'This window belongs to one date - edit it in the calendar',
+      });
+    }
     this.validateTimes(dto.start_time, dto.end_time);
     const startMinute = timeToMinutes(dto.start_time);
     const endMinute = timeToMinutes(dto.end_time);
@@ -437,6 +467,7 @@ export class DeliveryWindowsController {
               where: {
                 id: { not: windowId },
                 branchId,
+                serviceDate: null,
                 dayOfWeek: dto.day_of_week,
                 startMinute: { lt: endMinute },
                 endMinute: { gt: startMinute },
@@ -809,16 +840,38 @@ export class DeliveryWindowsController {
             message: 'This window is not paused',
           });
         }
-        const overlapping = await tx.deliveryWindow.findFirst({
-          where: {
-            id: { not: windowId },
+        // «التوصيل v2»: a weekly window against the weekly ones of its
+        // weekday; a dated window against everything live on its date
+        // (dated windows and weekly slots kept by a booking).
+        let overlapping: unknown = null;
+        if (before.serviceDate) {
+          const states = await loadSlotStates(tx, {
+            vendorId,
             branchId,
-            dayOfWeek: before.dayOfWeek,
-            startMinute: { lt: before.endMinute },
-            endMinute: { gt: before.startMinute },
-            pausedAt: null,
-          },
-        });
+            dates: [before.serviceDate],
+            now: new Date(),
+          });
+          overlapping =
+            states.find(
+              (s) =>
+                s.windowId !== windowId &&
+                !s.paused &&
+                s.startMinute < before.endMinute &&
+                s.endMinute > before.startMinute,
+            ) ?? null;
+        } else {
+          overlapping = await tx.deliveryWindow.findFirst({
+            where: {
+              id: { not: windowId },
+              branchId,
+              serviceDate: null,
+              dayOfWeek: before.dayOfWeek,
+              startMinute: { lt: before.endMinute },
+              endMinute: { gt: before.startMinute },
+              pausedAt: null,
+            },
+          });
+        }
         if (overlapping) {
           throw new ConflictException({
             code: 'DELIVERY_WINDOW_OVERLAP',
@@ -943,7 +996,11 @@ export class DeliveryWindowsController {
     const window = await this.requireWindow(vendorId, branchId, windowId);
     const date = parseDayParam(dto.date);
     this.requireNotPast(date);
-    if (date.getUTCDay() !== window.dayOfWeek) {
+    if (
+      date.getUTCDay() !== window.dayOfWeek ||
+      (window.serviceDate &&
+        window.serviceDate.toISOString().slice(0, 10) !== dto.date)
+    ) {
       throw new ConflictException({
         code: 'INVALID_SLOT_DATE',
         message: "This date does not match the window's day of week",
@@ -1062,9 +1119,12 @@ export class DeliveryWindowsController {
         vendorId,
         branchId,
         date.getUTCDay(),
+        date,
       );
+      // «التوصيل v2»: only the windows that have a slot on that date
+      const live = await liveWindowIds(tx, vendorId, branchId, date);
       let changed = 0;
-      for (const { id } of rows) {
+      for (const { id } of rows.filter((r) => live.has(r.id))) {
         const change = await this.setDateKind(
           tx,
           vendorId,
@@ -1114,6 +1174,7 @@ export class DeliveryWindowsController {
         vendorId,
         branchId,
         date.getUTCDay(),
+        date,
       );
       const active = await activeOrdersOnDate(tx, vendorId, branchId, date);
       if (active.length > 0) {
@@ -1123,8 +1184,10 @@ export class DeliveryWindowsController {
           details: [activeOrdersDetails(active)],
         });
       }
+      // «التوصيل v2»: only the windows that have a slot on that date
+      const live = await liveWindowIds(tx, vendorId, branchId, date);
       let changed = 0;
-      for (const { id } of rows) {
+      for (const { id } of rows.filter((r) => live.has(r.id))) {
         const change = await this.setDateKind(
           tx,
           vendorId,
@@ -1170,6 +1233,7 @@ export class DeliveryWindowsController {
         vendorId,
         branchId,
         date.getUTCDay(),
+        date,
       );
       const reopened = await this.reopenExceptions(
         tx,

@@ -62,6 +62,12 @@ export const BRANCH_ARCHIVED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/stop-booking',
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/close',
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/reopen',
+  // «التوصيل v2»: calendar writes (no new delivery setup on an archived branch).
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/start',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/windows',
+  'PUT vendors/:vendorId/branches/:branchId/delivery-calendar/windows/:windowId',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/windows/:windowId/date-capacity',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/copy',
   'PUT vendors/:vendorId/branches/:branchId/operating-hours',
   'POST vendors/:vendorId/branches/:branchId/closures',
   // «ساعات العمل والإغلاقات v1»: cancel / shorten a closure
@@ -126,6 +132,9 @@ export const BRANCH_ARCHIVED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/delivery-windows',
   // «نوافذ التوصيل v1»: the 7-day board (owner + that branch's employee).
   'GET vendors/:vendorId/branches/:branchId/delivery-windows/board',
+  // «التوصيل v2»: calendar reads.
+  'GET vendors/:vendorId/branches/:branchId/delivery-calendar',
+  'GET vendors/:vendorId/branches/:branchId/delivery-calendar/slot-orders',
   'GET vendors/:vendorId/branches/:branchId/operating-hours',
   'GET vendors/:vendorId/branches/:branchId/closures',
   // Sprint 20b: a plain read (same reasoning as operating-hours' own

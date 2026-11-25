@@ -22,11 +22,11 @@ export function formatSlotDay(date: string, lang: Lang = "ar"): string {
   });
 }
 
-/** «أقرب موعد توصيل: الخميس 29 أكتوبر، 10:00–12:00». */
+/** «أقرب موعد توصيل متوقع: الخميس 29 أكتوبر، 10:00–12:00». */
 export function earliestSlotText(slot: EarliestSlot, lang: Lang = "ar"): string {
   return lang === "en"
-    ? `Earliest delivery: ${formatSlotDay(slot.date, lang)}, ${slotHours(slot)}`
-    : `أقرب موعد توصيل: ${formatSlotDay(slot.date)}، ${slotHours(slot)}`;
+    ? `Earliest expected delivery: ${formatSlotDay(slot.date, lang)}, ${slotHours(slot)}`
+    : `أقرب موعد توصيل متوقع: ${formatSlotDay(slot.date)}، ${slotHours(slot)}`;
 }
 
 /** The window's hours, "10:00–12:00" - render it as one LTR, unbroken unit. */

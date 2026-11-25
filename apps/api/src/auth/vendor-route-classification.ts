@@ -181,6 +181,9 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/delivery-windows',
   // «نوافذ التوصيل v1»: the 7-day board (owner + that branch's employee).
   'GET vendors/:vendorId/branches/:branchId/delivery-windows/board',
+  // «التوصيل v2»: the date-based calendar + the orders of a slot (owner + that branch's employee).
+  'GET vendors/:vendorId/branches/:branchId/delivery-calendar',
+  'GET vendors/:vendorId/branches/:branchId/delivery-calendar/slot-orders',
   // PD-5.1.
   'GET vendors/:vendorId/branches/:branchId/delivery-lead-time',
   // PD-5.3: the owner's own sales in the ranking window (read only).
@@ -291,6 +294,12 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/stop-booking',
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/close',
   'POST vendors/:vendorId/branches/:branchId/delivery-windows/days/:date/reopen',
+  // «التوصيل v2»: the date-based calendar - delivery setup, allowed like the rest of it.
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/start',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/windows',
+  'PUT vendors/:vendorId/branches/:branchId/delivery-calendar/windows/:windowId',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/windows/:windowId/date-capacity',
+  'POST vendors/:vendorId/branches/:branchId/delivery-calendar/copy',
   // Verification (already refused by their own status rules while
   // SUSPENDED) and reviewer-only reads/decisions.
   'POST vendors/:vendorId/branches/:branchId/verification-evidence',

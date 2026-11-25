@@ -1,0 +1,111 @@
+/* «التوصيل v2 - تقويم التوصيل بالتواريخ»: the week grid (days = columns,
+   hours = rows, windows = blocks), the compact month, the toolbar. Same tokens
+   as deliveryBoard.css (.br-ws), logical properties only (RTL / LTR), 44px
+   targets. On a narrow container the week grid becomes the day chips + the
+   chosen day's list; the month stays a small grid. */
+
+.dc-mode { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--wz-sand-soft); color: var(--wz-sand-ink); font-size: 0.9rem; }
+.dc-mode-weekly { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.dc-mode-weekly p { margin: 0; flex: 1 1 320px; }
+.dc-danger-text { color: #8a2b20; }
+.dc .dw-win.is-focus { box-shadow: var(--wz-ring); }
+
+/* ---- toolbar */
+.dc-toolbar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
+.dc-nav { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.dc-goto .dw-input { inline-size: auto; min-inline-size: 150px; }
+.dc-range { margin: 0; font-size: 1.02rem; font-weight: 800; }
+.dc-views { display: inline-flex; border: 1px solid var(--wz-line-strong); border-radius: 10px; overflow: hidden; }
+.dc-view {
+  min-block-size: 44px; min-inline-size: 72px; padding: 0 14px; border: 0; background: var(--wz-paper);
+  color: var(--wz-ink); font: inherit; font-weight: 700; cursor: pointer;
+}
+.dc-view + .dc-view { border-inline-start: 1px solid var(--wz-line-strong); }
+.dc-view.is-on { background: var(--wz-wine); color: #fff; }
+.dc-view:focus-visible, .dc-colhead:focus-visible, .dc-block:focus-visible, .dc-cell:focus-visible { outline: none; box-shadow: var(--wz-ring); }
+
+/* ---- week grid */
+.dc-grid {
+  --dc-hour: 44px;
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(0, 1fr));
+  grid-template-rows: auto calc(var(--dc-rows) * var(--dc-hour));
+  border: 1px solid var(--wz-line); border-radius: 12px; background: var(--wz-paper); overflow: hidden;
+}
+.dc-corner { border-block-end: 1px solid var(--wz-line); }
+.dc-colhead {
+  display: grid; gap: 1px; justify-items: start; padding: 8px 10px; min-block-size: 74px;
+  border: 0; border-block-end: 1px solid var(--wz-line); border-inline-start: 1px solid var(--wz-line);
+  background: transparent; color: var(--wz-ink); font: inherit; text-align: start; cursor: pointer;
+}
+.dc-colhead.is-on { background: var(--wz-wine-soft); box-shadow: inset 0 -3px 0 var(--wz-wine); }
+.dc-colhead.is-today .dc-colhead-date { color: var(--wz-wine); font-weight: 800; }
+.dc-colhead-name { font-weight: 800; }
+.dc-colhead-date { font-size: 0.82rem; color: var(--wz-muted); font-variant-numeric: tabular-nums; }
+.dc-colhead-status { font-size: 0.76rem; font-weight: 700; }
+.dc-colhead-load { font-size: 0.76rem; color: var(--wz-muted); }
+.dc-colhead.is-OPEN .dc-colhead-status { color: #245a3c; }
+.dc-colhead.is-CLOSED .dc-colhead-status, .dc-colhead.is-NOT_BOOKABLE .dc-colhead-status, .dc-colhead.is-FULL .dc-colhead-status { color: #8a2b20; }
+.dc-hours { display: grid; grid-auto-rows: var(--dc-hour); }
+.dc-hour {
+  padding-inline: 6px; padding-block-start: 2px; font-size: 0.74rem; color: var(--wz-muted);
+  border-block-start: 1px solid var(--wz-line); font-variant-numeric: tabular-nums;
+}
+.dc-col {
+  position: relative; border-inline-start: 1px solid var(--wz-line);
+  background-image: repeating-linear-gradient(to bottom, var(--wz-line) 0 1px, transparent 1px var(--dc-hour));
+}
+.dc-col.is-on { background-color: rgba(100, 40, 59, 0.035); }
+.dc-block {
+  position: absolute; inset-inline: 4px; display: grid; align-content: start; gap: 1px; padding: 4px 6px;
+  border: 1px solid var(--wz-line-strong); border-inline-start: 4px solid #2f7a4e; border-radius: 8px;
+  background: #f2f8f4; color: var(--wz-ink); font: inherit; font-size: 0.78rem; text-align: start; cursor: pointer; overflow: hidden;
+}
+.dc-block.is-FULL { background: #fbf2e6; border-inline-start-color: #b0702a; }
+.dc-block.is-CLOSED, .dc-block.is-PAUSED, .dc-block.is-BOOKING_STOPPED { background: #f3eef6; border-inline-start-color: #8a5a7a; }
+.dc-block.is-CUTOFF_PASSED, .dc-block.is-PAST { background: #f1eeeb; border-inline-start-color: #9a908b; }
+.dc-block.is-focus { box-shadow: var(--wz-ring); }
+.dc-block-time { font-weight: 800; font-variant-numeric: tabular-nums; }
+.dc-block-load { font-variant-numeric: tabular-nums; }
+.dc-block-status { color: var(--wz-muted); }
+.dc-strip { display: none; }
+.dc-week-tools { display: flex; justify-content: flex-end; margin-block-start: 8px; }
+
+/* ---- month grid */
+.dc-month { display: grid; gap: 4px; }
+.dc-month-row { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.dc-month-wd { padding: 2px 6px; font-size: 0.8rem; font-weight: 700; color: var(--wz-muted); }
+.dc-cell {
+  display: grid; align-content: start; gap: 2px; justify-items: start; min-block-size: 84px; padding: 6px 8px;
+  border: 1px solid var(--wz-line); border-radius: 10px; background: var(--wz-paper); color: var(--wz-ink);
+  font: inherit; font-size: 0.78rem; text-align: start; cursor: pointer;
+}
+.dc-cell.is-other { background: transparent; color: var(--wz-muted); }
+.dc-cell.is-today .dc-cell-num { color: #fff; background: var(--wz-wine); border-radius: 999px; padding-inline: 7px; }
+.dc-cell.is-on { border-color: var(--wz-wine); box-shadow: inset 0 0 0 1px var(--wz-wine); }
+.dc-cell.is-NO_WINDOWS { border-style: dashed; }
+.dc-cell-num { font-size: 0.92rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.dc-cell-load { font-variant-numeric: tabular-nums; color: var(--wz-muted); }
+.dc-cell-flag { padding: 0 6px; border-radius: 999px; font-size: 0.72rem; font-weight: 700; }
+.dc-cell-flag.is-CLOSED { background: #f7e3df; color: #8a2b20; }
+.dc-cell-flag.is-FULL { background: #fbeee0; color: #7a4a12; }
+.dc-cell-flag.is-BOOKING_STOPPED { background: #ece6f3; color: #4b3670; }
+
+/* ---- the orders an action touches */
+.dc-affected { display: grid; gap: 6px; padding: 10px 12px; border-radius: 10px; background: var(--wz-wine-soft); }
+.dc-affected-title { margin: 0; font-weight: 800; }
+.dc-affected ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-block-size: 200px; overflow-y: auto; }
+.dc-affected li { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 0.86rem; }
+
+/* ---- narrow container (phone, a small management window) */
+@container (max-width: 720px) {
+  .dc-grid { display: none; }
+  .dc-strip { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: 8px; padding-block-end: 4px; scrollbar-width: thin; }
+  .dc-strip .dw-day { flex: 0 0 104px; min-block-size: 80px; scroll-snap-align: start; }
+  .dc-toolbar { align-items: stretch; }
+  .dc-range { order: -1; inline-size: 100%; }
+  .dc-cell { min-block-size: 52px; padding: 4px; }
+  .dc-cell-wins, .dc-cell-load { display: none; }
+  .dc-cell-flag { font-size: 0; inline-size: 8px; block-size: 8px; padding: 0; }
+  .dc-keep.dw-actions-inline { display: flex; }
+}

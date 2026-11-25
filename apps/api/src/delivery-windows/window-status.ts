@@ -115,10 +115,38 @@ export interface SlotState extends SlotStatusResult {
   paused: boolean;
   activeOrders: number;
   activeHolds: number;
+  /** «التوصيل v2»: a window of this one date (not a weekly window) */
+  dated: boolean;
+  /**
+   * «التوصيل v2»: a WEEKLY window still live on a date of a date-based
+   * branch only because it already holds a booking there (kept as booked).
+   */
+  keptWeekly: boolean;
 }
 
 function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * «التوصيل v2 - تقويم بالتواريخ»: does this window make a slot on this date?
+ *   - a dated window: only on its own date;
+ *   - a weekly window of a weekly branch (deliveryDatedFrom null), or on a
+ *     date before the branch switched: every date of its weekday (as before);
+ *   - a weekly window of a date-based branch, on a date from the switch on:
+ *     only where it already holds an active order or a live hold - that
+ *     booking keeps its slot; otherwise it is only the copy template.
+ * The weekday itself is matched by the caller.
+ */
+export function windowMakesSlot(
+  w: { serviceDate: Date | null },
+  dateKeyStr: string,
+  datedFromKey: string | null,
+  booked: number,
+): boolean {
+  if (w.serviceDate) return dateKey(w.serviceDate) === dateKeyStr;
+  if (!datedFromKey || dateKeyStr < datedFromKey) return true;
+  return booked > 0;
 }
 
 /**
@@ -147,6 +175,8 @@ export async function loadSlotStates(
       vendorId,
       branchId,
       ...(args.windowIds ? { id: { in: args.windowIds } } : {}),
+      // weekly windows, and the dated windows of these dates only
+      OR: [{ serviceDate: null }, { serviceDate: { in: dates } }],
     },
     include: { exceptions: { where: { exceptionDate: { in: dates } } } },
     orderBy: [{ dayOfWeek: 'asc' }, { startMinute: 'asc' }],
@@ -161,7 +191,7 @@ export async function loadSlotStates(
   const [branch, closures, orders, holds] = await Promise.all([
     db.storeBranch.findUnique({
       where: { id: branchId },
-      select: { deliveryLeadMinutes: true },
+      select: { deliveryLeadMinutes: true, deliveryDatedFrom: true },
     }),
     db.branchClosure.findMany({
       where: {
@@ -179,20 +209,20 @@ export async function loadSlotStates(
         deliveryWindowId: { in: windowIds },
         scheduledDate: { in: dates },
         status: activeOrderStatusFilter(),
-        ...(args.excludeOrderId ? { id: { not: args.excludeOrderId } } : {}),
       },
-      select: { deliveryWindowId: true, scheduledDate: true },
+      select: { id: true, deliveryWindowId: true, scheduledDate: true },
     }),
     db.checkoutReservationSlot.findMany({
       where: {
         deliveryWindowId: { in: windowIds },
         scheduledDate: { in: dates },
         reservation: { expiresAt: { gt: now } },
-        ...(args.excludeReservationId
-          ? { reservationId: { not: args.excludeReservationId } }
-          : {}),
       },
-      select: { deliveryWindowId: true, scheduledDate: true },
+      select: {
+        reservationId: true,
+        deliveryWindowId: true,
+        scheduledDate: true,
+      },
     }),
   ]);
   const count = (
@@ -206,9 +236,18 @@ export async function loadSlotStates(
     }
     return m;
   };
-  const orderCounts = count(orders);
-  const holdCounts = count(holds);
+  // The excluded order / hold is never COUNTED against the capacity, but it
+  // still keeps a weekly slot live on a date-based branch (a hold being
+  // confirmed, an order being moved, keep the slot they stand on).
+  const orderCounts = count(orders.filter((o) => o.id !== args.excludeOrderId));
+  const holdCounts = count(
+    holds.filter((h) => h.reservationId !== args.excludeReservationId),
+  );
+  const bookedAll = count([...orders, ...holds]);
   const leadMinutes = branch?.deliveryLeadMinutes ?? 0;
+  const datedFromKey = branch?.deliveryDatedFrom
+    ? dateKey(branch.deliveryDatedFrom)
+    : null;
 
   const states: SlotState[] = [];
   for (const date of dates) {
@@ -216,6 +255,15 @@ export async function loadSlotStates(
     const key = dateKey(date);
     for (const w of windows) {
       if (w.dayOfWeek !== dow) continue;
+      if (
+        !windowMakesSlot(
+          w,
+          key,
+          datedFromKey,
+          bookedAll.get(`${w.id}|${key}`) ?? 0,
+        )
+      )
+        continue;
       const exception =
         w.exceptions.find((e) => dateKey(e.exceptionDate) === key) ?? null;
       const activeOrders = orderCounts.get(`${w.id}|${key}`) ?? 0;
@@ -241,6 +289,11 @@ export async function loadSlotStates(
         paused: w.pausedAt !== null,
         activeOrders,
         activeHolds,
+        dated: w.serviceDate !== null,
+        keptWeekly:
+          w.serviceDate === null &&
+          datedFromKey !== null &&
+          key >= datedFromKey,
       });
     }
   }

@@ -9,6 +9,7 @@ import { apiFetch, ApiError, newIdempotencyKey } from "@/lib/api";
 import { orderListLoadError } from "@/lib/orders";
 import { clearSession, getSessionToken } from "@/lib/session";
 import ChangeAddressPanel from "@/components/ChangeAddressPanel";
+import RescheduleSlotPanel from "@/components/RescheduleSlotPanel";
 import ReviewComposer, { type ComposerTarget } from "@/components/ReviewComposer";
 import ReturnsListPage from "@/app/returns/page";
 import { useT } from "@/lib/useLang";
@@ -76,7 +77,7 @@ registerTranslations({
     "ord.delivery": "توصيل",
     "ord.pay_online": "دفع إلكتروني",
     "ord.pay_cod": "دفع عند الاستلام",
-    "ord.slot": "موعد التوصيل: {day} {date} من {from} إلى {to}",
+    "ord.slot": "موعد التوصيل المتوقع: {day} {date} من {from} إلى {to}",
     "ord.address": "عنوان التوصيل: {label}",
     "ord.no_label": "بدون تسمية",
     "ord.pickup_code": "رمز الاستلام: {code}",
@@ -149,7 +150,7 @@ registerTranslations({
     "ord.delivery": "Delivery",
     "ord.pay_online": "Online payment",
     "ord.pay_cod": "Pay on delivery",
-    "ord.slot": "Delivery time: {day} {date} from {from} to {to}",
+    "ord.slot": "Expected delivery time: {day} {date} from {from} to {to}",
     "ord.address": "Delivery address: {label}",
     "ord.no_label": "Unnamed",
     "ord.pickup_code": "Pickup code: {code}",
@@ -259,6 +260,8 @@ interface OrderDto {
   cancellation_reason_code?: string | null;
   delivery_failed_at: string | null;
   slot_missed_at: string | null;
+  /** «التوصيل v2»: she may choose a new delivery time herself */
+  can_reschedule?: boolean;
   cod_collected_amount: number | null;
   cod_collected_at: string | null;
   scheduled_date: string | null;
@@ -304,9 +307,6 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
   const [error, setError] = useState<UiMsg | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reportDrafts, setReportDrafts] = useState<Record<string, string>>({});
-  const [rescheduleDrafts, setRescheduleDrafts] = useState<
-    Record<string, { windowId: string; date: string }>
-  >({});
   const [returnsOpen, setReturnsOpen] = useState(false);
   // PD-3: the write/edit review panel, opened over this page.
   const [composer, setComposer] = useState<ComposerTarget | null>(null);
@@ -412,31 +412,6 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
       load();
     } catch (err) {
       setError({ api: err, key: "ord.err.cancel_item" });
-    } finally {
-      setBusyId(null);
-    }
-  }
-
-  async function rescheduleOrder(orderId: string) {
-    const draft = rescheduleDrafts[orderId];
-    if (!draft?.windowId.trim() || !draft?.date.trim()) {
-      setError({ key: "ord.err.reschedule_required" });
-      return;
-    }
-    setBusyId(orderId);
-    setError(null);
-    try {
-      await apiFetch(`/customers/me/orders/${orderId}/reschedule`, {
-        method: "POST",
-        body: {
-          delivery_window_id: draft.windowId.trim(),
-          scheduled_date: draft.date.trim(),
-        },
-        idempotencyKey: newIdempotencyKey("customer-reschedule"),
-      });
-      load();
-    } catch (err) {
-      setError({ api: err, key: "ord.err.reschedule" });
     } finally {
       setBusyId(null);
     }
@@ -696,43 +671,8 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
                 </div>
               )}
 
-              {((o.slot_missed_at && (o.status === "PLACED" || o.status === "PREPARING")) ||
-                (o.status === "DELIVERY_FAILED" && o.delivery_attempt_count < 2)) && (
-                <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div className="muted">{t("ord.new_slot")}</div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <input
-                      placeholder={t("ord.window_id")}
-                      style={{ flex: 1 }}
-                      value={rescheduleDrafts[o.id]?.windowId ?? ""}
-                      onChange={(e) =>
-                        setRescheduleDrafts((prev) => ({
-                          ...prev,
-                          [o.id]: { ...(prev[o.id] ?? { windowId: "", date: "" }), windowId: e.target.value },
-                        }))
-                      }
-                    />
-                    <input
-                      placeholder="YYYY-MM-DD"
-                      style={{ flex: 1 }}
-                      value={rescheduleDrafts[o.id]?.date ?? ""}
-                      onChange={(e) =>
-                        setRescheduleDrafts((prev) => ({
-                          ...prev,
-                          [o.id]: { ...(prev[o.id] ?? { windowId: "", date: "" }), date: e.target.value },
-                        }))
-                      }
-                    />
-                    <button
-                      className="button"
-                      disabled={busyId === o.id}
-                      onClick={() => rescheduleOrder(o.id)}
-                    >
-                      {t("ord.confirm_slot")}
-                    </button>
-                  </div>
-                </div>
-              )}
+              {/* «التوصيل v2»: she chooses a new time from the open ones - no ids, no typed dates */}
+              {o.can_reschedule && <RescheduleSlotPanel orderId={o.id} onDone={load} />}
 
               {o.status === "DELIVERY_FAILED" &&
                 o.delivery_attempt_count >= 2 &&

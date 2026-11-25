@@ -11,6 +11,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { PICKUP_HOLD_DAYS } from './cancel-reasons';
+import { customerMayReschedule } from './reschedule-eligibility';
+import { computeAvailableSlots } from '../checkout/slot-availability.util';
 import { Request } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
@@ -203,6 +205,8 @@ function orderDto(o: OrderRow) {
     cancellation_reason: o.cancellationReasonCode ? null : o.cancellationReason,
     delivery_failed_at: o.deliveryFailedAt?.toISOString() ?? null,
     slot_missed_at: o.slotMissedAt?.toISOString() ?? null,
+    // «التوصيل v2»: she may choose a new time herself (reschedule-slots)
+    can_reschedule: customerMayReschedule(o),
     cod_collected_amount:
       o.codCollectedAmount !== null ? Number(o.codCollectedAmount) : null,
     cod_collected_at: o.codCollectedAt?.toISOString() ?? null,
@@ -587,6 +591,49 @@ export class CustomerOrdersController {
       item_id: itemId,
       order_closed: result.orderClosed,
       refunded_amount: result.refundedAmount.toNumber(),
+    };
+  }
+
+  /**
+   * «التوصيل v2»: the times she can choose from when she reschedules - the
+   * branch's OPEN slots of the next seven days (the same rule as checkout),
+   * never counting this order itself. Nothing is held by reading it.
+   */
+  @Get(':branchOrderId/reschedule-slots')
+  async rescheduleSlots(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('branchOrderId') branchOrderId: string,
+  ) {
+    const customerId = await this.requireCustomerId(user);
+    const order = await this.requireOwnBranchOrder(customerId, branchOrderId);
+    if (!customerMayReschedule(order)) {
+      throw new ConflictException({
+        code: 'RESCHEDULE_NOT_APPLICABLE',
+        message: 'This order is not currently eligible for rescheduling',
+      });
+    }
+    const slots = await computeAvailableSlots(
+      this.prisma,
+      order.vendorId,
+      order.branchId,
+      new Date(),
+      undefined,
+      order.id,
+    );
+    return {
+      current: {
+        delivery_window_id: order.deliveryWindowId,
+        scheduled_date: order.scheduledDate
+          ? order.scheduledDate.toISOString().slice(0, 10)
+          : null,
+      },
+      slots: slots.map((s) => ({
+        delivery_window_id: s.deliveryWindowId,
+        date: s.date,
+        day_of_week: s.dayOfWeek,
+        start_time: s.startTime,
+        end_time: s.endTime,
+      })),
     };
   }
 
