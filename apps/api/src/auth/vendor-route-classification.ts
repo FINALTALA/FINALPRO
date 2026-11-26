@@ -153,6 +153,12 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/delay-reasons',
   // package C: «إعادة القطع للمخزون» of an uncollected pickup order (existing order)
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/restock-uncollected',
+  // «التوصيل v2»: finishing existing delivery orders (same reasoning as the fulfilment actions)
+  'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/reschedule',
+  'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/parcel-returned',
+  'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/close-returned',
+  'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/delivery-dispute',
+  'GET vendors/:vendorId/branches/:branchId/orders/:branchOrderId/reschedule-slots',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/mark-sent',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/mark-delivered',
   'POST vendors/:vendorId/branches/:branchId/orders/:branchOrderId/pickup-handover',

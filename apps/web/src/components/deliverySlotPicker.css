@@ -23,4 +23,6 @@
 .dsp-heading { font-size: 14px; font-weight: 600; color: var(--color-navy, inherit); }
 .dsp-day:focus-visible, .dsp-time:focus-within { outline: 2px solid var(--wz-wine, #64283b); outline-offset: 2px; }
 .dsp-expected { margin: 0; display: grid; gap: 2px; padding: 8px 12px; border-radius: 10px; background: #f3f7f4; color: #24402f; }
-.dsp-expected span, .dsp-hint, .dsp-none { font-size: 0.85rem; color: var(--wz-muted, #6d625e); margin: 0; }
+.dsp-expected span { font-size: 0.85rem; color: var(--wz-muted, #6d625e); margin: 0; }
+/* the hint sits on light pages and on the dark order card: inherit the text colour */
+.dsp-hint, .dsp-none { font-size: 0.85rem; color: inherit; opacity: 0.85; margin: 0; }

@@ -29,6 +29,17 @@ interface LockedOrderForReschedule {
   slotMissedAt: Date | null;
   deliveryFailedAt: Date | null;
   deliveryAttemptCount: number;
+  /** «التوصيل v2»: the slot being left (recorded in the reschedule history) */
+  deliveryWindowId?: string | null;
+  scheduledDate?: Date | null;
+}
+
+/** «التوصيل v2»: who changed the time and why (branch_order_reschedules). */
+export interface RescheduleRecord {
+  trigger: 'DELIVERY_FAILED' | 'SLOT_MISSED' | 'HANDOVER_MISSED';
+  byRole: 'CUSTOMER' | 'OWNER' | 'BRANCH_EMPLOYEE';
+  byUserId: string;
+  note?: string | null;
 }
 
 /**
@@ -61,6 +72,7 @@ export class BranchOrderRescheduleService {
     newScheduledDateStr: string,
     actorId: string | null,
     correlationId: string,
+    record?: RescheduleRecord,
   ): Promise<{ deliveryWindowId: string; scheduledDate: Date }> {
     if (order.fulfilmentMethod !== 'DELIVERY') {
       throw new ConflictException({
@@ -138,6 +150,8 @@ export class BranchOrderRescheduleService {
       // start, whichever trigger brought the order here.
       slotMissedAt: null,
       deliveryFailedAt: null,
+      // «التوصيل v2»: a missed hand-over is over once a new time is set
+      handoverMissedAt: null,
     };
     if (order.status === 'DELIVERY_FAILED') {
       await this.branchOrderService.transition(
@@ -150,6 +164,24 @@ export class BranchOrderRescheduleService {
       );
     } else {
       await tx.branchOrder.update({ where: { id: order.id }, data: fieldData });
+    }
+
+    // «التوصيل v2»: the history of every time change (append-only)
+    if (record) {
+      await tx.branchOrderReschedule.create({
+        data: {
+          vendorId: order.vendorId,
+          branchOrderId: order.id,
+          fromWindowId: order.deliveryWindowId ?? null,
+          fromDate: order.scheduledDate ?? null,
+          toWindowId: newWindowId,
+          toDate: scheduledDate,
+          trigger: record.trigger,
+          byRole: record.byRole,
+          byUserId: record.byUserId,
+          note: record.note ?? null,
+        },
+      });
     }
 
     return { deliveryWindowId: newWindowId, scheduledDate };

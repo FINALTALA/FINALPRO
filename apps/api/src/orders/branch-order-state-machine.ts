@@ -91,10 +91,13 @@ const TRANSITIONS: Record<BranchOrderStatus, TransitionRule[]> = {
     // DELIVERY_FAILED again, awaiting the customer's own refund
     // request once count reaches 2 (see DELIVERY_FAILED's own rules
     // below - REFUND_REQUESTED only opens at count>=2).
+    // «التوصيل v2» (package B): attempt 2+ rests at DELIVERY_FAILED for
+    // BOTH payment methods now («بانتظار عودة الطرد للفرع»): nothing is
+    // cancelled or restocked until the branch records the parcel back.
     {
       to: 'DELIVERY_FAILED',
       fulfilmentMethod: 'DELIVERY',
-      paymentMethod: 'ONLINE',
+      paymentMethod: null,
       minDeliveryAttemptCount: 1,
     },
     // PDR-027, attempt 2, COD only: skips DELIVERY_FAILED entirely -
@@ -112,6 +115,13 @@ const TRANSITIONS: Record<BranchOrderStatus, TransitionRule[]> = {
   // auto-confirm fires.
   DELIVERED: [
     { to: 'COMPLETED', fulfilmentMethod: 'DELIVERY', paymentMethod: null },
+    // «التوصيل v2»: the owner decides a «لم يصلني» order was NOT delivered -
+    // it waits for its parcel to come back (DELIVERY_FAILED + returnPendingAt)
+    {
+      to: 'DELIVERY_FAILED',
+      fulfilmentMethod: 'DELIVERY',
+      paymentMethod: null,
+    },
   ],
   // Pickup handover is itself the confirmation - PDR-026's own explicit
   // customer-confirm step is written for delivery specifically, so
@@ -138,17 +148,17 @@ const TRANSITIONS: Record<BranchOrderStatus, TransitionRule[]> = {
       paymentMethod: null,
       maxDeliveryAttemptCount: 1,
     },
+    // «التوصيل v2»: closing after the parcel came back - any attempt count
+    // (the service checks parcelReturnedAt; the old 48h path used count 1)
     {
       to: 'CANCELLED',
       fulfilmentMethod: 'DELIVERY',
       paymentMethod: 'COD',
-      maxDeliveryAttemptCount: 1,
     },
     {
       to: 'REFUNDED',
       fulfilmentMethod: 'DELIVERY',
       paymentMethod: 'ONLINE',
-      maxDeliveryAttemptCount: 1,
     },
     {
       to: 'REFUND_REQUESTED',

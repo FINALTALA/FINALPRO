@@ -40,6 +40,8 @@ import { FulfilmentSweepService } from './fulfilment-sweep.service';
 // notification-dispatch records via OutboxEventService - OutboxModule
 // must be imported here for the same per-module DI reason as
 // AuditModule above).
+import { BranchOrderDeliveryController } from './branch-order-delivery.controller';
+
 @Module({
   imports: [AuditModule, AuthModule, OutboxModule, PlatformAlertsModule],
   // 2026-11-22: the branch's order queue / details / timeline (reads only).
@@ -50,6 +52,8 @@ import { FulfilmentSweepService } from './fulfilment-sweep.service';
     VendorOrderQueueController,
     // 2026-11-25: «سجل الإنجاز» (owner)
     VendorOrderHistoryController,
+    // «التوصيل v2»: reschedule by the store, parcel back, «لم يصلني» decision
+    BranchOrderDeliveryController,
   ],
   providers: [
     BranchOrderQueueService,

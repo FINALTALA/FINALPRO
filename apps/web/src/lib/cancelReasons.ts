@@ -16,10 +16,12 @@ export const CANCEL_REASON_CODES = [
 ] as const;
 export type CancelReasonCode = (typeof CANCEL_REASON_CODES)[number];
 /** package C: + NOT_COLLECTED (an uncollected pickup order, set by «إعادة القطع للمخزون») */
-type StoredReason = CancelReasonCode | "NOT_COLLECTED";
+// «التوصيل v2»: + DELIVERY_FAILED (closed after its parcel came back to the branch)
+type StoredReason = CancelReasonCode | "NOT_COLLECTED" | "DELIVERY_FAILED";
 
 const TEAM: Record<StoredReason, { ar: string; en: string }> = {
   NOT_COLLECTED: { ar: "لم يُستلم خلال مهلة الاحتفاظ", en: "Not collected within the hold" },
+  DELIVERY_FAILED: { ar: "تعذّر التوصيل وعاد الطرد إلى الفرع", en: "Delivery failed and the parcel came back" },
   CUSTOMER_REQUEST: { ar: "العميلة طلبت الإلغاء", en: "The customer asked to cancel" },
   OUT_OF_STOCK: { ar: "القطعة غير متوفرة", en: "The item is not available" },
   ITEM_DAMAGED: { ar: "القطعة تالفة أو بها عيب", en: "The item is damaged or faulty" },
@@ -30,6 +32,7 @@ const TEAM: Record<StoredReason, { ar: string; en: string }> = {
 
 const SHOPPER: Record<StoredReason, { ar: string; en: string }> = {
   NOT_COLLECTED: { ar: "أُلغي الطلب لأنه لم يُستلم خلال مهلة الاحتفاظ (7 أيام من جاهزيته)، وأُعيدت القطع إلى الفرع.", en: "The order was cancelled because it was not collected within the hold (7 days from being ready), and the items went back to the branch." },
+  DELIVERY_FAILED: { ar: "أُلغي الطلب لأن توصيله تعذّر وعاد الطرد إلى الفرع. إن كان مدفوعاً إلكترونياً فقد سُجّل استرداد المبلغ.", en: "The order was cancelled because it could not be delivered and the parcel came back to the branch. If you paid online, the refund was recorded." },
   CUSTOMER_REQUEST: { ar: "أُلغي الطلب بناءً على طلبكِ.", en: "The order was cancelled at your request." },
   OUT_OF_STOCK: { ar: "أُلغي الطلب لأن القطعة لم تعد متوفرة في الفرع.", en: "The order was cancelled because the item is no longer available at the branch." },
   ITEM_DAMAGED: { ar: "أُلغي الطلب لأن القطعة لم تجتز فحص الجودة في الفرع.", en: "The order was cancelled because the item did not pass the branch's quality check." },
@@ -39,7 +42,7 @@ const SHOPPER: Record<StoredReason, { ar: string; en: string }> = {
 };
 
 const known = (code: string | null | undefined): code is StoredReason =>
-  !!code && (code === "NOT_COLLECTED" || (CANCEL_REASON_CODES as readonly string[]).includes(code));
+  !!code && (code === "NOT_COLLECTED" || code === "DELIVERY_FAILED" || (CANCEL_REASON_CODES as readonly string[]).includes(code));
 
 export function cancelReasonLabel(code: string | null | undefined, lang: Lang): string | null {
   return known(code) ? TEAM[code][lang === "en" ? "en" : "ar"] : null;

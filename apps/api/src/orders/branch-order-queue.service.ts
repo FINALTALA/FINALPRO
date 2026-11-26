@@ -14,6 +14,12 @@ import {
 } from './branch-order-money.util';
 import { FulfilmentReconciliationService } from './fulfilment-reconciliation.service';
 import {
+  DELIVERY_CONFIRMATION_SOURCES,
+  DELIVERY_FAILURE_REASONS,
+  DISPUTE_RESOLUTIONS,
+  deliveryStateOf,
+} from './delivery-cycle';
+import {
   missingRequired,
   PREP_ITEM_KEYS,
   PREP_ITEMS,
@@ -103,6 +109,7 @@ const ORDER_STATUSES = new Set([
 const BUCKET = Prisma.sql`CASE
     WHEN bo.status = 'PLACED' THEN 'new'
     WHEN bo.status = 'PREPARING' AND bo."readyAt" IS NOT NULL AND bo."pickupExpiredAt" IS NOT NULL THEN 'attention'
+    WHEN bo.status = 'PREPARING' AND bo."readyAt" IS NOT NULL AND bo."handoverMissedAt" IS NOT NULL THEN 'attention'
     WHEN bo.status = 'PREPARING' AND bo."readyAt" IS NOT NULL THEN 'ready'
     WHEN bo.status = 'PREPARING' THEN 'preparing'
     WHEN bo.status = 'SENT' THEN 'with_courier'
@@ -467,7 +474,10 @@ export class BranchOrderQueueService {
             o.notReceivedReportedAt,
             o.readyAt,
             o.pickupExpiredAt,
+            o.handoverMissedAt,
           ),
+          // «التوصيل v2»: awaiting a new attempt / the parcel / the owner
+          delivery_state: deliveryStateOf(o),
           // package C: the 7-day pickup hold ended (the branch checks it)
           pickup_expired_at: o.pickupExpiredAt?.toISOString() ?? null,
           fulfilment_method: o.fulfilmentMethod,
@@ -575,6 +585,20 @@ export class BranchOrderQueueService {
           },
         },
         _count: { select: { delayNotes: true } },
+        // «التوصيل v2»: every change of the delivery time
+        reschedules: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            fromWindowId: true,
+            fromDate: true,
+            toWindowId: true,
+            toDate: true,
+            trigger: true,
+            byRole: true,
+            note: true,
+            createdAt: true,
+          },
+        },
       },
     });
     // the same rule as every staff action: an order of another vendor or
@@ -649,6 +673,7 @@ export class BranchOrderQueueService {
         o.notReceivedReportedAt,
         o.readyAt,
         o.pickupExpiredAt,
+        o.handoverMissedAt,
       ),
       // package C: held 7 days from «جاهز»; then «انتهت مهلة الاستلام»
       pickup_hold_until:
@@ -734,6 +759,11 @@ export class BranchOrderQueueService {
       // 2026-11-25: the structured reason of a store cancellation (team)
       cancellation_reason_code: o.cancellationReasonCode,
       delivery_attempt_count: o.deliveryAttemptCount,
+      // «التوصيل v2» (package B): the delivery cycle after the courier
+      delivery:
+        o.fulfilmentMethod === 'DELIVERY'
+          ? await this.deliveryView(o, owner)
+          : null,
       is_own_order: ownOrder,
       // «إدارة طلبات الفرع v2» phase 2: preparation, the saved checklist, «جاهز»
       preparation: preparationView(o, ownOrder, viewer),
@@ -742,6 +772,87 @@ export class BranchOrderQueueService {
         ownOrder,
         viewer.membership.role,
       ),
+    };
+  }
+
+  /**
+   * «التوصيل v2» (package B): where the delivery stands - attempts, the last
+   * failure (code + the team's note), «بانتظار عودة الطرد», the parcel back,
+   * how «تم التوصيل» was confirmed, a missed hand-over, the owner's decision
+   * on «لم يصلني», and every time change (previous / new slot, why, who).
+   * Store-internal (owner + that branch's team); the shopper never gets it.
+   */
+  private async deliveryView(
+    o: Awaited<ReturnType<BranchOrderQueueService['requireOrder']>>,
+    owner: boolean,
+  ) {
+    const ids = [
+      ...new Set(
+        o.reschedules
+          .flatMap((r) => [r.fromWindowId, r.toWindowId])
+          .filter((x): x is string => Boolean(x)),
+      ),
+    ];
+    const windows = ids.length
+      ? await this.prisma.deliveryWindow.findMany({
+          where: { id: { in: ids } },
+          select: { id: true, startMinute: true, endMinute: true },
+        })
+      : [];
+    const w = new Map(windows.map((x) => [x.id, x]));
+    const slot = (id: string | null, d: Date | null) =>
+      id && d
+        ? {
+            date: isoDate(d),
+            start_minute: w.get(id)?.startMinute ?? null,
+            end_minute: w.get(id)?.endMinute ?? null,
+          }
+        : null;
+    return {
+      state: deliveryStateOf(o),
+      attempts: o.deliveryAttemptCount,
+      failure: o.deliveryFailureReasonCode
+        ? {
+            reason_code: o.deliveryFailureReasonCode,
+            note: o.deliveryFailureNote,
+            at: o.deliveryFailedAt?.toISOString() ?? null,
+          }
+        : null,
+      return_pending: o.returnPendingAt
+        ? {
+            since: o.returnPendingAt.toISOString(),
+            reason: o.returnPendingReason,
+          }
+        : null,
+      parcel_returned: o.parcelReturnedAt
+        ? {
+            at: o.parcelReturnedAt.toISOString(),
+            by_role: o.parcelReturnedByRole,
+            note: o.parcelReturnedNote,
+          }
+        : null,
+      confirmation: o.deliveryConfirmationSource
+        ? {
+            source: o.deliveryConfirmationSource,
+            note: o.deliveryConfirmationNote,
+            by_role: o.deliveredByRole,
+          }
+        : null,
+      handover_missed_at: o.handoverMissedAt?.toISOString() ?? null,
+      dispute: o.disputeResolution
+        ? {
+            resolution: o.disputeResolution,
+            at: o.disputeResolvedAt?.toISOString() ?? null,
+          }
+        : null,
+      reschedules: o.reschedules.map((r) => ({
+        at: r.createdAt.toISOString(),
+        trigger: r.trigger,
+        by_role: r.byRole,
+        note: owner || r.byRole !== 'CUSTOMER' ? r.note : null,
+        from: slot(r.fromWindowId, r.fromDate),
+        to: slot(r.toWindowId, r.toDate),
+      })),
     };
   }
 
@@ -911,6 +1022,36 @@ export class BranchOrderQueueService {
           ...(kind === 'prep_check' || kind === 'prep_uncheck'
             ? { item: prepItemOf(r.afterState) }
             : {}),
+          // «التوصيل v2»: the closed code of each delivery step + its note
+          ...(kind === 'delivery_confirmed'
+            ? {
+                reason_code: stringField(r.afterState, 'confirmation_source'),
+                reason_note: stringField(r.afterState, 'note'),
+              }
+            : {}),
+          ...(kind === 'delivery_failure' ||
+          kind === 'return_pending' ||
+          kind === 'dispute_resolved'
+            ? {
+                reason_code:
+                  stringField(r.afterState, 'reason_code') ??
+                  stringField(r.afterState, 'reason') ??
+                  stringField(r.afterState, 'resolution'),
+                reason_note: stringField(r.afterState, 'note'),
+              }
+            : {}),
+          ...(kind === 'parcel_returned'
+            ? { reason_note: stringField(r.afterState, 'note') }
+            : {}),
+          ...(kind === 'rescheduled_by_store' ||
+          kind === 'rescheduled_by_customer'
+            ? {
+                reason_code: stringField(r.afterState, 'trigger'),
+                reason_note: stringField(r.afterState, 'note'),
+                from_date: stringField(r.beforeState, 'scheduled_date'),
+                to_date: stringField(r.afterState, 'scheduled_date'),
+              }
+            : {}),
         },
       ];
     });
@@ -927,12 +1068,14 @@ function bucketOf(
   notReceivedReportedAt: Date | null,
   readyAt: Date | null,
   pickupExpiredAt: Date | null = null,
+  handoverMissedAt: Date | null = null,
 ): QueueTab {
   switch (status) {
     case 'PLACED':
       return 'new';
     case 'PREPARING':
       if (readyAt && pickupExpiredAt) return 'attention';
+      if (readyAt && handoverMissedAt) return 'attention';
       return readyAt ? 'ready' : 'preparing';
     case 'SENT':
       return 'with_courier';
@@ -986,7 +1129,12 @@ export interface QueueAction {
     | 'record_delay_reason'
     | 'item_unavailable'
     | 'item_damaged'
-    | 'restock_uncollected';
+    | 'restock_uncollected'
+    // «التوصيل v2» (package B)
+    | 'reschedule'
+    | 'parcel_returned'
+    | 'close_returned'
+    | 'resolve_dispute';
   primary?: boolean;
   /** mark_ready: the mandatory checklist items still missing (none = it can be done) */
   missing?: string[];
@@ -994,6 +1142,8 @@ export interface QueueAction {
   reason?: 'optional' | 'required';
   /** mark_delivery_failed: this attempt closes the order (COD, second failure). */
   closes_order?: boolean;
+  /** «التوصيل v2»: mark_delivery_failed - this attempt sends the parcel back */
+  returns_parcel?: boolean;
   /** package B: cancel / item_unavailable / item_damaged - the reasons this
    * viewer may choose; owner_required = an online refund, the owner's to confirm */
   codes?: readonly string[];
@@ -1021,6 +1171,11 @@ export function allowedActions(
     lateNow?: boolean;
     /** package C: the 7-day pickup hold ended */
     pickupExpiredAt?: Date | null;
+    /** «التوصيل v2» (package B) */
+    returnPendingAt?: Date | null;
+    parcelReturnedAt?: Date | null;
+    handoverMissedAt?: Date | null;
+    slotMissedAt?: Date | null;
   },
   ownOrder: boolean,
   viewerRole: string = 'OWNER',
@@ -1069,6 +1224,13 @@ export function allowedActions(
       } else {
         if (o.fulfilmentMethod === 'DELIVERY')
           a.push({ key: 'mark_sent', primary: true });
+        // «التوصيل v2»: not sent when its window started - the team may
+        // arrange a new time after contacting the shopper
+        if (
+          o.fulfilmentMethod === 'DELIVERY' &&
+          (o.handoverMissedAt || o.slotMissedAt)
+        )
+          a.push({ key: 'reschedule' });
         if (o.fulfilmentMethod === 'PICKUP') {
           if (o.pickupExpiredAt) {
             // package C: after checking the pieces are back in the branch;
@@ -1096,15 +1258,47 @@ export function allowedActions(
       break;
     }
     case 'SENT':
-      a.push({ key: 'mark_delivered', primary: true });
+      a.push({
+        key: 'mark_delivered',
+        primary: true,
+        codes: DELIVERY_CONFIRMATION_SOURCES,
+      });
+      // «التوصيل v2»: no attempt closes the order any more; the second one
+      // waits for the parcel to come back (returns_parcel)
       a.push({
         key: 'mark_delivery_failed',
-        closes_order: o.paymentMethod === 'COD' && o.deliveryAttemptCount >= 1,
+        codes: DELIVERY_FAILURE_REASONS,
+        closes_order: false,
+        returns_parcel: o.deliveryAttemptCount >= 1,
       });
       break;
     case 'DELIVERED':
-      if (o.notReceivedReportedAt)
-        a.push({ key: 'rerequest_confirmation', primary: true });
+      // «التوصيل v2»: an open «لم يصلني» report is the OWNER's to decide
+      if (o.notReceivedReportedAt) {
+        if (viewerRole === 'OWNER')
+          a.push({
+            key: 'resolve_dispute',
+            primary: true,
+            codes: DISPUTE_RESOLUTIONS,
+          });
+        else a.push({ key: 'resolve_dispute', owner_required: true });
+      }
+      break;
+    case 'DELIVERY_FAILED':
+      if (o.parcelReturnedAt) {
+        // the parcel is back: an online order waits for the owner's refund
+        if (o.paymentMethod === 'ONLINE') {
+          if (viewerRole === 'OWNER' && !ownOrder)
+            a.push({ key: 'close_returned', primary: true });
+          else a.push({ key: 'close_returned', owner_required: true });
+        }
+      } else if (o.returnPendingAt) {
+        a.push({ key: 'parcel_returned', primary: true });
+      } else if (o.deliveryAttemptCount < 2) {
+        if (viewerRole === 'OWNER')
+          a.push({ key: 'reschedule', primary: true });
+        else a.push({ key: 'reschedule', owner_required: true });
+      }
       break;
     case 'REFUND_REQUESTED':
       if (!ownOrder) a.push({ key: 'approve_refund', primary: true });
@@ -1137,7 +1331,17 @@ type EventKind =
   | 'cancel_details'
   | 'pickup_reminder'
   | 'pickup_final_reminder'
-  | 'pickup_expired';
+  | 'pickup_expired'
+  // «التوصيل v2» (package B)
+  | 'delivery_confirmed'
+  | 'delivery_failure'
+  | 'rescheduled_by_store'
+  | 'rescheduled_by_customer'
+  | 'return_pending'
+  | 'parcel_returned'
+  | 'returned_order_closed'
+  | 'handover_missed'
+  | 'dispute_resolved';
 
 /** A closed list: an audit action not named here is never shown. */
 function eventKind(action: string): EventKind | null {
@@ -1182,6 +1386,25 @@ function eventKind(action: string): EventKind | null {
       return 'pickup_final_reminder';
     case 'branch_order.pickup_expired':
       return 'pickup_expired';
+    // «التوصيل v2» (package B)
+    case 'branch_order.delivery_confirmed':
+      return 'delivery_confirmed';
+    case 'branch_order.delivery_failure_details':
+      return 'delivery_failure';
+    case 'branch_order.rescheduled_by_store':
+      return 'rescheduled_by_store';
+    case 'branch_order.rescheduled_by_customer':
+      return 'rescheduled_by_customer';
+    case 'branch_order.return_pending':
+      return 'return_pending';
+    case 'branch_order.parcel_returned':
+      return 'parcel_returned';
+    case 'branch_order.returned_order_closed':
+      return 'returned_order_closed';
+    case 'branch_order.handover_missed':
+      return 'handover_missed';
+    case 'branch_order.dispute_resolved':
+      return 'dispute_resolved';
     default:
       return action.startsWith('branch_order.integrity') ? 'integrity' : null;
   }

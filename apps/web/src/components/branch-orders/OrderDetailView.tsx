@@ -33,6 +33,7 @@ import { CANCEL_REASON_CODES, cancelReasonLabel, cancelShopperMessage, type Canc
 import type { Lang } from "@/lib/i18n";
 import { useSessionExpiredRedirect } from "@/lib/useSessionExpiredRedirect";
 import OrderTimeline from "./OrderTimeline";
+import { DELIVERY_DIALOGS, DeliveryCycleSection, DeliveryDialogBody, type DeliveryDialog } from "./DeliveryCycle";
 
 const noSubscribe = () => () => {};
 
@@ -163,8 +164,8 @@ function PickupCodeField({
   );
 }
 
-type Dialog = null | "pickup_handover" | "cancel" | "mark_delivered" | "mark_delivery_failed" | "approve_refund" | "owner_required" | "restock_uncollected";
-const DIALOG_ACTIONS: ActionKey[] = ["pickup_handover", "cancel", "mark_delivered", "mark_delivery_failed", "approve_refund", "restock_uncollected"];
+type Dialog = null | "pickup_handover" | "cancel" | "approve_refund" | "owner_required" | "restock_uncollected" | DeliveryDialog;
+const DIALOG_ACTIONS: ActionKey[] = ["pickup_handover", "cancel", "approve_refund", "restock_uncollected", ...DELIVERY_DIALOGS];
 
 export default function OrderDetailView({
   vendorId,
@@ -243,7 +244,6 @@ export default function OrderDetailView({
   const secondary = order.actions.filter((a) => !a.primary && a.key !== "record_delay_reason");
   const delay = order.delay ?? null;
   const cancelAction = order.actions.find((a) => a.key === "cancel") ?? null;
-  const failedAction = order.actions.find((a) => a.key === "mark_delivery_failed") ?? null;
   const due = windowLabel(order.scheduled_date, order.window, lang);
   const n = order.number;
   // phase 2: «جاهز» is a sub-state of «قيد التجهيز»
@@ -392,10 +392,6 @@ export default function OrderDetailView({
     }
   }
 
-  const reasonValid = (required: boolean) => {
-    const r = reason.trim();
-    return required ? r.length >= 10 : r.length === 0 || r.length >= 10;
-  };
   const dialogError = dialog && error ? <p className="bo-error" role="alert">{error}</p> : null;
 
   return (
@@ -517,8 +513,9 @@ export default function OrderDetailView({
               {order.not_received.reason ? ` - ${fillBo(t("bo.not_received_reason"), { r: order.not_received.reason })}` : ""}
             </p>
           )}
-          {order.status === "DELIVERY_FAILED" && <p className="bo-warn">{t("bo.failed_wait")}</p>}
-          {order.delivery_attempt_count > 0 && <p className="bo-muted">{fillBo(t("bo.attempts"), { n: order.delivery_attempt_count })}</p>}
+          {/* «التوصيل v2»: the delivery state lives in its own section below; older orders without it keep the old line */}
+          {order.status === "DELIVERY_FAILED" && !order.delivery && <p className="bo-warn">{t("bo.failed_wait")}</p>}
+          {order.delivery_attempt_count > 0 && !order.delivery && <p className="bo-muted">{fillBo(t("bo.attempts"), { n: order.delivery_attempt_count })}</p>}
           {order.cancellation_reason_code && (
             <p className="bo-muted" data-testid="bo-cancel-code">{fillBo(t("bo.cancellation_reason"), { r: cancelReasonLabel(order.cancellation_reason_code, lang) ?? "" })}</p>
           )}
@@ -526,6 +523,9 @@ export default function OrderDetailView({
           {/* the owner's own order: no cancel / refund (TB-27); an employee's own order: the action bar says she can do nothing */}
           {order.is_own_order && isOwner && <p className="bo-muted">{t("bo.own_order")}</p>}
         </section>
+
+        {/* «التوصيل v2» (package B): the delivery cycle after the courier */}
+        {order.delivery && <DeliveryCycleSection d={order.delivery} lang={lang} t={t} />}
 
         {/* التجهيز (phase 2): who started, the saved checklist, «جاهز» */}
         {prep && (prep.started_at || ready || order.status === "PREPARING") && (
@@ -989,52 +989,27 @@ export default function OrderDetailView({
         </Modal>
       )}
 
-      {dialog === "mark_delivered" && (
-        <Modal title={fillBo(t("bo.delivered.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-delivered">
-          <p>{t("bo.delivered.lead")}</p>
-          {order.payment.amount_due !== null && (
-            <p className="bo-collect">{fillBo(t("bo.delivered.collect"), { amount: money(order.payment.amount_due, lang) })}</p>
-          )}
-          {dialogError}
-          <div className="bo-row bo-dialog-actions">
-            <button type="button" className="bo-btn bo-btn-primary" disabled={busy !== null} aria-busy={busy === "mark_delivered"} onClick={() => void run("mark_delivered")} data-testid="bo-delivered-submit" autoFocus>
-              {t("bo.confirm")}
-            </button>
-            <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={() => { setDialog(null); setError(null); }}>
-              {t("bo.close")}
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {dialog === "mark_delivery_failed" && failedAction && (
-        <Modal title={fillBo(t("bo.failed.title"), { n })} busy={busy !== null} onClose={() => { setDialog(null); setError(null); }} testId="bo-failed">
-          <p>{t("bo.failed.lead")}</p>
-          {failedAction.closes_order && <p className="bo-warn">{t("bo.failed.closes")}</p>}
-          <label htmlFor="bo-failed-reason" className="bo-label">{t("bo.failed.reason")}</label>
-          <textarea id="bo-failed-reason" className="bo-input" rows={2} maxLength={1000} dir="auto" value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
-          {dialogError}
-          <div className="bo-row bo-dialog-actions">
-            <button
-              type="button"
-              className="bo-btn bo-btn-danger"
-              disabled={busy !== null}
-              aria-busy={busy === "mark_delivery_failed"}
-              onClick={() => {
-                if (!reasonValid(false)) {
-                  setError(t("bo.err.reason_short"));
-                  return;
-                }
-                void run("mark_delivery_failed", reason.trim() ? { reason: reason.trim() } : {});
-              }}
-              data-testid="bo-failed-submit"
-            >
-              {t("bo.confirm")}
-            </button>
-            <button type="button" className="bo-btn bo-btn-quiet" disabled={busy !== null} onClick={() => { setDialog(null); setError(null); }}>
-              {t("bo.close")}
-            </button>
-          </div>
+      {dialog && (DELIVERY_DIALOGS as readonly string[]).includes(dialog) && (
+        <Modal
+          title={fillBo(t(`bo.dv.title.${dialog}`), { n })}
+          busy={busy !== null}
+          onClose={() => { setDialog(null); setError(null); }}
+          testId={`bo-dlg-${dialog}`}
+        >
+          <DeliveryDialogBody
+            kind={dialog as DeliveryDialog}
+            vendorId={vendorId}
+            branchId={branchId}
+            order={order}
+            action={order.actions.find((a) => a.key === dialog) ?? null}
+            isOwner={isOwner}
+            lang={lang}
+            t={t}
+            busy={busy !== null}
+            error={error}
+            run={(key, body) => void run(key, body)}
+            onClose={() => { setDialog(null); setError(null); }}
+          />
         </Modal>
       )}
 

@@ -41,6 +41,11 @@ export type NotificationType =
   | "PICKUP_REMINDER"
   | "PICKUP_FINAL_REMINDER"
   | "PICKUP_EXPIRED"
+  // «التوصيل v2» (package B)
+  | "ORDER_HANDOVER_MISSED"
+  | "PARCEL_RETURN_PENDING"
+  | "DELIVERY_RESCHEDULED_BY_STORE"
+  | "DELIVERY_DISPUTE_RESOLVED"
   | "SLOT_MISSED"
   | "ORDER_CANCELLED"
   | "ORDER_RESCHEDULED"
@@ -102,6 +107,10 @@ export const NOTIFICATION_TITLES: Record<NotificationType, Words> = {
   PICKUP_REMINDER: { ar: "تذكير: طلبكِ ينتظركِ في الفرع", en: "Reminder: your order is waiting at the branch" },
   PICKUP_FINAL_REMINDER: { ar: "تذكير أخير: غداً آخر يوم لاستلام طلبكِ", en: "Last reminder: tomorrow is the last day to collect your order" },
   PICKUP_EXPIRED: { ar: "طلب لم يُستلم: انتهت مهلة الاستلام ويحتاج فحص الفرع", en: "An order was not collected: the hold ended and the branch should check it" },
+  ORDER_HANDOVER_MISSED: { ar: "فات موعد التسليم للناقل: طلب جاهز لم يُرسل في موعده", en: "Courier hand-over missed: a ready order wasn't sent on time" },
+  PARCEL_RETURN_PENDING: { ar: "طرد يعود إلى الفرع: سجّلي وصوله عند استلامه", en: "A parcel is coming back to the branch: record it when it arrives" },
+  DELIVERY_RESCHEDULED_BY_STORE: { ar: "حدّد المتجر موعد توصيل جديداً لطلبكِ", en: "The store set a new delivery time for your order" },
+  DELIVERY_DISPUTE_RESOLVED: { ar: "راجع المتجر بلاغ «لم يصلني»", en: "The store reviewed your «not received» report" },
   SLOT_MISSED: { ar: "لم يُجهَّز الطلب في موعده", en: "An order wasn't ready on time" },
   ORDER_CANCELLED: { ar: "أُلغي طلب", en: "An order was cancelled" },
   ORDER_RESCHEDULED: { ar: "تم اختيار موعد توصيل جديد لطلب", en: "A new delivery time was chosen for an order" },
@@ -347,7 +356,9 @@ export function notificationHref(
       n.type === "REFUND_REQUESTED" ||
       n.type === "PREP_REMINDER" ||
       n.type === "ORDER_DELAYED" ||
-      n.type === "PICKUP_EXPIRED")
+      n.type === "PICKUP_EXPIRED" ||
+      n.type === "ORDER_HANDOVER_MISSED" ||
+      n.type === "PARCEL_RETURN_PENDING")
   ) {
     return branchOrders ?? (n.vendor_id ? `/vendor/${n.vendor_id}/orders` : "/account");
   }

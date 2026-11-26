@@ -224,6 +224,42 @@ export class BranchOrderCancellationService {
   }
 
   /**
+   * «التوصيل v2» (package B): the parcel of a failed delivery is BACK at the
+   * branch (parcelReturnedAt set by the caller, under the order lock) - only
+   * now are the items cancelled and restocked (ORDER_CANCEL_RESTOCK) and,
+   * for an online order, the items + delivery fee refunded: COD closes to
+   * CANCELLED, ONLINE to REFUNDED (the existing primitive). The refund reason
+   * follows why the parcel came back; the order keeps the cancellation
+   * reason code DELIVERY_FAILED. A second call finds no active item (409).
+   */
+  async finalizeAfterParcelReturn(
+    tx: Prisma.TransactionClient,
+    order: LockedOrder,
+    actorId: string,
+    returnPendingReason: string | null,
+    correlationId: string,
+  ): Promise<{ orderClosed: boolean; refundedAmount: Decimal }> {
+    const items = await this.lockActiveItemsSorted(tx, order.id);
+    const reason =
+      returnPendingReason === 'SECOND_FAILURE'
+        ? BranchOrderRefundReason.DELIVERY_FAILED_TWICE
+        : returnPendingReason === 'RESCHEDULE_TIMEOUT'
+          ? BranchOrderRefundReason.DELIVERY_FAILURE_TIMEOUT
+          : BranchOrderRefundReason.ITEM_CANCELLED;
+    return this.finalizeCancelledItems(
+      tx,
+      order,
+      items,
+      reason,
+      BranchOrderRefundInitiator.STAFF,
+      actorId,
+      null,
+      correlationId,
+      { cancellationReasonCode: 'DELIVERY_FAILED' },
+    );
+  }
+
+  /**
    * PDR-027: staff/owner approves a REFUND_REQUESTED order (reached
    * only after a second failed delivery attempt, ONLINE only). Every
    * still-active item is refunded + the delivery fee, same as any

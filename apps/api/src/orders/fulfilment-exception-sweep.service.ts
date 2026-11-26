@@ -114,6 +114,7 @@ export class FulfilmentExceptionSweepService
     pickupReminders: new SweepBackoff(),
     pickupFinalReminders: new SweepBackoff(),
     pickupExpiry: new SweepBackoff(),
+    handoverMissed: new SweepBackoff(),
   };
   /** TB-11: the last tick's per-step results (tests read it). */
   lastTick: SweepStepResult[] = [];
@@ -151,6 +152,8 @@ export class FulfilmentExceptionSweepService
       await this.sweepOrderDelays(),
       // package C: an uncollected pickup order (day 3, day 6, day 7)
       ...(await this.sweepPickupHold()),
+      // «التوصيل v2»: a READY delivery order not sent when its window started
+      await this.sweepHandoverMissed(),
     ];
     this.lastTick = steps;
     logSweepTick(this.logger, steps, startedAt);
@@ -590,6 +593,7 @@ export class FulfilmentExceptionSweepService
         AND bo."fulfilmentMethod" = 'DELIVERY'
         AND bo."scheduledDate" IS NOT NULL
         AND bo."slotMissedAt" IS NULL
+        AND bo."readyAt" IS NULL
         AND ${SQL_WINDOW_START} <= now()
         AND bo.id <> ALL(${excluded}::text[])
       ORDER BY bo."createdAt" ASC
@@ -613,13 +617,15 @@ export class FulfilmentExceptionSweepService
         status: string;
         fulfilmentMethod: string;
         slotMissedAt: Date | null;
+        readyAt: Date | null;
       }[]
-    >`SELECT id, "vendorId", "branchId", status, "fulfilmentMethod", "slotMissedAt"
+    >`SELECT id, "vendorId", "branchId", status, "fulfilmentMethod", "slotMissedAt", "readyAt"
       FROM branch_orders WHERE id = ${branchOrderId} FOR UPDATE SKIP LOCKED`;
     const order = rows[0];
     if (
       !order ||
       order.slotMissedAt !== null ||
+      order.readyAt !== null ||
       order.fulfilmentMethod !== 'DELIVERY' ||
       (order.status !== 'PLACED' && order.status !== 'PREPARING')
     ) {
@@ -653,6 +659,7 @@ export class FulfilmentExceptionSweepService
       SELECT id FROM branch_orders
       WHERE status IN ('PLACED', 'PREPARING')
         AND "slotMissedAt" IS NOT NULL
+        AND "readyAt" IS NULL
         AND "slotMissedAt" <= now() - make_interval(hours => ${SLOT_MISSED_TIMEOUT_HOURS})
         AND id <> ALL(${excluded}::text[])
       ORDER BY "slotMissedAt" ASC
@@ -678,6 +685,7 @@ export class FulfilmentExceptionSweepService
       WHERE status = 'DELIVERY_FAILED'
         AND "deliveryAttemptCount" = 1
         AND "deliveryFailedAt" IS NOT NULL
+        AND "returnPendingAt" IS NULL
         AND "deliveryFailedAt" <= now() - make_interval(hours => ${DELIVERY_FAILURE_TIMEOUT_HOURS})
         AND id <> ALL(${excluded}::text[])
       ORDER BY "deliveryFailedAt" ASC
@@ -686,12 +694,176 @@ export class FulfilmentExceptionSweepService
         ).map((r) => r.id),
       processItem: (id) =>
         sweepTransaction(this.prisma, (tx) =>
-          this.resolveTimeoutOnce(tx, id, 'DELIVERY_FAILURE_TIMEOUT', [
-            'DELIVERY_FAILED',
-          ]),
+          this.markReturnPendingAfterTimeoutOnce(tx, id),
         ),
     });
     return [slotMissed, deliveryFailure];
+  }
+
+  /**
+   * «التوصيل v2» (package B): 48h after the FIRST failed attempt with no new
+   * time chosen, the order is NOT cancelled, refunded or restocked: it waits
+   * for its parcel to come back to the branch («بانتظار عودة الطرد للفرع»),
+   * and the owner + the branch team are told. Stock and money move only when
+   * the branch records the parcel back.
+   */
+  private async markReturnPendingAfterTimeoutOnce(
+    tx: Prisma.TransactionClient,
+    branchOrderId: string,
+  ): Promise<boolean> {
+    const rows = await tx.$queryRaw<
+      {
+        id: string;
+        vendorId: string;
+        branchId: string;
+        status: string;
+        deliveryAttemptCount: number;
+        deliveryFailedAt: Date | null;
+        returnPendingAt: Date | null;
+      }[]
+    >`SELECT id, "vendorId", "branchId", status, "deliveryAttemptCount", "deliveryFailedAt", "returnPendingAt"
+      FROM branch_orders WHERE id = ${branchOrderId} FOR UPDATE SKIP LOCKED`;
+    const o = rows[0];
+    if (
+      !o ||
+      o.status !== 'DELIVERY_FAILED' ||
+      o.deliveryAttemptCount !== 1 ||
+      o.deliveryFailedAt === null ||
+      o.returnPendingAt !== null
+    ) {
+      return false;
+    }
+    await tx.branchOrder.update({
+      where: { id: o.id },
+      data: {
+        returnPendingAt: new Date(),
+        returnPendingReason: 'RESCHEDULE_TIMEOUT',
+      },
+    });
+    await this.auditLog.record(
+      {
+        actorId: null,
+        correlationId: randomUUID(),
+        action: 'branch_order.return_pending',
+        entityType: 'BranchOrder',
+        entityId: o.id,
+        afterState: { reason: 'RESCHEDULE_TIMEOUT', branch_id: o.branchId },
+      },
+      tx,
+    );
+    const customer = await tx.branchOrder.findUniqueOrThrow({
+      where: { id: o.id },
+      select: {
+        customerOrder: { select: { customer: { select: { userId: true } } } },
+      },
+    });
+    await this.notifyBranch(
+      tx,
+      o.vendorId,
+      o.branchId,
+      'branch_order.return_pending',
+      { branch_order_id: o.id, vendor_id: o.vendorId, branch_id: o.branchId },
+      customer.customerOrder.customer.userId,
+    );
+    return true;
+  }
+
+  /**
+   * «التوصيل v2» (package B): «فات موعد التسليم للناقل» - a READY delivery
+   * order (PREPARING + readyAt) still not sent when its window started.
+   * Once per order: an internal alert to the owner + the branch team (never
+   * the order's own customer, never a shopper notice), audited as system.
+   * Nothing is cancelled or moved; the team may arrange a new time.
+   */
+  private sweepHandoverMissed(): Promise<SweepStepResult> {
+    return runSweepStep({
+      step: 'handoverMissed',
+      logger: this.logger,
+      backoff: this.backoff.handoverMissed,
+      findCandidates: async (excluded) =>
+        (
+          await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT bo.id
+      FROM branch_orders bo
+      JOIN delivery_windows dw ON dw.id = bo."deliveryWindowId"
+      WHERE bo.status = 'PREPARING'
+        AND bo."fulfilmentMethod" = 'DELIVERY'
+        AND bo."readyAt" IS NOT NULL
+        AND bo."handoverMissedAt" IS NULL
+        AND bo."scheduledDate" IS NOT NULL
+        AND ${SQL_WINDOW_START} <= now()
+        AND bo.id <> ALL(${excluded}::text[])
+      ORDER BY bo."createdAt" ASC
+      LIMIT ${BATCH_LIMIT}
+    `
+        ).map((r) => r.id),
+      processItem: (id) =>
+        sweepTransaction(this.prisma, (tx) =>
+          this.markHandoverMissedOnce(tx, id),
+        ),
+    });
+  }
+
+  private async markHandoverMissedOnce(
+    tx: Prisma.TransactionClient,
+    branchOrderId: string,
+  ): Promise<boolean> {
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id FROM branch_orders WHERE id = ${branchOrderId} FOR UPDATE SKIP LOCKED`;
+    if (locked.length === 0) return false;
+    const o = await tx.branchOrder.findUniqueOrThrow({
+      where: { id: branchOrderId },
+      select: {
+        id: true,
+        vendorId: true,
+        branchId: true,
+        status: true,
+        fulfilmentMethod: true,
+        readyAt: true,
+        handoverMissedAt: true,
+        deliveryWindowId: true,
+        scheduledDate: true,
+        customerOrder: {
+          select: { customer: { select: { userId: true } } },
+        },
+      },
+    });
+    if (
+      o.status !== 'PREPARING' ||
+      o.fulfilmentMethod !== 'DELIVERY' ||
+      !o.readyAt ||
+      o.handoverMissedAt
+    ) {
+      return false;
+    }
+    await tx.branchOrder.update({
+      where: { id: o.id },
+      data: { handoverMissedAt: new Date() },
+    });
+    await this.auditLog.record(
+      {
+        actorId: null,
+        correlationId: randomUUID(),
+        action: 'branch_order.handover_missed',
+        entityType: 'BranchOrder',
+        entityId: o.id,
+        afterState: {
+          branch_id: o.branchId,
+          delivery_window_id: o.deliveryWindowId,
+          scheduled_date: o.scheduledDate?.toISOString().slice(0, 10) ?? null,
+        },
+      },
+      tx,
+    );
+    await this.notifyBranch(
+      tx,
+      o.vendorId,
+      o.branchId,
+      'branch_order.handover_missed',
+      { branch_order_id: o.id, vendor_id: o.vendorId, branch_id: o.branchId },
+      o.customerOrder.customer.userId,
+    );
+    return true;
   }
 
   private async resolveTimeoutOnce(

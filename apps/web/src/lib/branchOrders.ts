@@ -43,7 +43,10 @@ export interface QueueRow {
   has_open_not_received_report: boolean;
   /** phase 2: «جاهز» (PREPARING with readyAt) */
   is_ready?: boolean;
+  /** «التوصيل v2»: awaiting a new attempt / the parcel / the owner; a missed hand-over */
+  delivery_state?: DeliveryState;
 }
+export type DeliveryState = "awaiting_retry" | "return_pending" | "parcel_returned" | "handover_missed" | null;
 export type QueueCounts = Record<QueueTab | "late", number>;
 export interface QueuePage {
   items: QueueRow[];
@@ -70,7 +73,12 @@ export type ActionKey =
   | "record_delay_reason"
   | "item_unavailable"
   | "item_damaged"
-  | "restock_uncollected";
+  | "restock_uncollected"
+  // «التوصيل v2» (package B)
+  | "reschedule"
+  | "parcel_returned"
+  | "close_returned"
+  | "resolve_dispute";
 export interface QueueAction {
   key: ActionKey;
   primary?: boolean;
@@ -82,6 +90,25 @@ export interface QueueAction {
   owner_required?: boolean;
   reason?: "optional" | "required";
   closes_order?: boolean;
+  /** «التوصيل v2»: mark_delivery_failed - this attempt sends the parcel back */
+  returns_parcel?: boolean;
+}
+/** «التوصيل v2» (package B): the delivery cycle after the courier (store only). */
+export interface SlotRef {
+  date: string | null;
+  start_minute: number | null;
+  end_minute: number | null;
+}
+export interface DeliveryCycle {
+  state: DeliveryState;
+  attempts: number;
+  failure: { reason_code: string; note: string | null; at: string | null } | null;
+  return_pending: { since: string; reason: string | null } | null;
+  parcel_returned: { at: string; by_role: string | null; note: string | null } | null;
+  confirmation: { source: string; note: string | null; by_role: string | null } | null;
+  handover_missed_at: string | null;
+  dispute: { resolution: string; at: string | null } | null;
+  reschedules: { at: string; trigger: string; by_role: string; note: string | null; from: SlotRef | null; to: SlotRef | null }[];
 }
 export interface OrderItem {
   id: string;
@@ -134,6 +161,8 @@ export interface OrderDetail {
   /** 2026-11-25: a store cancellation's structured reason */
   cancellation_reason_code?: string | null;
   delivery_attempt_count: number;
+  /** «التوصيل v2» (package B) */
+  delivery?: DeliveryCycle | null;
   is_own_order: boolean;
   /** phase 2: preparation, the saved checklist, «جاهز» */
   preparation?: Preparation;
@@ -191,6 +220,9 @@ export interface TimelineEvent {
   /** 2026-11-25: cancel_details - the structured reason; the note (owner only) */
   reason_code?: string | null;
   reason_note?: string | null;
+  /** «التوصيل v2»: a reschedule - the previous / new date */
+  from_date?: string | null;
+  to_date?: string | null;
 }
 
 export interface QueueFilters {
@@ -340,7 +372,18 @@ const ACTION_PATH: Partial<Record<ActionKey, string>> = {
   mark_ready: "mark-ready",
   // package C
   restock_uncollected: "restock-uncollected",
+  // «التوصيل v2» (package B)
+  reschedule: "reschedule",
+  parcel_returned: "parcel-returned",
+  close_returned: "close-returned",
+  resolve_dispute: "delivery-dispute",
 };
+/** «التوصيل v2»: the open times the store may move this order to (next 7 days). */
+export function fetchStoreRescheduleSlots(vendorId: string, branchId: string, id: string) {
+  return apiFetch<{ slots: { delivery_window_id: string; date: string; day_of_week: number; start_time: string; end_time: string }[] }>(
+    `${base(vendorId, branchId)}/orders/${encodeURIComponent(id)}/reschedule-slots`,
+  );
+}
 export function runOrderAction(vendorId: string, branchId: string, id: string, action: ActionKey, body: Record<string, unknown> = {}) {
   const path = ACTION_PATH[action];
   if (!path) throw new Error(`unknown action ${action}`);
@@ -408,6 +451,21 @@ export function actionErrorKey(err: unknown): string {
         return "bo.cancel.pick_reason";
       case "PICKUP_CODE_LOCKED":
         return "bo.err.code_locked";
+      // «التوصيل v2» (package B)
+      case "FAILURE_NOTE_REQUIRED":
+        return "bo.dv.err.note_other";
+      case "RESCHEDULE_OWNER_ONLY":
+        return "bo.dv.err.owner_reschedule";
+      case "PARCEL_ALREADY_RETURNED":
+      case "PARCEL_NOT_EXPECTED":
+      case "RETURNED_ORDER_NOT_CLOSABLE":
+      case "RESCHEDULE_NOT_APPLICABLE":
+        return "bo.err.changed";
+      case "SLOT_NO_LONGER_AVAILABLE":
+      case "SLOT_CAPACITY_EXCEEDED":
+      case "SLOT_CLOSED":
+      case "INVALID_SLOT_DATE":
+        return "bo.dv.err.slot";
       case "ORDER_ALREADY_READY":
       case "ORDER_NOT_PREPARING":
       case "INVALID_BRANCH_ORDER_TRANSITION":

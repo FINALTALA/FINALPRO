@@ -1,5 +1,6 @@
 "use client";
 
+import "@/lib/deliveryCycleText";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { readCurrentBranch, useBranchWorkspace } from "@/components/owner/BranchWorkspace";
@@ -683,8 +684,10 @@ function OrdersQueueBoard({ vendorId, branchId }: { vendorId: string; branchId: 
             // phase 2: a ready order says so - «جاهز للاستلام» / «جاهز للإرسال»
             const expired = Boolean(r.pickup_expired_at);
             const ready = r.is_ready === true && !expired;
-            const statusFull = expired ? t("bo.pickup.expired") : ready ? t(`bo.ready.${r.fulfilment_method}`) : t(statusKey(r.status));
-            const statusShort = expired ? t("bo.short.expired") : !ready && SHORT_STATUS.has(r.status) ? t(`bo.short.${r.status}`) : null;
+            // «التوصيل v2»: where a delivery stands after the courier (or a missed hand-over)
+            const dv = r.delivery_state ?? null;
+            const statusFull = dv ? t(`bo.dv.state.${dv}`) : expired ? t("bo.pickup.expired") : ready ? t(`bo.ready.${r.fulfilment_method}`) : t(statusKey(r.status));
+            const statusShort = dv ? t(`bo.dv.short.${dv}`) : expired ? t("bo.short.expired") : !ready && SHORT_STATUS.has(r.status) ? t(`bo.short.${r.status}`) : null;
             // cash on delivery, still open: what to collect (both roles); otherwise
             // the owner sees the order's total, the employee no amount at all
             const collect = r.payment_method === "COD" && r.bucket !== "done" && r.amount_due !== null ? r.amount_due : null;

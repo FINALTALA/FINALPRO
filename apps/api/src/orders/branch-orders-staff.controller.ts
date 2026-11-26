@@ -49,6 +49,8 @@ import {
   PrepItemKey,
 } from './branch-order-prep.service';
 import { MarkDeliveryFailedDto } from './dto/mark-delivery-failed.dto';
+import { MarkDeliveredDto } from './dto/delivery-cycle.dto';
+import { FAILURE_OTHER_NOTE_MIN } from './delivery-cycle';
 import { PickupHandoverDto } from './dto/pickup-handover.dto';
 import { PrepCheckDto } from './dto/prep-check.dto';
 import { RecordDelayReasonDto } from './dto/record-delay-reason.dto';
@@ -784,6 +786,7 @@ export class BranchOrdersStaffController {
     @Param('vendorId') vendorId: string,
     @Param('branchId') branchId: string,
     @Param('branchOrderId') branchOrderId: string,
+    @Body() dto: MarkDeliveredDto,
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
   ) {
@@ -806,13 +809,39 @@ export class BranchOrdersStaffController {
         req.correlationId,
       );
       const codData = await this.computeCodCollectionExtraData(tx, id);
+      // «التوصيل v2» (package B): how the team knows it was delivered (a
+      // closed source) + a short note + the recorder's store role - with the
+      // status, in the same write; only from SENT (the state machine).
+      const role = req.vendorMembership?.role ?? null;
       const result = await this.branchOrderService.transition(
         tx,
         id,
         'DELIVERED',
         user.id,
         req.correlationId,
-        { deliveredAt, ...codData },
+        {
+          deliveredAt,
+          ...codData,
+          deliveryConfirmationSource: dto.confirmation_source,
+          deliveryConfirmationNote: dto.note,
+          deliveredByRole: role,
+        },
+      );
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.delivery_confirmed',
+          entityType: 'BranchOrder',
+          entityId: id,
+          afterState: {
+            confirmation_source: dto.confirmation_source,
+            note: dto.note,
+            role,
+            branch_id: branchId,
+          },
+        },
+        tx,
       );
       const order = await tx.branchOrder.findUniqueOrThrow({
         where: { id },
@@ -995,6 +1024,8 @@ export class BranchOrdersStaffController {
   // while a report is actually open - clears it and restarts the
   // 48h/72h clock from now, then re-notifies the customer.
   @Post('branches/:branchId/orders/:branchOrderId/rerequest-confirmation')
+  // «التوصيل v2» (package B): a «لم يصلني» report is the OWNER's to decide
+  @RequireVendorRole('OWNER')
   async rerequestConfirmation(
     @Param('vendorId') vendorId: string,
     @Param('branchId') branchId: string,
@@ -1048,6 +1079,8 @@ export class BranchOrdersStaffController {
           notReceivedReportedAt: null,
           notReceivedReason: null,
           confirmReminderSentAt: null,
+          disputeResolution: 'REREQUESTED',
+          disputeResolvedAt: restartedAt,
         },
       });
       await this.auditLog.record(
@@ -1113,6 +1146,47 @@ export class BranchOrdersStaffController {
       },
       tx,
     );
+  }
+
+  /** «التوصيل v2»: the owner(s) + this branch's ACTIVE employees, never the
+   * order's own customer (when she is a member of the store). */
+  private async notifyBranchTeam(
+    tx: Prisma.TransactionClient,
+    vendorId: string,
+    branchId: string,
+    branchOrderId: string,
+    eventType: string,
+  ): Promise<void> {
+    const o = await tx.branchOrder.findUniqueOrThrow({
+      where: { id: branchOrderId },
+      select: {
+        customerOrder: { select: { customer: { select: { userId: true } } } },
+      },
+    });
+    const recipients = await tx.vendorUser.findMany({
+      where: {
+        vendorId,
+        status: 'ACTIVE',
+        OR: [{ role: 'OWNER' }, { role: 'BRANCH_EMPLOYEE', branchId }],
+        userId: { not: o.customerOrder.customer.userId },
+      },
+      select: { userId: true },
+    });
+    for (const r of recipients) {
+      await this.outbox.enqueue(
+        {
+          eventType,
+          audience: 'STORE',
+          payload: {
+            branch_order_id: branchOrderId,
+            vendor_id: vendorId,
+            branch_id: branchId,
+            recipient_user_id: r.userId,
+          },
+        },
+        tx,
+      );
+    }
   }
 
   /** Shared lock+branch-ownership+status-eligibility check for every
@@ -1388,6 +1462,16 @@ export class BranchOrdersStaffController {
       req,
       user,
     );
+    // «التوصيل v2» (package B): «سبب آخر» needs an explanation
+    if (
+      dto.reason_code === 'OTHER' &&
+      (dto.note ?? '').trim().length < FAILURE_OTHER_NOTE_MIN
+    ) {
+      throw new BadRequestException({
+        code: 'FAILURE_NOTE_REQUIRED',
+        message: `Explain the other reason (at least ${FAILURE_OTHER_NOTE_MIN} characters)`,
+      });
+    }
     const outcome = await this.prisma.$transaction(async (tx) => {
       const order = await this.lockAndRequireStatus(
         tx,
@@ -1411,43 +1495,46 @@ export class BranchOrdersStaffController {
           message: 'Only a DELIVERY order can have a failed delivery attempt',
         });
       }
+      // «التوصيل v2» (package B): no attempt ever cancels, refunds or
+      // restocks by itself. The first one waits for a new time
+      // («بانتظار إعادة محاولة»); the second waits for the parcel to come
+      // back to the branch («بانتظار عودة الطرد للفرع»).
       const isSecondFailure = order.deliveryAttemptCount >= 1;
-
-      let status: string;
-      if (isSecondFailure && order.paymentMethod === 'COD') {
-        // COD, second failure: finalizes straight to CANCELLED -
-        // every still-active item cancelled and its stock released
-        // (no refund row - nothing was ever charged), via the SAME
-        // cancellation primitive every other closing action uses, not
-        // a bare status write.
-        await this.cancellation.finalizeCodSecondDeliveryFailure(
-          tx,
-          order,
-          user.id,
-          req.correlationId,
-        );
-        status = 'CANCELLED';
-      } else {
-        // First failure (any payment method), or second failure
-        // ONLINE (rests here awaiting the customer's own refund
-        // request) - a plain status+counter write, no item/stock
-        // change yet.
-        const result = await this.branchOrderService.transition(
-          tx,
-          branchOrderId,
-          'DELIVERY_FAILED',
-          user.id,
-          req.correlationId,
-          {
-            deliveryAttemptCount: { increment: 1 },
-            deliveryFailedAt: new Date(),
-            ...(dto.reason !== undefined
-              ? { cancellationReason: dto.reason }
-              : {}),
+      const now = new Date();
+      const result = await this.branchOrderService.transition(
+        tx,
+        branchOrderId,
+        'DELIVERY_FAILED',
+        user.id,
+        req.correlationId,
+        {
+          deliveryAttemptCount: { increment: 1 },
+          deliveryFailedAt: now,
+          deliveryFailureReasonCode: dto.reason_code,
+          deliveryFailureNote: dto.note ?? null,
+          ...(isSecondFailure
+            ? { returnPendingAt: now, returnPendingReason: 'SECOND_FAILURE' }
+            : {}),
+        },
+      );
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.delivery_failure_details',
+          entityType: 'BranchOrder',
+          entityId: branchOrderId,
+          afterState: {
+            reason_code: dto.reason_code,
+            note: dto.note ?? null,
+            attempt: order.deliveryAttemptCount + 1,
+            return_pending: isSecondFailure,
+            role: req.vendorMembership?.role ?? null,
+            branch_id: branchId,
           },
-        );
-        status = result.status;
-      }
+        },
+        tx,
+      );
       await this.notifyCustomer(
         tx,
         branchOrderId,
@@ -1458,7 +1545,16 @@ export class BranchOrdersStaffController {
           branch_id: branchId,
         },
       );
-      return status;
+      if (isSecondFailure) {
+        await this.notifyBranchTeam(
+          tx,
+          vendorId,
+          branchId,
+          branchOrderId,
+          'branch_order.return_pending',
+        );
+      }
+      return result.status;
     });
     return { id: branchOrderId, status: outcome };
   }

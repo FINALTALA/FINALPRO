@@ -256,6 +256,30 @@ const EVENT_TYPE_MAP: Record<string, EventMapping> = {
     targetType: 'BRANCH_ORDER',
     targetIdField: 'branch_order_id',
   },
+  // «التوصيل v2» (package B): to the store (owner + that branch's team) -
+  // a ready delivery order missed its hand-over to the courier / a parcel
+  // must come back to the branch; to the customer - the store chose a new
+  // delivery time / decided her «لم يصلني» report.
+  'branch_order.handover_missed': {
+    type: 'ORDER_HANDOVER_MISSED',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.return_pending': {
+    type: 'PARCEL_RETURN_PENDING',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.rescheduled_by_store': {
+    type: 'DELIVERY_RESCHEDULED_BY_STORE',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.dispute_resolved': {
+    type: 'DELIVERY_DISPUTE_RESOLVED',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
   // PD-3 (decision 12): the order reached COMPLETED - its customer is
   // invited to review what they bought.
   'branch_order.review_invitation': {

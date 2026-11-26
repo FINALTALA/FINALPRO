@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { PICKUP_HOLD_DAYS } from './cancel-reasons';
 import { customerMayReschedule } from './reschedule-eligibility';
+import { deliveryStateOf } from './delivery-cycle';
 import { computeAvailableSlots } from '../checkout/slot-availability.util';
 import { Request } from 'express';
 import { Prisma } from '../../generated/prisma/client';
@@ -207,6 +208,22 @@ function orderDto(o: OrderRow) {
     slot_missed_at: o.slotMissedAt?.toISOString() ?? null,
     // «التوصيل v2»: she may choose a new time herself (reschedule-slots)
     can_reschedule: customerMayReschedule(o),
+    // «التوصيل v2» (package B): where a failed delivery stands - a new time
+    // may be chosen / the parcel goes back to the branch / it is back. A
+    // missed hand-over is internal to the store (never shown to her).
+    delivery_state: ((s) => (s === 'handover_missed' ? null : s))(
+      deliveryStateOf(o),
+    ),
+    // the last failed attempt's reason (a code - the team's note never)
+    delivery_failure_reason_code: o.deliveryFailureReasonCode ?? null,
+    // the owner's decision on her «لم يصلني» report
+    dispute_resolution: o.disputeResolution ?? null,
+    // an OLDER online order resting after two failed attempts
+    can_request_refund:
+      o.status === 'DELIVERY_FAILED' &&
+      o.paymentMethod === 'ONLINE' &&
+      o.deliveryAttemptCount >= 2 &&
+      o.returnPendingAt === null,
     cod_collected_amount:
       o.codCollectedAmount !== null ? Number(o.codCollectedAmount) : null,
     cod_collected_at: o.codCollectedAt?.toISOString() ?? null,
@@ -658,12 +675,6 @@ export class CustomerOrdersController {
         branchOrderId,
         ['PLACED', 'PREPARING', 'DELIVERY_FAILED'],
       );
-      if (locked.status !== 'DELIVERY_FAILED' && locked.slotMissedAt === null) {
-        throw new ConflictException({
-          code: 'RESCHEDULE_NOT_APPLICABLE',
-          message: 'This order is not currently eligible for rescheduling',
-        });
-      }
       if (
         locked.status === 'DELIVERY_FAILED' &&
         locked.deliveryAttemptCount >= 2
@@ -674,6 +685,15 @@ export class CustomerOrdersController {
             'Rescheduling is no longer available after a second failed delivery attempt',
         });
       }
+      // «التوصيل v2»: one rule with her order DTO and the slot list (a ready
+      // order that missed its hand-over is the store's to arrange; an order
+      // waiting for its parcel cannot be moved)
+      if (!customerMayReschedule(locked)) {
+        throw new ConflictException({
+          code: 'RESCHEDULE_NOT_APPLICABLE',
+          message: 'This order is not currently eligible for rescheduling',
+        });
+      }
       const outcome = await this.reschedule.reschedule(
         tx,
         locked,
@@ -681,6 +701,36 @@ export class CustomerOrdersController {
         dto.scheduled_date,
         user.id,
         req.correlationId,
+        {
+          trigger:
+            locked.status === 'DELIVERY_FAILED'
+              ? 'DELIVERY_FAILED'
+              : 'SLOT_MISSED',
+          byRole: 'CUSTOMER',
+          byUserId: user.id,
+        },
+      );
+      // «التوصيل v2»: the order's timeline shows her new time
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'branch_order.rescheduled_by_customer',
+          entityType: 'BranchOrder',
+          entityId: locked.id,
+          beforeState: {
+            scheduled_date:
+              locked.scheduledDate?.toISOString().slice(0, 10) ?? null,
+          },
+          afterState: {
+            scheduled_date: outcome.scheduledDate.toISOString().slice(0, 10),
+            trigger:
+              locked.status === 'DELIVERY_FAILED'
+                ? 'DELIVERY_FAILED'
+                : 'SLOT_MISSED',
+          },
+        },
+        tx,
       );
       await this.notifyBranch(
         tx,
@@ -816,9 +866,13 @@ export class CustomerOrdersController {
         branchOrderId,
         ['DELIVERY_FAILED'],
       );
+      // «التوصيل v2»: only an OLDER order already resting here (no parcel
+      // return recorded or awaited) - a new one is closed by the store once
+      // its parcel is back
       if (
         locked.paymentMethod !== 'ONLINE' ||
-        locked.deliveryAttemptCount < 2
+        locked.deliveryAttemptCount < 2 ||
+        locked.returnPendingAt !== null
       ) {
         throw new ConflictException({
           code: 'REFUND_REQUEST_NOT_APPLICABLE',

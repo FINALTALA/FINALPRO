@@ -10,6 +10,7 @@ import { orderListLoadError } from "@/lib/orders";
 import { clearSession, getSessionToken } from "@/lib/session";
 import ChangeAddressPanel from "@/components/ChangeAddressPanel";
 import RescheduleSlotPanel from "@/components/RescheduleSlotPanel";
+import "@/lib/deliveryCycleText";
 import ReviewComposer, { type ComposerTarget } from "@/components/ReviewComposer";
 import ReturnsListPage from "@/app/returns/page";
 import { useT } from "@/lib/useLang";
@@ -262,6 +263,12 @@ interface OrderDto {
   slot_missed_at: string | null;
   /** «التوصيل v2»: she may choose a new delivery time herself */
   can_reschedule?: boolean;
+  /** «التوصيل v2» (package B): a failed delivery's state; its reason code; the owner's decision on «لم يصلني» */
+  delivery_state?: "awaiting_retry" | "return_pending" | "parcel_returned" | null;
+  delivery_failure_reason_code?: string | null;
+  dispute_resolution?: string | null;
+  /** an OLDER online order resting after two failed attempts */
+  can_request_refund?: boolean;
   cod_collected_amount: number | null;
   cod_collected_at: string | null;
   scheduled_date: string | null;
@@ -638,15 +645,28 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
               )}
               </div>
 
-              {o.status === "DELIVERY_FAILED" && (
-                <div className="error-banner" style={{ marginTop: 10 }}>
-                  {fmt(t("ord.failed"), { n: o.delivery_attempt_count })}
-                  {o.delivery_attempt_count < 2
-                    ? t("ord.failed_reschedule")
-                    : o.payment_method === "ONLINE"
-                      ? t("ord.failed_refund")
-                      : ""}
+              {/* «التوصيل v2» (package B): where a failed delivery stands, in her words */}
+              {o.status === "DELIVERY_FAILED" && o.delivery_state ? (
+                <div className="error-banner" style={{ marginTop: 10 }} data-testid={`order-delivery-state-${o.id}`}>
+                  {t(`ord.dv.state.${o.delivery_state}`)}
+                  {o.delivery_failure_reason_code && (
+                    <div>{fmt(t("ord.dv.reason"), { r: t(`bo.dv.code.${o.delivery_failure_reason_code}`) })}</div>
+                  )}
                 </div>
+              ) : (
+                o.status === "DELIVERY_FAILED" && (
+                  <div className="error-banner" style={{ marginTop: 10 }}>
+                    {fmt(t("ord.failed"), { n: o.delivery_attempt_count })}
+                    {o.delivery_attempt_count < 2
+                      ? t("ord.failed_reschedule")
+                      : o.payment_method === "ONLINE"
+                        ? t("ord.failed_refund")
+                        : ""}
+                  </div>
+                )
+              )}
+              {o.dispute_resolution && o.dispute_resolution !== "REREQUESTED" && (
+                <div className="muted customer-order-detail" data-testid={`order-dispute-${o.id}`}>{t(`ord.dv.dispute.${o.dispute_resolution}`)}</div>
               )}
 
               {o.status === "PLACED" && (
@@ -676,7 +696,8 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
 
               {o.status === "DELIVERY_FAILED" &&
                 o.delivery_attempt_count >= 2 &&
-                o.payment_method === "ONLINE" && (
+                o.payment_method === "ONLINE" &&
+                o.can_request_refund !== false && (
                   <div style={{ marginTop: 12 }}>
                     <button
                       className="button"
@@ -720,6 +741,16 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
                       {t("ord.not_received")}
                     </button>
                   </div>
+                  {/* «التوصيل v2»: something else arrived - the existing return path (reason «منتج خاطئ»), not a delivery dispute */}
+                  {o.items
+                    .filter((it) => !it.cancelled_at)
+                    .slice(0, 3)
+                    .map((it, _i, arr) => (
+                      <Link key={it.id} href={`/orders/${o.id}/items/${it.id}/return?reason=WRONG_ITEM`} className="button-link" data-testid={`order-wrong-item-${it.id}`}>
+                        {t("ord.dv.wrong_item")}
+                        {arr.length > 1 ? ` · ${pickText(lang, it.title_en, it.title_ar)}` : ""}
+                      </Link>
+                    ))}
                 </div>
               )}
 

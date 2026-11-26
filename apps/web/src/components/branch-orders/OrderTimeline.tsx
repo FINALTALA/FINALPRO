@@ -40,6 +40,19 @@ function Arrow() {
 }
 
 /** The order's activity, newest first: who (role and branch AT THAT TIME), what, when. */
+/** «التوصيل v2» (package B): delivery steps that carry a code / a note / a new time. */
+const DELIVERY_KINDS = new Set<string>([
+  "delivery_confirmed",
+  "delivery_failure",
+  "rescheduled_by_store",
+  "rescheduled_by_customer",
+  "return_pending",
+  "parcel_returned",
+  "returned_order_closed",
+  "handover_missed",
+  "dispute_resolved",
+]);
+
 export default function OrderTimeline({
   events,
   truncated,
@@ -93,6 +106,14 @@ export default function OrderTimeline({
                   <p className="bo-tl-reason" data-testid="bo-tl-cancel-code">{fillBo(t("bo.tl.reason"), { r: cancelReasonLabel(e.reason_code, lang)! })}</p>
                 )}
                 {e.kind === "cancel_details" && e.reason_note && <p className="bo-tl-reason" dir="auto">{fillBo(t("bo.tl.note"), { r: e.reason_note })}</p>}
+                {/* «التوصيل v2»: the closed code of a delivery step, the new time, its note */}
+                {DELIVERY_KINDS.has(e.kind) && e.reason_code && (
+                  <p className="bo-tl-reason" data-testid="bo-tl-dv-code">{fillBo(t("bo.tl.reason"), { r: t(`bo.dv.code.${e.reason_code}`) })}</p>
+                )}
+                {DELIVERY_KINDS.has(e.kind) && e.to_date && (
+                  <p className="bo-tl-reason">{fillBo(t("bo.dv.tl.moved"), { from: e.from_date ?? "—", to: e.to_date })}</p>
+                )}
+                {DELIVERY_KINDS.has(e.kind) && e.reason_note && <p className="bo-tl-reason" dir="auto">{fillBo(t("bo.tl.note"), { r: e.reason_note })}</p>}
                 <p className="bo-tl-when">
                   <time dateTime={e.at} title={exactTime(e.at, lang)}>{relativeTime(e.at, lang)}</time>
                   <span className="bo-muted"> · {exactTime(e.at, lang)}</span>

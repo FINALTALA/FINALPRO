@@ -63,7 +63,11 @@ export default function RequestReturnPage() {
   const hydrated = useHydrated();
   const token = useSessionToken();
 
-  const [reason, setReason] = useState<ReturnReason>("DAMAGED");
+  // «التوصيل v2»: «وصل غير ما طلبت» from «طلباتي» opens the request with that reason
+  // (the form renders only after hydration, so the first value never reaches the server HTML)
+  const [reason, setReason] = useState<ReturnReason>(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("reason") === "WRONG_ITEM" ? "WRONG_ITEM" : "DAMAGED",
+  );
   const [note, setNote] = useState("");
   const [photoUrlsRaw, setPhotoUrlsRaw] = useState("");
   const [outcome, setOutcome] = useState<"RETURN" | "EXCHANGE">("RETURN");

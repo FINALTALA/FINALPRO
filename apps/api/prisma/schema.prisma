@@ -85,6 +85,7 @@ model User {
   branchOrdersMarkedReady      BranchOrder[]                   @relation("BranchOrderReadyBy")
   branchOrderPrepChecks        BranchOrderPrepCheck[]          @relation("BranchOrderPrepCheckDoneBy")
   branchOrderDelayNotes        BranchOrderDelayNote[]          @relation("BranchOrderDelayNoteCreatedBy")
+  branchOrderReschedules       BranchOrderReschedule[]         @relation("BranchOrderRescheduleBy")
   decidedNameChangeRequests    CanonicalNameChangeRequest[]
   storeFollows                 StoreFollow[]
   priceChangesMade             PriceHistory[]
@@ -1373,6 +1374,14 @@ enum NotificationType {
   PICKUP_REMINDER
   PICKUP_FINAL_REMINDER
   PICKUP_EXPIRED
+  /// «التوصيل v2» (package B): to the store - a ready delivery order was not
+  /// sent when its window started / a parcel must come back to the branch;
+  /// to the customer - the store chose a new delivery time / decided her
+  /// «لم يصلني» report.
+  ORDER_HANDOVER_MISSED
+  PARCEL_RETURN_PENDING
+  DELIVERY_RESCHEDULED_BY_STORE
+  DELIVERY_DISPUTE_RESOLVED
 }
 
 /// TB-12.2: the kinds of platform alert an administrator can subscribe to.
@@ -3349,6 +3358,35 @@ model BranchOrder {
   pickupReminderSentAt               DateTime?
   pickupFinalReminderSentAt          DateTime?
   pickupExpiredAt                    DateTime?
+  /// «التوصيل v2 - دورة التوصيل بعد الإرسال للناقل» (package B):
+  /// «تم التوصيل» is recorded with a structured confirmation source (CHECK
+  /// in SQL) and a short mandatory note, plus the recorder's store role.
+  deliveryConfirmationSource         String?
+  deliveryConfirmationNote           String?
+  deliveredByRole                    String?
+  /// The last failed attempt's structured reason (CHECK) and its note
+  /// (mandatory for OTHER). The old free text stays in cancellationReason
+  /// on older orders only.
+  deliveryFailureReasonCode          String?
+  deliveryFailureNote                String?
+  /// «بانتظار عودة الطرد للفرع» (a sub-state of DELIVERY_FAILED): after a
+  /// second failed attempt, the reschedule time running out, or the owner
+  /// deciding a «لم يصلني» order was not delivered. Nothing is cancelled,
+  /// refunded or restocked until the branch records the parcel back.
+  returnPendingAt                    DateTime?
+  returnPendingReason                String?
+  /// «عاد الطرد إلى الفرع»: when, by which store role, with a note. Set once;
+  /// COD then closes (cancel + restock); ONLINE waits for the owner.
+  parcelReturnedAt                   DateTime?
+  parcelReturnedByRole               String?
+  parcelReturnedNote                 String?
+  /// «فات موعد التسليم للناقل»: a READY delivery order still not sent when
+  /// its window started - an internal alert to the owner + branch team once
+  /// (no shopper notice, no automatic cancellation).
+  handoverMissedAt                   DateTime?
+  /// The owner's decision on an open «لم يصلني» report (CHECK).
+  disputeResolution                  String?
+  disputeResolvedAt                  DateTime?
 
   items   BranchOrderItem[]
   refunds BranchOrderRefund[]
@@ -3358,6 +3396,8 @@ model BranchOrder {
   prepChecks     BranchOrderPrepCheck[]
   /// 2026-11-25: the team's delay reasons (append-only, internal)
   delayNotes     BranchOrderDelayNote[]
+  /// «التوصيل v2»: every change of the delivery time (append-only)
+  reschedules    BranchOrderReschedule[]
 
   /// Backs BranchOrderItem's own composite FK (vendorId,
   /// branchOrderId) -> (vendorId, id).
@@ -3389,6 +3429,31 @@ model BranchOrderPrepCheck {
 
   @@unique([branchOrderId, itemKey])
   @@map("branch_order_prep_checks")
+}
+
+/// «التوصيل v2» (package B): one change of a delivery order's time - by the
+/// shopper (after a failed attempt / a missed slot) or by the store after
+/// contacting her (owner; the team too for a missed hand-over). Append-only:
+/// the previous and new window + date, why (trigger), who (role + user), an
+/// optional note, when. The order row itself holds only the current slot.
+model BranchOrderReschedule {
+  id            String      @id @default(uuid())
+  vendorId      String
+  branchOrderId String
+  branchOrder   BranchOrder @relation(fields: [vendorId, branchOrderId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  fromWindowId  String?
+  fromDate      DateTime?   @db.Date
+  toWindowId    String
+  toDate        DateTime    @db.Date
+  trigger       String
+  byRole        String
+  byUserId      String
+  byUser        User        @relation("BranchOrderRescheduleBy", fields: [byUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  note          String?
+  createdAt     DateTime    @default(now())
+
+  @@index([branchOrderId, createdAt])
+  @@map("branch_order_reschedules")
 }
 
 /// «التأخر وسبب التأخير» (2026-11-25): one delay reason the owner or a
