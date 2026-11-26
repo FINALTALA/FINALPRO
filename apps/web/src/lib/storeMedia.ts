@@ -1,4 +1,5 @@
 import { ApiError, apiFetch, authHeadersFor } from "./api";
+import { reelScopeParams, type HomeScope } from "./homeDiscoveryScope";
 import type { StoreOfferCardDto } from "@/components/StoreOfferCard";
 
 // «ريلز المتجر» / «قصص المتجر» (2026-11-26). The API reads every file itself
@@ -305,4 +306,42 @@ export function reportContent(kind: MediaKind, id: string, reason: ReportReason,
     method: "POST",
     body: { [kind === "reel" ? "reel_id" : "story_id"]: id, reason, ...(note.trim() ? { note: note.trim() } : {}) },
   });
+}
+
+// ------------------------------------------- «ريلز المتجر» in the home discovery
+
+export interface DiscoveryReel {
+  id: string;
+  video_url: string;
+  poster_url: string | null;
+  width: number;
+  height: number;
+  duration_ms: number;
+  published_at: string;
+  store: { slug: string; name: string; logo_url: string | null };
+  products: (StoreOfferCardDto & MediaProduct & { canonical_product_id: string | null })[];
+}
+
+/**
+ * The reels query for the home discovery's own filters: the scope through the
+ * shared definition (lib/homeDiscoveryScope.ts) - matched on the reel's linked
+ * public products -, the same discovery filter (trend / discounts) and
+ * «أتابعه» (following); null when that selection has no reels (Following with
+ * a scope is not supported for products either).
+ */
+export function discoveryReelsQuery(discovery: string, scope: HomeScope | null): string | null {
+  const p = new URLSearchParams();
+  // the reels' OWN linked products (audience / category), not the store segment
+  reelScopeParams(scope, p);
+  if (discovery === "following") {
+    if (scope) return null;
+    p.set("following", "1");
+  }
+  if (discovery === "trending" || discovery === "for-you") p.set("filter", "trend");
+  if (discovery === "offers") p.set("filter", "discounts");
+  return p.toString();
+}
+
+export function fetchDiscoveryReels(query: string) {
+  return apiFetch<{ items: DiscoveryReel[] }>(`/discovery/reels${query ? `?${query}` : ""}`);
 }

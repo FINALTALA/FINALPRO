@@ -1,0 +1,179 @@
+/* «ريلز المتجر» in the home discovery section (2026-11-26) - drl-* / hp-discovery-cards only.
+   >= 1280px (is-side): ONE large portrait reel at the start side (the right in RTL), sticky
+   inside the section (a grid item - it leaves with the section, never fixed over the site),
+   and exactly three product columns beside it (HomeProducts: gridCols = 3).
+   640-1279px (is-top): the reel above the grid, its video and its products side by side.
+   < 640px (is-top): the reel at the page width above the products. Never sideways scroll. */
+
+/* ------------------------------------------------------------------ layout */
+.drl-layout { display: block; }
+.drl-layout.is-side {
+  /* the reel's own width follows the screen height: a tall 9:16 frame */
+  --drl-w: clamp(300px, calc((100vh - var(--header-h, 64px) - 250px) * 9 / 16), 430px);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 24px;
+  align-items: start;
+}
+.drl-layout.is-side > .drl-panel {
+  position: sticky;
+  top: calc(var(--header-h, 64px) + 16px);
+  align-self: start;
+  width: calc(var(--drl-w) + 34px);
+}
+.drl-layout.is-side > .hp-discovery-cards { min-width: 0; }
+/* three comfortable cards beside the reel - never wider than a shop card,
+   next to the reel (start side); the rest of a very wide screen stays air */
+.drl-layout.is-side > .hp-discovery-cards > ul {
+  grid-template-columns: repeat(3, minmax(0, 268px)) !important;
+  justify-content: start;
+}
+.drl-layout.is-top > .drl-panel { margin-bottom: 24px; }
+.drl-panel { min-width: 0; }
+
+/* ------------------------------------------------------------- the reel card */
+.drl-card { display: flex; flex-direction: column; gap: 12px; }
+.drl-layout.is-side .drl-card,
+.drl-layout.is-top .drl-card {
+  padding: 16px;
+  border: 1px solid #e2d5bf;
+  background: linear-gradient(180deg, #fbf6ee 0%, #f5ede1 100%);
+}
+.drl-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  background: #111;
+  box-shadow: 0 14px 34px rgba(44, 33, 24, .18);
+}
+@media (min-width: 640px) {
+  /* 640-1279px: the portrait video and its products side by side, readable */
+  .drl-layout.is-top .drl-card { flex-direction: row; align-items: flex-start; gap: 20px; }
+  .drl-layout.is-top .drl-frame { flex: 0 0 auto; width: min(44vw, calc((100vh - var(--header-h, 64px) - 120px) * 9 / 16), 380px); }
+  .drl-layout.is-top .drl-card > .drl-products { flex: 1 1 auto; min-width: 0; padding-top: 4px; }
+}
+@media (max-width: 639px) {
+  /* phone: the page width, as before */
+  .drl-layout.is-top .drl-card { padding: 0; border: 0; background: none; }
+  .drl-layout.is-top .drl-frame { aspect-ratio: auto; height: min(78vh, calc((100vw - 32px) * 16 / 9)); box-shadow: none; }
+}
+.drl-video { width: 100%; height: 100%; object-fit: cover; display: block; cursor: pointer; }
+.drl-msg { display: grid; place-items: center; height: 100%; margin: 0; padding: 16px; color: #fff; text-align: center; }
+.drl-store {
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-start: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 70px);
+  color: #fff;
+  font-size: .85rem;
+  font-weight: 700;
+  text-decoration: none;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
+}
+.drl-store:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.drl-store-logo {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  overflow: hidden;
+  border-radius: 50%;
+  color: #111;
+  background: #fff;
+}
+.drl-store-logo img { width: 100%; height: 100%; object-fit: cover; }
+.drl-store-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.drl-round {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, .45);
+  cursor: pointer;
+}
+.drl-round svg { width: 18px; height: 18px; }
+.drl-round:disabled { opacity: .35; cursor: default; }
+.drl-round:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.drl-sound { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; }
+.drl-nav { position: absolute; inset-inline-end: 10px; inset-block-end: 12px; display: flex; flex-direction: column; gap: 8px; }
+
+/* the reel's own product list */
+.drl-products { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.drl-product { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.drl-product-img { flex: 0 0 auto; width: 44px; height: 56px; overflow: hidden; background: #efe9e4; }
+.drl-product-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.drl-product-text { display: flex; flex: 1 1 auto; flex-direction: column; gap: 2px; min-width: 0; }
+.drl-product-name { font-size: .86rem; line-height: 1.4; overflow-wrap: anywhere; }
+.drl-product-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: .8rem; }
+.drl-product-meta small { opacity: .75; }
+.drl-product-link {
+  flex: 0 0 auto;
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  color: inherit;
+  font-size: .78rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.drl-product-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+
+/* ------------------------------------- the discovery section's real product cards
+   Only in this section (.hp-discovery-cards), only real products (the curated
+   stand-ins carry data-fit). Look only - every piece of information stays: name,
+   price, discount, stores, availability, favourite, cart, «شاهديه بالريل». */
+.hp-discovery-cards > ul { column-gap: 12px !important; row-gap: 22px !important; }
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  border: 1px solid #e3dccf;
+  border-radius: 0;
+  background: #fdfbf7;
+}
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card::after { border-color: #e3dccf; }
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-media {
+  aspect-ratio: 4 / 5;
+  border-radius: 0;
+  background: #f6f2ec;
+}
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-image img {
+  object-fit: contain;
+  object-position: center;
+}
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .product-card-body {
+  flex: 1 1 auto;
+  gap: 3px;
+  padding: 8px 10px 10px;
+  border-top-color: #ece5d9;
+  background: #fdfbf7;
+}
+/* never cut: the text wraps, the info grows */
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-name {
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-price-row,
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-actions {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-height: 0;
+  height: auto;
+}
+.hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-reel span {
+  overflow: visible;
+  white-space: normal;
+}

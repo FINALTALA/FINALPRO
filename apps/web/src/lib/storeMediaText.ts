@@ -69,6 +69,11 @@ registerTranslations({
     "srl.err.NETWORK_ERROR": "تعذّر الاتصال. تحققي من الشبكة وأعيدي المحاولة.",
     "srl.err.default": "تعذّر إتمام العملية. أعيدي المحاولة.",
 
+    "drl.region": "ريلز من المتاجر",
+    "drl.prev": "الريل السابق",
+    "drl.next": "ريل آخر",
+    "drl.view_product": "عرض المنتج",
+
     "sst.ring": "قصص {name}",
     "sst.add": "إضافة قصة",
     "sst.viewer": "قصة {n} من {total}",
@@ -179,6 +184,11 @@ registerTranslations({
     "srl.err.FEATURE_DISABLED": "This feature is not available right now.",
     "srl.err.NETWORK_ERROR": "Couldn't connect. Check the network and try again.",
     "srl.err.default": "That didn't work. Please try again.",
+
+    "drl.region": "Reels from the stores",
+    "drl.prev": "Previous reel",
+    "drl.next": "Another reel",
+    "drl.view_product": "View the product",
 
     "sst.ring": "{name}'s stories",
     "sst.add": "Add a story",

@@ -3,9 +3,12 @@ import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { FulfilmentModule } from '../fulfilment/fulfilment.module';
+import { TaxonomyModule } from '../taxonomy/taxonomy.module';
 import { ContentReactionsService } from './content-reactions.service';
 import { ContentReportsService } from './content-reports.service';
 import { CustomerMediaController } from './customer-media.controller';
+import { DiscoveryReelsController } from './discovery-reels.controller';
+import { DiscoveryReelsService } from './discovery-reels.service';
 import { ReelsController } from './reels.controller';
 import { ReelsService } from './reels.service';
 import { StoreMediaProducts } from './store-media-products';
@@ -17,13 +20,20 @@ import { StoriesService } from './stories.service';
 
 /** «ريلز المتجر» + «قصص المتجر» (2026-11-26) - behind `store_reels_stories_enabled`. */
 @Module({
-  imports: [AuditModule, AuthModule, FeatureFlagsModule, FulfilmentModule],
+  imports: [
+    AuditModule,
+    AuthModule,
+    FeatureFlagsModule,
+    FulfilmentModule,
+    TaxonomyModule,
+  ],
   controllers: [
     ReelsController,
     StoreMediaPublicController,
     StoriesController,
     StoriesPublicController,
     CustomerMediaController,
+    DiscoveryReelsController,
   ],
   providers: [
     ReelsService,
@@ -32,6 +42,7 @@ import { StoriesService } from './stories.service';
     StoriesService,
     ContentReactionsService,
     ContentReportsService,
+    DiscoveryReelsService,
   ],
 })
 export class StoreMediaModule {}

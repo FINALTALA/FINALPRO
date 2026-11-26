@@ -3,9 +3,8 @@
 import Link from "next/link";
 import { Cormorant_Garamond, Inter, Noto_Naskh_Arabic } from "next/font/google";
 import type { CSSProperties, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import ProductCard from "@/components/ProductCard";
-import ProductReelViewer from "@/components/ProductReelViewer";
 import { apiFetch } from "@/lib/api";
 import { registerTranslations } from "@/lib/i18n";
 import type { ComparisonCardDto } from "@/lib/types";
@@ -14,7 +13,11 @@ import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { CURATED_PIECES, type CuratedPiece } from "./curatedPieces";
 import { FOLLOWING_DEMO_PIECES } from "./followingDemo";
-import { reelForPiece, type ProductReel } from "./productReels";
+import DiscoveryReelPanel from "@/components/store-reels/DiscoveryReelPanel";
+import { useDiscoveryReels, useReelDeck, useWideDiscovery } from "@/lib/discoveryReels";
+import { HOME_SCOPES, productScopeParams } from "@/lib/homeDiscoveryScope";
+import { discoveryReelsQuery } from "@/lib/storeMedia";
+import "@/lib/storeMediaText"; // «شاهديه بالريل» (srl.watch) on the cards
 import "@/app/women/women.css";
 import HomeSectionHead from "@/components/home-section-head/HomeSectionHead";
 import styles from "./home-products.module.css";
@@ -75,7 +78,8 @@ registerTranslations({
 /** Discovery (what to show) and scope (whose / what kind) are two
  *  independent choices on one bar: e.g. Offers + Women. Add options here. */
 const DISCOVERY = ["discover", "all", "for-you", "following", "new", "trending", "offers"] as const;
-const SCOPES = ["women", "men", "kids", "accessories", "shoes", "bags"] as const;
+// One definition with the store reels' query (lib/homeDiscoveryScope.ts).
+const SCOPES = HOME_SCOPES;
 type Discovery = (typeof DISCOVERY)[number];
 type Scope = (typeof SCOPES)[number];
 
@@ -142,9 +146,8 @@ const completeRows = (count: number, cols: number, more: boolean) =>
 function catalogPath(d: Discovery, scope: Scope | null, size: number, page: { cursor?: string | null; n?: number }): string | null {
   const p = new URLSearchParams({ page_size: String(size) });
   // Audience = the store segment; shoes / bags = the catalogue's own
-  // category classification.
-  if (scope === "shoes" || scope === "bags") p.set("category", scope);
-  else if (scope) p.set("segment", scope);
+  // category classification (its uppercase codes - lib/homeDiscoveryScope.ts).
+  productScopeParams(scope, p);
   if (d === "following") {
     if (scope) return null;
     p.set("page", String(page.n ?? 1));
@@ -224,9 +227,6 @@ export default function HomeProducts() {
   const shopCols = useColumns(SHOP_COLUMNS);
   const shopGrid = usesShopGrid(discovery);
   const cols = shopGrid ? shopCols : defaultCols;
-  // A product with its own reel (productReels.ts), while its viewer is open.
-  const [openReel, setOpenReel] = useState<{ reel: ProductReel; name: string } | null>(null);
-  const closeReel = useCallback(() => setOpenReel(null), []);
   const batch = cols * rowsPerBatch(cols);
   // Curated pieces revealed so far; null = the first batch for the current tier.
   const [shown, setShown] = useState<number | null>(null);
@@ -248,6 +248,25 @@ export default function HomeProducts() {
   const firstPath = isCurated || demoFollowing ? null : catalogPath(discovery, scope, batch, {});
   const needsSignIn = discovery === "following" && !token && !demoFollowing;
   const unsupported = !isCurated && !isDemoFeed && !needsSignIn && firstPath === null;
+
+  // «ريلز المتجر» (2026-11-26): the store reels matching these SAME filters
+  // (empty while store_reels_stories_enabled is off). On a desktop grid
+  // (>= 4 columns) the reel takes two columns at the start side and the
+  // products the rest; smaller screens put it above the products.
+  const homeReels = useDiscoveryReels(needsSignIn || unsupported ? null : discoveryReelsQuery(discovery, scope), token);
+  const deck = useReelDeck(homeReels);
+  // >= 1280px: the reel beside exactly three product columns; smaller: above
+  const wideDiscovery = useWideDiscovery();
+  const reelSide = homeReels.length > 0 && wideDiscovery;
+  const gridCols = reelSide ? 3 : cols;
+  /** A product's newest matching reel (the list is newest first). */
+  const reelOfProduct = new Map<string, string>();
+  for (const r of homeReels) for (const p of r.products) if (p.canonical_product_id && !reelOfProduct.has(p.canonical_product_id)) reelOfProduct.set(p.canonical_product_id, r.id);
+  const showReel = (id: string) => {
+    deck.show(id);
+    // the reel changes in its own place - no dialog, no new page
+    document.getElementById("home-reel-panel")?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -280,13 +299,13 @@ export default function HomeProducts() {
   const curated = useMemo(() => CURATED_PIECES.filter((p) => matchesScope(p, scope)), [scope]);
   const curatedLimit = shown ?? batch;
   const curatedMore = curated.length > curatedLimit;
-  const curatedVisible = curated.slice(0, completeRows(Math.min(curatedLimit, curated.length), cols, curatedMore));
+  const curatedVisible = curated.slice(0, completeRows(Math.min(curatedLimit, curated.length), gridCols, curatedMore));
   const loaded = catalog[key];
-  const catalogVisible = loaded ? loaded.items.slice(0, completeRows(loaded.items.length, cols, loaded.more)) : [];
+  const catalogVisible = loaded ? loaded.items.slice(0, completeRows(loaded.items.length, gridCols, loaded.more)) : [];
   // The Following demo feed (newest first), revealed like Discover.
   const demoMore = FOLLOWING_DEMO_PIECES.length > curatedLimit;
   const demoVisible = isDemoFeed
-    ? FOLLOWING_DEMO_PIECES.slice(0, completeRows(Math.min(curatedLimit, FOLLOWING_DEMO_PIECES.length), cols, demoMore))
+    ? FOLLOWING_DEMO_PIECES.slice(0, completeRows(Math.min(curatedLimit, FOLLOWING_DEMO_PIECES.length), gridCols, demoMore))
     : [];
   const hasMore = isCurated ? curatedMore : isDemoFeed ? demoMore : Boolean(loaded?.more);
 
@@ -326,31 +345,35 @@ export default function HomeProducts() {
     }
   }
 
-  const cardFor = (card: ComparisonCardDto, reelAction?: { label: string; onOpen: () => void }) => (
-    <div key={card.canonical_product_id} className={styles.item}>
-      <ProductCard
-        card={card}
-        presentation="women"
-        favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-        favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
-        onToggleFavorite={favorites.onToggleFavorite}
-        reelAction={reelAction}
-      />
-    </div>
-  );
+  const cardFor = (card: ComparisonCardDto) => {
+    // «شاهديه بالريل» ONLY for a product in a published store reel matching the
+    // current filter - it swaps the panel's reel (no dialog, no other reel source)
+    const storeReel = reelOfProduct.get(card.canonical_product_id);
+    const action = storeReel ? { label: t("srl.watch"), onOpen: () => showReel(storeReel) } : undefined;
+    return (
+      <div key={card.canonical_product_id} className={styles.item}>
+        <ProductCard
+          card={card}
+          presentation="women"
+          favorited={favorites.favoriteIds.has(card.canonical_product_id)}
+          favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
+          onToggleFavorite={favorites.onToggleFavorite}
+          reelAction={action}
+        />
+      </div>
+    );
+  };
 
   /** A demo piece, the same in Discover and Following: its real product once
-   *  mapped, else shown whole on its own background - and its reel action
-   *  only if productReels.ts gives it a reel. */
+   *  mapped (with «شاهديه بالريل» only through a matching store reel), else
+   *  shown whole on its own background, without a reel action. */
   const pieceItem = (p: CuratedPiece, unavailableLabel: string) => {
-    const reel = reelForPiece(p.id);
     const name = p.name[lang];
-    const reelAction = reel ? { label: t("productReel.watch"), onOpen: () => setOpenReel({ reel, name }) } : undefined;
     const real = p.canonicalProductId ? mapped[p.id] : null;
-    if (real) return cardFor(real, reelAction);
+    if (real) return cardFor(real);
     return (
       <div className={styles.item} data-fit="contain" style={{ "--media-bg": p.background } as CSSProperties}>
-        <ProductCard card={curatedCard(p, name)} presentation="women" unavailableLabel={unavailableLabel} reelAction={reelAction} />
+        <ProductCard card={curatedCard(p, name)} presentation="women" unavailableLabel={unavailableLabel} />
       </div>
     );
   };
@@ -428,7 +451,16 @@ export default function HomeProducts() {
         </p>
       )}
 
-      <div className={`women-page ${styles.cards}`}>{body}</div>
+      {deck.current ? (
+        <div className={`drl-layout ${reelSide ? "is-side" : "is-top"}`}>
+          <aside id="home-reel-panel" className="drl-panel" aria-label={t("drl.region")}>
+            <DiscoveryReelPanel reel={deck.current} canPrev={deck.canPrev} canNext={deck.canNext} onPrev={deck.prev} onNext={deck.next} />
+          </aside>
+          <div className={`women-page ${styles.cards} hp-discovery-cards`}>{body}</div>
+        </div>
+      ) : (
+        <div className={`women-page ${styles.cards} hp-discovery-cards`}>{body}</div>
+      )}
 
       {hasMore && !needsSignIn && !unsupported && (
         <div className={styles.moreRow}>
@@ -438,16 +470,6 @@ export default function HomeProducts() {
         </div>
       )}
 
-      {openReel && (
-        <ProductReelViewer
-          video={openReel.reel.video}
-          width={openReel.reel.width}
-          height={openReel.reel.height}
-          poster={openReel.reel.poster}
-          name={openReel.name}
-          onClose={closeReel}
-        />
-      )}
     </section>
   );
 }
