@@ -55,7 +55,7 @@ import { SalesRankReadService } from '../sales-rank/sales-rank-read.service';
 // left implicit.
 const NEW_ARRIVALS_WINDOW_DAYS = 14;
 
-interface OfferSummaryRow {
+export interface OfferSummaryRow {
   id: string;
   titleAr: string;
   titleEn: string;
@@ -88,7 +88,8 @@ function orderedMedia<
   );
 }
 
-function offerSummaryDto(
+/** Also used by «ريلز المتجر» / «قصص المتجر» (store-media/) for their product lists. */
+export function offerSummaryDto(
   offer: OfferSummaryRow,
   availability: Map<string, VariantAvailability>,
 ) {

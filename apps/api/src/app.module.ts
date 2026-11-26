@@ -36,6 +36,7 @@ import { PlatformCollectionsModule } from './platform-collections/platform-colle
 import { VendorPerformanceModule } from './vendor-performance/vendor-performance.module';
 import { StorePosModule } from './store-pos/store-pos.module';
 import { StoreHomeModule } from './store-home/store-home.module';
+import { StoreMediaModule } from './store-media/store-media.module';
 import { VendorVerificationModule } from './vendor-verification/vendor-verification.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { VendorsModule } from './vendors/vendors.module';
@@ -86,6 +87,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     StorePosModule,
     // The store's flexible home page (2026-11-20), behind store_home_blocks_enabled.
     StoreHomeModule,
+    StoreMediaModule,
     UploadsModule,
     // TB-12.1: 404 everywhere unless E2E_TEST_SUPPORT=1 outside production.
     TestSupportModule,

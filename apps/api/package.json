@@ -36,6 +36,7 @@
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "ioredis": "^5.4.1",
+    "mp4box": "2.6.0",
     "multer": "^2.4.0",
     "pg": "^8.23.0",
     "reflect-metadata": "^0.2.0",

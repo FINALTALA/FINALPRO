@@ -116,6 +116,12 @@ export const SUSPENDED_DENY_ROUTES: readonly string[] = [
   // a product photo - both already DENY above (storefront, media) - so
   // a suspended store cannot stage new images either.
   'POST vendors/:vendorId/uploads',
+  // «ريلز المتجر» (2026-11-26): uploading / linking / publishing a reel is
+  // storefront editing. Hiding and deleting stay ALLOW (taking content down).
+  'POST vendors/:vendorId/reels',
+  'POST vendors/:vendorId/reels/:reelId/poster',
+  'PUT vendors/:vendorId/reels/:reelId/products',
+  'POST vendors/:vendorId/reels/:reelId/publish',
   // Barcodes and in-store sales (2026-11-20): a product's barcodes are
   // catalogue editing; an in-store sale and its void are stock movements
   // (same bucket as POST .../stock/:offerVariantId/movements above).
@@ -269,6 +275,13 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   // The store's home page (2026-11-20): the designer and its product picker (reads).
   'GET vendors/:vendorId/storefront/home',
   'GET vendors/:vendorId/storefront/home/products',
+  // «ريلز المتجر» (2026-11-26): reads, and taking a reel down.
+  'GET vendors/:vendorId/reels',
+  'GET vendors/:vendorId/reels/products',
+  'GET vendors/:vendorId/reels/:reelId/video',
+  'GET vendors/:vendorId/reels/:reelId/poster',
+  'POST vendors/:vendorId/reels/:reelId/hide',
+  'DELETE vendors/:vendorId/reels/:reelId',
   'GET vendors/:vendorId/subscription',
   'GET vendors/:vendorId/verification-status',
   // Subscription: renewal never changes vendor.status; activation is

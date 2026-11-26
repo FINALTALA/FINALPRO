@@ -82,6 +82,14 @@ export const FEATURE_FLAG_REGISTRY = {
     description:
       'يتحكم بتصميم الصفحة الرئيسية للمتجر (البلوكات أعلى قسم المنتجات) وظهورها للمتسوقات',
   },
+  // «ريلز المتجر» + «قصص المتجر» (2026-11-26): gates the owner's reel /
+  // story routes (404 FEATURE_DISABLED when off) and what shoppers see (no
+  // reels, no stories, their files 404). Off by default. The 30-day file
+  // clean-up runs whatever this says.
+  store_reels_stories_enabled: {
+    description:
+      'يتحكم بريلز المتجر وقصص المتجر (الرفع والنشر للمالكة، والمشاهدة والتفاعل للمتسوقات)',
+  },
   workspace_scoping_enabled: {
     description:
       'يفصل التسوق عن مساحات العمل: أدوات المتجر والإدارة تحتاج دخولاً صريحاً لمساحة العمل (جرس التسوق يعرض إشعارات العميل فقط دائماً، مع العلم أو بدونه)',

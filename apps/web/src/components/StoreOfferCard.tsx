@@ -36,12 +36,15 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
   favorited = false,
   busy = false,
   onToggleFavorite,
+  reelAction,
 }: {
   slug: string;
   offer: T;
   favorited?: boolean;
   busy?: boolean;
   onToggleFavorite?: (offer: T) => void;
+  /** «ريلز المتجر»: only when this product is in a public reel. */
+  reelAction?: { label: string; onOpen: () => void };
 }) {
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
@@ -83,6 +86,12 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
           )}
         </div>
       </Link>
+      {reelAction && (
+        <button type="button" className="srl-watch" onClick={reelAction.onOpen} data-testid="store-card-reel">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
+          {reelAction.label}
+        </button>
+      )}
       {offer.favorite_variant_id && onToggleFavorite && (
         <button
           type="button"

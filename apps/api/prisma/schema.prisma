@@ -113,6 +113,8 @@ model User {
   /// favoriting stays StoreFollow (final decision #6).
   favorites                    Favorite[]
   availabilitySubscriptions    VariantAvailabilitySubscription[]
+  /// «ريلز المتجر» (2026-11-26): the reels this owner uploaded.
+  reelsCreated                 Reel[]
   comparisonSets               ComparisonSet[]
   notificationPreferences      NotificationPreference[]
   /// TB-12.2: the platform-alert categories this administrator receives,
@@ -564,6 +566,9 @@ model Vendor {
 
   /// «الصفحة الرئيسية المرنة للمتجر» (2026-11-20).
   homeLayout StoreHomeLayout?
+
+  /// «ريلز المتجر» (2026-11-26).
+  reels Reel[]
 
   @@map("vendors")
 }
@@ -1944,6 +1949,8 @@ model VendorOffer {
   variants                OfferVariant[]
   /// Phase A++ (item 6): images shared by every colour (after the colour's own).
   sharedMedia             VendorOfferSharedMedia[]
+  /// «ريلز المتجر» (2026-11-26): the store reels this product appears in.
+  reelProducts            ReelProduct[]
   /// Product colours (migration 20261118120000): the product's own named colours, in order.
   colors                  OfferColor[]
   /// Edit drafts: the CONTENT revision, raised by database triggers on any
@@ -5610,4 +5617,72 @@ model StoreSaleItem {
   @@index([vendorId, vendorOfferId])
   @@index([offerVariantId])
   @@map("store_sale_items")
+}
+
+/// «ريلز المتجر» (2026-11-26): DRAFT (uploaded, not public) -> PUBLISHED
+/// (public while at least one linked product is published) <-> HIDDEN (the
+/// owner took it down; shown again keeps its first publishedAt). Deleting is
+/// `deletedAt` (never public again); the file is removed 30 days later
+/// (`fileDeletedAt`, StoreMediaSweepService).
+enum ReelStatus {
+  DRAFT
+  PUBLISHED
+  HIDDEN
+}
+
+/// «ريلز المتجر» (2026-11-26): a store's own short vertical video, linked to
+/// 1-10 of its products (ReelProduct). The file lives OUTSIDE the public
+/// /uploads tree (STORE_MEDIA_DIR) and is only streamed by a controller that
+/// re-checks the reel is public on every request. MP4 / H.264 only, portrait,
+/// <= 30 s, <= 25 MB - read by the server (mp4box), never by the client;
+/// CHECKs in the migration. No caption, no comments, no viewer names: only
+/// the total `viewCount`.
+model Reel {
+  id            String        @id @default(uuid())
+  vendorId      String
+  vendor        Vendor        @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  status        ReelStatus    @default(DRAFT)
+  /// File name inside STORE_MEDIA_DIR/<vendorId>/ (random, never reused).
+  videoFile     String
+  /// Optional still (a frame the owner's browser captured), same folder.
+  posterFile    String?
+  widthPx       Int
+  heightPx      Int
+  durationMs    Int
+  sizeBytes     Int
+  viewCount     Int           @default(0)
+  /// Set at the first publish only - the public order (newest first).
+  publishedAt   DateTime?
+  hiddenAt      DateTime?
+  deletedAt     DateTime?
+  fileDeletedAt DateTime?
+  createdById   String
+  createdBy     User          @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  products      ReelProduct[]
+
+  @@unique([vendorId, id])
+  @@index([vendorId, status, publishedAt(sort: Desc)])
+  @@index([deletedAt])
+  @@map("reels")
+}
+
+/// «ريلز المتجر» (2026-11-26): the products shown in a reel, in the owner's
+/// order. Composite FKs keep the product in the reel's own store. 1..10 per
+/// reel (application, under the reel's row lock). Never removed when a
+/// product is hidden / sold out / archived - the public answer filters live.
+model ReelProduct {
+  reelId        String
+  vendorId      String
+  vendorOfferId String
+  sortOrder     Int
+  createdAt     DateTime    @default(now())
+  reel          Reel        @relation(fields: [vendorId, reelId], references: [vendorId, id], onDelete: Cascade, onUpdate: Cascade)
+  vendorOffer   VendorOffer @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([reelId, vendorOfferId])
+  @@unique([reelId, sortOrder])
+  @@index([vendorOfferId])
+  @@map("reel_products")
 }

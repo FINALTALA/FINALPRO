@@ -1,0 +1,365 @@
+/* «ريلز المتجر» (2026-11-26) - every rule is scoped to srl-* classes. */
+
+/* ---------- cards ---------- */
+.srl-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.srl-card-media {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 16px;
+  background: #1d1418;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(40, 14, 22, .14);
+}
+.srl-card-media img,
+.srl-card-media video { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.srl-card-blank { position: absolute; inset: 0; background: linear-gradient(160deg, #3a2028, #120c0e); }
+.srl-card-media:focus-visible { outline: 3px solid var(--wz-wine, #7a2140); outline-offset: 3px; }
+.srl-card-play {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, .38);
+  transform: translate(-50%, -50%);
+}
+[dir="rtl"] .srl-card-play { transform: translate(50%, -50%); }
+.srl-card-play svg { width: 22px; height: 22px; }
+.srl-card-time {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline-end: 8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: .75rem;
+  background: rgba(0, 0, 0, .5);
+}
+.srl-card-info { display: flex; flex-direction: column; gap: 4px; font-size: .82rem; }
+.srl-card-info small { color: var(--color-text-muted, #6b5b60); line-height: 1.45; }
+.srl-reason { color: var(--wz-wine, #7a2140) !important; }
+.srl-card-actions { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
+.srl-link-btn {
+  padding: 2px 0;
+  border: 0;
+  color: var(--wz-wine, #7a2140);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+  cursor: pointer;
+}
+.srl-link-btn:disabled { opacity: .5; cursor: default; }
+.srl-link-btn.is-danger { color: #a3261b; }
+.srl-chip {
+  align-self: flex-start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 700;
+  color: #1f5132;
+  background: #e2f2e7;
+}
+.srl-chip.is-draft { color: #5b4a13; background: #f6edc9; }
+.srl-chip.is-hidden { color: #5a4b51; background: #ece6e8; }
+.srl-chip.is-published.is-off { color: #7a2140; background: #f6e3ea; }
+
+/* ---------- shopper section ---------- */
+.srl-section { margin-block: 28px 8px; }
+.srl-section-title { margin: 0 0 12px; font-size: 1.15rem; }
+.srl-strip {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(132px, 168px);
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+}
+.srl-strip > * { scroll-snap-align: start; }
+
+/* ---------- owner board ---------- */
+.srl-owner { margin-block: 18px 32px; }
+.srl-owner-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-bottom: 14px; }
+.srl-owner-head .srl-section-title { margin: 0; }
+.srl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px 14px; }
+.srl-add-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  aspect-ratio: 9 / 16;
+  border: 2px dashed var(--wz-line-strong, #c9b8be);
+  border-radius: 16px;
+  color: var(--wz-wine, #7a2140);
+  font: inherit;
+  font-weight: 700;
+  background: var(--wz-ivory, #fbf7f4);
+  cursor: pointer;
+}
+.srl-add-card span { font-size: 2rem; line-height: 1; }
+.srl-add-card:focus-visible { outline: 3px solid var(--wz-wine, #7a2140); outline-offset: 3px; }
+.srl-empty { margin-top: 10px; }
+.srl-muted { margin: 0 0 8px; color: var(--color-text-muted, #6b5b60); font-size: .88rem; line-height: 1.6; }
+.srl-error { margin: 8px 0; color: #a3261b; font-weight: 600; }
+.srl-ok { margin: 4px 0; color: #1f5132; font-weight: 600; }
+
+/* the owner's toggle beside «الكل | نساء | …» */
+.srl-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--wz-line-strong, #c9b8be);
+  border-radius: 999px;
+  color: var(--wz-wine, #7a2140);
+  font: inherit;
+  font-size: .85rem;
+  font-weight: 700;
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+}
+.srl-toggle svg { width: 16px; height: 16px; }
+.srl-toggle[aria-pressed="true"] { color: #fff; border-color: var(--wz-wine, #7a2140); background: var(--wz-wine, #7a2140); }
+.srl-toggle:focus-visible { outline: 3px solid var(--wz-wine, #7a2140); outline-offset: 2px; }
+
+/* the shopper's «شاهديه بالريل» on a product card */
+.srl-watch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 12px 12px;
+  padding: 5px 11px;
+  border: 1px solid var(--wz-line-strong, #c9b8be);
+  border-radius: 999px;
+  color: var(--wz-wine, #7a2140);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  background: var(--color-surface, #fff);
+  cursor: pointer;
+  align-self: flex-start;
+}
+.srl-watch svg { width: 13px; height: 13px; }
+.srl-watch:focus-visible { outline: 3px solid var(--wz-wine, #7a2140); outline-offset: 2px; }
+
+/* ---------- viewer ---------- */
+.srl-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: hidden;
+  background: rgba(12, 8, 10, .72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  overscroll-behavior: contain;
+}
+.srl-backdrop {
+  position: absolute;
+  inset: -40px;
+  background-position: center;
+  background-size: cover;
+  filter: blur(36px) brightness(.45) saturate(1.1);
+  pointer-events: none;
+}
+.srl-close {
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 14px;
+  inset-inline-end: 14px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, .16);
+  cursor: pointer;
+}
+.srl-close svg { width: 20px; height: 20px; }
+.srl-close:focus-visible, .srl-nav button:focus-visible, .srl-sound:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.srl-stage {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto auto minmax(220px, 300px);
+  align-items: center;
+  gap: 18px;
+  max-width: 100%;
+}
+.srl-frame {
+  position: relative;
+  height: min(86vh, 860px);
+  max-width: min(calc(100vw - 420px), 520px);
+  overflow: hidden;
+  border-radius: 20px;
+  background: #000;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+.srl-video { width: 100%; height: 100%; object-fit: contain; display: block; background: #000; cursor: pointer; }
+.srl-frame-msg { display: grid; place-items: center; height: 100%; padding: 20px; color: #fff; text-align: center; }
+.srl-sound {
+  position: absolute;
+  inset-block-end: 12px;
+  inset-inline-start: 12px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(0, 0, 0, .5);
+  cursor: pointer;
+}
+.srl-sound svg { width: 20px; height: 20px; }
+.srl-nav { display: flex; flex-direction: column; align-items: center; gap: 10px; color: #fff; }
+.srl-nav button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  color: #fff;
+  background: rgba(255, 255, 255, .16);
+  cursor: pointer;
+}
+.srl-nav button:disabled { opacity: .35; cursor: default; }
+.srl-nav svg { width: 20px; height: 20px; }
+.srl-count { font-size: .82rem; opacity: .85; }
+.srl-side {
+  max-height: min(86vh, 860px);
+  overflow-y: auto;
+  padding: 16px;
+  border-radius: 18px;
+  color: var(--color-text, #2b1f23);
+  background: rgba(255, 255, 255, .96);
+}
+.srl-side-title { margin: 0 0 10px; font-size: .98rem; }
+.srl-products { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.srl-product {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  border-radius: 12px;
+  color: inherit;
+  text-decoration: none;
+}
+a.srl-product:hover { background: #f6eef1; }
+a.srl-product:focus-visible { outline: 2px solid var(--wz-wine, #7a2140); outline-offset: 1px; }
+.srl-product.is-off { opacity: .6; }
+.srl-product-img {
+  flex: 0 0 auto;
+  width: 48px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #efe7ea;
+}
+.srl-product-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.srl-product-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.srl-product-name { font-weight: 600; font-size: .88rem; overflow-wrap: anywhere; }
+.srl-product-price { color: var(--wz-wine, #7a2140); font-weight: 700; }
+.srl-product-note { color: var(--color-text-muted, #6b5b60); }
+.srl-owner-stats { margin-top: 14px; padding-top: 12px; border-top: 1px solid #eadfe3; font-size: .88rem; }
+.srl-owner-stats p { margin: 0 0 6px; }
+
+@media (max-width: 760px) {
+  .srl-viewer { padding: 0; place-items: stretch; }
+  .srl-stage { grid-template-columns: 1fr; grid-template-rows: 1fr auto; gap: 0; height: 100%; width: 100%; }
+  .srl-frame { height: auto; max-width: none; width: 100%; min-height: 0; border-radius: 0; aspect-ratio: auto !important; }
+  .srl-nav {
+    position: absolute;
+    z-index: 3;
+    inset-block-start: 50%;
+    inset-inline-end: 10px;
+    transform: translateY(-50%);
+  }
+  .srl-side { max-height: 34vh; border-radius: 16px 16px 0 0; }
+  .srl-close { inset-block-start: 10px; inset-inline-end: 10px; }
+}
+
+/* ---------- dialogs (editor, confirm) ---------- */
+.srl-dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  padding: 20px;
+  border: 0;
+  border-radius: 18px;
+  color: var(--color-text, #2b1f23);
+  background: var(--color-surface, #fff);
+  box-shadow: 0 24px 60px rgba(40, 14, 22, .25);
+}
+.srl-dialog.is-wide { width: min(640px, calc(100vw - 32px)); }
+.srl-dialog::backdrop { background: rgba(20, 10, 14, .5); }
+.srl-dialog-title { margin: 0 0 12px; font-size: 1.1rem; }
+.srl-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.srl-danger { background: #a3261b !important; border-color: #a3261b !important; }
+.srl-ed-step { margin-bottom: 16px; }
+.srl-ed-step h3 { margin: 0 0 6px; font-size: .98rem; }
+.srl-ed-sub { margin: 8px 0 6px; font-size: .9rem; }
+.srl-file { position: relative; display: inline-flex; cursor: pointer; }
+.srl-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.srl-file.is-busy { opacity: .7; }
+.srl-file:focus-within { outline: 3px solid var(--wz-wine, #7a2140); outline-offset: 2px; }
+.srl-chosen { display: flex; flex-direction: column; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }
+.srl-chosen li { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: 10px; background: #f8f2f4; }
+.srl-chosen-name { flex: 1 1 auto; min-width: 0; font-size: .88rem; overflow-wrap: anywhere; }
+.srl-icon-btn {
+  width: 32px;
+  height: 32px;
+  border: 1px solid #dacbd0;
+  border-radius: 8px;
+  font: inherit;
+  background: #fff;
+  cursor: pointer;
+}
+.srl-icon-btn:disabled { opacity: .4; cursor: default; }
+.srl-search {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  margin-bottom: 8px;
+  padding: 0 12px;
+  border: 1px solid #dacbd0;
+  border-radius: 10px;
+  font: inherit;
+}
+.srl-pick { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; margin: 0; padding: 0; list-style: none; }
+.srl-pick-row { display: flex; align-items: center; gap: 10px; padding: 4px 6px; border-radius: 10px; cursor: pointer; font-size: .88rem; }
+.srl-pick-row.is-on { background: #f6e3ea; }
+
+@media (max-width: 640px) {
+  .srl-dialog, .srl-dialog.is-wide {
+    width: 100vw;
+    max-width: 100vw;
+    max-height: 88vh;
+    margin: auto 0 0;
+    border-radius: 18px 18px 0 0;
+  }
+  .srl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .srl-strip { scroll-behavior: auto; }
+}

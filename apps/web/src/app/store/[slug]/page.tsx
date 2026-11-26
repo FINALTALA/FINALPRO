@@ -23,6 +23,10 @@ import {
 } from "@/components/Icons";
 import SafeImage from "@/components/SafeImage";
 import StoreOfferCard from "@/components/StoreOfferCard";
+import OwnerReelsBoard from "@/components/store-reels/OwnerReelsBoard";
+import StoreReelsSection from "@/components/store-reels/StoreReelsSection";
+import StoreReelViewer from "@/components/store-reels/StoreReelViewer";
+import { fetchPublicReels, recordReelView, type PublicReel } from "@/lib/storeMedia";
 import { EmptyState, ErrorBanner } from "@/components/States";
 import { ApiError, IMAGE_UPLOAD_ACCEPT, apiFetch, uploadVendorImage } from "@/lib/api";
 import { clearSession } from "@/lib/session";
@@ -825,6 +829,25 @@ export default function StorefrontPage() {
     applied.colors.length + applied.sizes.length + applied.seasons.length > 0 || applied.availableOnly || applied.priceMin > 0 || applied.priceMax < PRICE_CEILING;
   /** The «الكل» page: identity, «استكشفي التصنيفات», the blocks, «معلومات المتجر», then the products. */
   const homeView = !browsing && activeDepartment === "all";
+  // «ريلز المتجر» (2026-11-26): the public reels (newest first) feed the
+  // shoppers' section, the cards' «شاهديه بالريل» and the viewer; the owner's
+  // four-squares toggle swaps the area under the chips for her reels board.
+  const [publicReels, setPublicReels] = useState<PublicReel[]>([]);
+  const [reelAt, setReelAt] = useState<number | null>(null);
+  const [reelsView, setReelsView] = useState(false);
+  const ownerReels = reelsView && ownerVendorId !== null;
+  useEffect(() => {
+    let live = true;
+    fetchPublicReels(params.slug)
+      .then((r) => live && setPublicReels(r.items))
+      .catch(() => live && setPublicReels([]));
+    return () => {
+      live = false;
+    };
+  }, [params.slug]);
+  /** A product's newest public reel (its index in the list), if any. */
+  const reelIndexByOffer = new Map<string, number>();
+  publicReels.forEach((r, i) => r.products.forEach((p) => { if (!reelIndexByOffer.has(p.id)) reelIndexByOffer.set(p.id, i); }));
   const wasBrowsing = useRef(browsing);
   useEffect(() => {
     if (homeActive && browsing && !wasBrowsing.current) scrollToBrowse();
@@ -1070,6 +1093,7 @@ export default function StorefrontPage() {
   // scope: the smart button, the search and the drawer's filters stay,
   // except sizes of the other size group.
   function selectDepartment(department: "all" | ListingAudience) {
+    setReelsView(false);
     setActiveDepartment(department);
     setActiveSubcategory(null);
     setApplied((current) => ({ ...current, sizes: sizesValidIn(department, current.sizes) }));
@@ -1210,6 +1234,19 @@ export default function StorefrontPage() {
               title={t("store.add_department")}
             >
               +
+            </button>
+          )}
+          {ownerVendorId && !stuck && (
+            <button
+              type="button"
+              className="srl-toggle"
+              aria-pressed={reelsView}
+              onClick={() => setReelsView((on) => !on)}
+              title={reelsView ? t("srl.toggle_off") : t("srl.toggle")}
+              data-testid="store-reels-toggle"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="2.5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.6" /><rect x="11.5" y="2.5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.6" /><rect x="2.5" y="11.5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.6" /><rect x="11.5" y="11.5" width="6" height="6" rx="1.4" fill="none" stroke="currentColor" strokeWidth="1.6" /></svg>
+              <span>{t("srl.toggle")}</span>
             </button>
           )}
         </div>
@@ -1768,7 +1805,9 @@ export default function StorefrontPage() {
 
           {catalogueError && <ErrorBanner message={uiMsgText(catalogueError, lang)} />}
 
-          {homeActive && homeView && home && (
+          {ownerReels && ownerVendorId && <OwnerReelsBoard vendorId={ownerVendorId} slug={params.slug} />}
+
+          {!ownerReels && homeActive && homeView && home && (
             // the first full-width Hero starts at the very top of the panel: the owner's pencil
             // floats over it (no row of its own) and the phone's jump link follows the Hero
             <div className={`store-home-area${flushHero ? " is-flush" : ""}`} data-testid="store-home-area">
@@ -1783,7 +1822,7 @@ export default function StorefrontPage() {
               <StoreHomeBlocks blocks={home.blocks} slug={params.slug} onTarget={applyHomeTarget} look={home.style} afterFirst={flushHero ? jumpLink : undefined} />
             </div>
           )}
-          {ownerVendorId && home?.enabled && !homeActive && homeView && (
+          {!ownerReels && ownerVendorId && home?.enabled && !homeActive && homeView && (
             <div className="store-home-owner-prompt" data-testid="store-home-prompt">
               <div>
                 <strong>{t("home.owner_prompt_title")}</strong>
@@ -1796,9 +1835,21 @@ export default function StorefrontPage() {
           )}
 
           {/* «معلومات المتجر»: the end of the home area - the «الكل» page only */}
-          {homeView && info.data && <StoreInfo info={info.data} />}
+          {/* «ريلز المتجر» for shoppers / visitors: a plain titled section on the «الكل» page */}
+          {!ownerVendorId && homeView && publicReels.length > 0 && <StoreReelsSection reels={publicReels} onOpen={setReelAt} />}
+          {reelAt !== null && publicReels.length > 0 && (
+            <StoreReelViewer
+              reels={publicReels.map((r) => ({ id: r.id, src: r.video_url, poster: r.poster_url, width: r.width, height: r.height, products: r.products }))}
+              startIndex={reelAt}
+              slug={params.slug}
+              onClose={() => setReelAt(null)}
+              onViewed={(r) => void recordReelView(params.slug, r.id)}
+            />
+          )}
 
-          <div id="store-browse" className="store-browse" tabIndex={-1}>
+          {!ownerReels && homeView && info.data && <StoreInfo info={info.data} />}
+
+          <div id="store-browse" className="store-browse" tabIndex={-1} hidden={ownerReels}>
 
           {listing && storeTotal === 0 && s.is_available && !ownerVendorId && (
             <EmptyState title={t("store.empty")} />
@@ -1883,6 +1934,11 @@ export default function StorefrontPage() {
                       favorited={o.favorite_variant_id !== null && favorites.has(o.favorite_variant_id)}
                       busy={favoriteBusy !== null && favoriteBusy === o.favorite_variant_id}
                       onToggleFavorite={toggleFavorite}
+                      reelAction={
+                        !ownerVendorId && reelIndexByOffer.has(o.id)
+                          ? { label: t("srl.watch"), onOpen: () => setReelAt(reelIndexByOffer.get(o.id) ?? 0) }
+                          : undefined
+                      }
                     />
                   ))}
                 </div>
