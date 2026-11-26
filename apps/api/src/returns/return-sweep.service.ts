@@ -20,6 +20,7 @@ import { PlatformAlertRecipientsService } from '../platform-alerts/platform-aler
 import { PrismaService } from '../prisma/prisma.service';
 import { lockSweepOrCreateStockRow } from '../checkout/stock-lock.util';
 import { enqueueReturnEscalationAlert } from './return-escalation-alert';
+import { DROPOFF_REMINDER_HOURS } from './return-cycle.rules';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -65,6 +66,7 @@ export class ReturnSweepService implements OnModuleInit, OnModuleDestroy {
     autoEscalation: new SweepBackoff(),
     disputeWindows: new SweepBackoff(),
     codeExpiry: new SweepBackoff(),
+    dropoffReminders: new SweepBackoff(),
   };
   /** TB-11: the last tick's per-step results (tests read it). */
   lastTick: SweepStepResult[] = [];
@@ -98,6 +100,7 @@ export class ReturnSweepService implements OnModuleInit, OnModuleDestroy {
       await this.sweepAutoEscalation(),
       await this.sweepDisputeWindowClosure(),
       await this.sweepCodeExpiry(),
+      await this.sweepDropoffReminders(),
     ];
     this.lastTick = steps;
     logSweepTick(this.logger, steps, startedAt);
@@ -109,6 +112,75 @@ export class ReturnSweepService implements OnModuleInit, OnModuleDestroy {
       disputeWindowsClosed,
       codesExpired,
     };
+  }
+
+  /**
+   * «دورة الإرجاعات V1»: ONE reminder to the customer when an approved
+   * return's (or exchange's) drop-off deadline is less than
+   * DROPOFF_REMINDER_HOURS away. Once per return
+   * (dropoffReminderSentAt), never after the deadline.
+   */
+  private sweepDropoffReminders(): Promise<SweepStepResult> {
+    return runSweepStep({
+      step: 'dropoffReminders',
+      logger: this.logger,
+      backoff: this.backoff.dropoffReminders,
+      findCandidates: async (excluded) =>
+        (
+          await this.prisma.$queryRaw<{ id: string }[]>`
+            SELECT id FROM returns
+            WHERE status = 'APPROVED_AWAITING_DROPOFF'
+              AND "dropoffReminderSentAt" IS NULL
+              AND "codeExpiresAt" IS NOT NULL
+              AND "codeExpiresAt" > now()
+              AND "codeExpiresAt" <= now() + make_interval(hours => ${DROPOFF_REMINDER_HOURS})
+              AND id <> ALL(${excluded}::text[])
+            ORDER BY "codeExpiresAt" ASC
+            LIMIT ${BATCH_LIMIT}
+          `
+        ).map((r) => r.id),
+      processItem: (id) =>
+        sweepTransaction(this.prisma, (tx) =>
+          this.sendDropoffReminderOnce(tx, id),
+        ),
+    });
+  }
+
+  private async sendDropoffReminderOnce(
+    tx: Prisma.TransactionClient,
+    returnId: string,
+  ): Promise<boolean> {
+    if (!(await this.lockReturnRow(tx, returnId))) return false;
+    const r = await tx.return.findUnique({ where: { id: returnId } });
+    const now = new Date();
+    if (
+      !r ||
+      r.status !== 'APPROVED_AWAITING_DROPOFF' ||
+      r.dropoffReminderSentAt !== null ||
+      !r.codeExpiresAt ||
+      r.codeExpiresAt <= now ||
+      r.codeExpiresAt.getTime() - now.getTime() >
+        DROPOFF_REMINDER_HOURS * 3_600_000
+    ) {
+      return false;
+    }
+    await tx.return.update({
+      where: { id: returnId },
+      data: { dropoffReminderSentAt: now },
+    });
+    await this.auditLog.record(
+      {
+        actorId: null,
+        correlationId: randomUUID(),
+        action: 'return.dropoff_reminder_sent',
+        entityType: 'Return',
+        entityId: returnId,
+        afterState: { deadline_at: r.codeExpiresAt.toISOString() },
+      },
+      tx,
+    );
+    await this.notifyCustomerForReturn(tx, returnId, 'return.dropoff_reminder');
+    return true;
   }
 
   private sweepVendorReminders(): Promise<SweepStepResult> {
@@ -172,6 +244,9 @@ export class ReturnSweepService implements OnModuleInit, OnModuleDestroy {
           await this.prisma.$queryRaw<{ id: string }[]>`
             SELECT id FROM returns
             WHERE status = 'REQUESTED'
+              -- an exchange-only request waiting for its replacement is the
+              -- store's to decide (owner's correction), never the platform's
+              AND "awaitingReplacementAt" IS NULL
               AND "createdAt" <= now() - make_interval(hours => ${ESCALATION_TIMEOUT_HOURS})
               AND id <> ALL(${excluded}::text[])
             ORDER BY "createdAt" ASC
@@ -189,7 +264,7 @@ export class ReturnSweepService implements OnModuleInit, OnModuleDestroy {
   ): Promise<boolean> {
     if (!(await this.lockReturnRow(tx, returnId))) return false;
     const r = await tx.return.findUnique({ where: { id: returnId } });
-    if (!r || r.status !== 'REQUESTED') {
+    if (!r || r.status !== 'REQUESTED' || r.awaitingReplacementAt !== null) {
       return false;
     }
     await tx.return.update({

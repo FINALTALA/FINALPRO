@@ -6,6 +6,7 @@ import { apiFetch, newIdempotencyKey } from "@/lib/api";
 import { isUnauthorized } from "@/lib/apiErrors";
 import { type UiError, fmt, formatDateTime, uiErrorText } from "@/lib/returns";
 import "@/lib/storeSettingsText";
+import "@/components/returns/shopperReturn.css";
 import { useLang, useT } from "@/lib/useLang";
 import { useSessionExpiredRedirect } from "@/lib/useSessionExpiredRedirect";
 
@@ -30,16 +31,15 @@ export default function ReturnPolicySection({ vendorId }: { vendorId: string }) 
   const onExpired = useSessionExpiredRedirect();
   const [policy, setPolicy] = useState<ReturnPolicyDto | null>(null);
   const [mode, setMode] = useState<ReturnMode>("NO_RETURN");
-  const [windowDays, setWindowDays] = useState<number | "">("");
-  const [feeIls, setFeeIls] = useState<number | "">("");
   const [exchangeFeeIls, setExchangeFeeIls] = useState<number | "">("");
   const [error, setError] = useState<UiError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [version, setVersion] = useState(0);
 
-  const needsWindow = mode !== "NO_RETURN";
-  const needsReturnFee = mode === "REFUND_ONLY" || mode === "BOTH";
+  // «دورة الإرجاعات V1»: the window (14 days) and the free in-branch return
+  // are fixed rules - shown, never asked; the server writes them anyway.
+  const returnsOn = mode !== "NO_RETURN";
   const needsExchangeFee = mode === "EXCHANGE_ONLY" || mode === "BOTH";
 
   useEffect(() => {
@@ -49,8 +49,6 @@ export default function ReturnPolicySection({ vendorId }: { vendorId: string }) 
         if (!alive) return;
         setPolicy(res);
         setMode(res.mode);
-        setWindowDays(res.window_days ?? "");
-        setFeeIls(res.fee_ils ?? "");
         setExchangeFeeIls(res.exchange_fee_ils ?? "");
       },
       (err: unknown) => {
@@ -65,8 +63,6 @@ export default function ReturnPolicySection({ vendorId }: { vendorId: string }) 
   }, [vendorId, version, onExpired]);
 
   async function save() {
-    if (needsWindow && windowDays === "") return setError({ key: "ret.policy.need_window" });
-    if (needsReturnFee && feeIls === "") return setError({ key: "ret.policy.need_fee" });
     if (needsExchangeFee && exchangeFeeIls === "") return setError({ key: "ret.policy.need_exchange_fee" });
     setSaving(true);
     setError(null);
@@ -76,8 +72,6 @@ export default function ReturnPolicySection({ vendorId }: { vendorId: string }) 
         method: "PUT",
         body: {
           mode,
-          ...(needsWindow ? { window_days: Number(windowDays) } : {}),
-          ...(needsReturnFee ? { fee_ils: Number(feeIls) } : {}),
           ...(needsExchangeFee ? { exchange_fee_ils: Number(exchangeFeeIls) } : {}),
         },
         idempotencyKey: newIdempotencyKey("return-policy-update"),
@@ -115,17 +109,13 @@ export default function ReturnPolicySection({ vendorId }: { vendorId: string }) 
               ))}
             </select>
           </label>
-          {needsWindow && (
-            <label className="sst-field">
-              <span className="sst-field-label">{t("ret.policy.window")}</span>
-              <input type="number" min={1} dir="ltr" className="sst-input" value={windowDays} onChange={num(setWindowDays)} data-testid="ss-policy-window" />
-            </label>
-          )}
-          {needsReturnFee && (
-            <label className="sst-field">
-              <span className="sst-field-label">{t("ret.policy.fee")}</span>
-              <input type="number" min={0} dir="ltr" className="sst-input" value={feeIls} onChange={num(setFeeIls)} data-testid="ss-policy-fee" />
-            </label>
+          {returnsOn && (
+            <ul className="sst-rules" data-testid="ss-policy-rules">
+              <li>{t("ret.policy.v1.window")}</li>
+              <li>{t("ret.policy.v1.free")}</li>
+              <li>{t("ret.policy.v1.branch")}</li>
+              <li>{t("ret.policy.v1.inspection")}</li>
+            </ul>
           )}
           {needsExchangeFee && (
             <label className="sst-field">

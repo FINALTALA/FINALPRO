@@ -31,7 +31,6 @@ import { enqueueReturnEscalationAlert } from './return-escalation-alert';
 import {
   checkReturnEligibility,
   computeExchangeSettlement,
-  computeReturnRefundAmount,
   isOutcomeAllowedBySnapshot,
 } from './return-policy.util';
 import {
@@ -42,16 +41,48 @@ import {
   assertNotOwnBranchOrder,
   assertNotOwnReturn,
 } from '../common/self-decision.util';
+import Decimal from 'decimal.js';
+import { loadOpeningStates } from '../common/branch-opening.util';
+import { computeRemainingRefundable } from '../orders/branch-order-money.util';
+import {
+  COUNTER_REFUSAL_REASONS,
+  MAX_NOTE,
+  MIN_NOTE,
+  OWNER_REASONS_BY_DECISION,
+  UNIT_CONDITIONS,
+  codeExpiryAtApproval,
+  dropoffDeadline,
+  isRestocked,
+  paidForOrder,
+  piecesAmount,
+  returnRefund,
+  summarize,
+  type CounterRefusalReason,
+  type OwnerDecision,
+  type UnitCondition,
+  type UnitInput,
+} from './return-cycle.rules';
+import {
+  RETURN_VIEW_INCLUDE,
+  allowedBranchId,
+  branchForReturn,
+  deadlineAt,
+  itemView,
+  moneyView,
+  receiptView,
+  replacementView,
+  variantImages,
+  type ReturnViewRow,
+} from './return-views';
+
+type StoreRole = 'OWNER' | 'BRANCH_EMPLOYEE';
 
 const RETURN_CODE_MAX_ATTEMPTS = 10;
 const VENDOR_REVIEW_SLA_HOURS = 48;
 const DISPUTE_WINDOW_DAYS = 7;
-const CODE_VALIDITY_DAYS = 7;
-// Sprint 21b (PDR §3.5: "reserve it for 24 hours") - an EXCHANGE
-// outcome's own code validity, deliberately shorter than a plain
-// RETURN's 7 days, since it holds real replacement inventory hostage
-// the whole time.
-const EXCHANGE_CODE_VALIDITY_DAYS = 1;
+// (Sprint 21b's 24-hour exchange hold was replaced on 2026-11-26 by the
+// owner's one rule for every code: the return deadline or 24 h after the
+// approval, whichever is later - see codeExpiryAtApproval().)
 
 // Every status except these three blocks a second concurrent/duplicate
 // Return for the same item - see Return's own partial unique index
@@ -134,8 +165,19 @@ function returnDto(r: {
   replacementBranchId: string | null;
   replacementUnitPriceSnapshot: unknown;
   exchangeSettlement?: ExchangeSettlementRow | null;
+  dropoffDeadlineAt?: Date | null;
+  ownerDecision?: string | null;
+  counterRefusalReasonCode?: string | null;
+  refundPaidOutAt?: Date | null;
+  exchangeFallbackReason?: string | null;
 }) {
   return {
+    // «دورة الإرجاعات V1» (codes and dates only - never an internal note)
+    dropoff_deadline_at: r.dropoffDeadlineAt ?? null,
+    owner_decision: r.ownerDecision ?? null,
+    counter_refusal_reason_code: r.counterRefusalReasonCode ?? null,
+    refund_paid_out_at: r.refundPaidOutAt ?? null,
+    exchange_fallback_reason: r.exchangeFallbackReason ?? null,
     id: r.id,
     status: r.status,
     reason: r.reason,
@@ -185,7 +227,7 @@ export async function assertMayReceiveAt(
   vendorId: string,
   actorUserId: string,
   receivingBranchId: string,
-): Promise<void> {
+): Promise<{ role: StoreRole; branchId: string | null }> {
   const actor = await client.vendorUser.findFirst({
     where: { userId: actorUserId, vendorId, status: 'ACTIVE' },
     select: { role: true, branchId: true },
@@ -205,6 +247,73 @@ export async function assertMayReceiveAt(
       message: 'A branch employee can receive a return only at her own branch',
     });
   }
+  return { role: actor.role as StoreRole, branchId: actor.branchId };
+}
+
+/**
+ * «دورة الإرجاعات V1»: the counter may act only at the ONE branch allowed
+ * for this return (the order's own branch) - for the owner too. Checked
+ * after the code is known (nothing is written on a refusal).
+ */
+function assertAllowedBranch(
+  r: Parameters<typeof allowedBranchId>[0],
+  receivingBranchId: string,
+): void {
+  if (allowedBranchId(r) !== receivingBranchId) {
+    throw new ConflictException({
+      code: 'RETURN_WRONG_BRANCH',
+      message:
+        'This return can be handed in only at the branch that fulfilled the order',
+      details: [{ allowed_branch_id: allowedBranchId(r) }],
+    });
+  }
+}
+
+/** A trimmed note within the limits, required when `required`. */
+function cleanNote(
+  raw: string | null | undefined,
+  required: boolean,
+  code: string,
+): string | null {
+  const v = (raw ?? '').trim();
+  if (!v) {
+    if (required) {
+      throw new BadRequestException({
+        code,
+        message: `A note of at least ${MIN_NOTE} characters is required`,
+      });
+    }
+    return null;
+  }
+  if (v.length < MIN_NOTE && required) {
+    throw new BadRequestException({
+      code,
+      message: `A note of at least ${MIN_NOTE} characters is required`,
+    });
+  }
+  if (v.length > MAX_NOTE) {
+    throw new BadRequestException({
+      code: 'RETURN_NOTE_TOO_LONG',
+      message: `A note is at most ${MAX_NOTE} characters`,
+    });
+  }
+  return v;
+}
+
+/**
+ * Her dispute is open: a store rejection still inside its dispute window, or
+ * a dispute already with the platform (ESCALATED).
+ */
+export function isDisputeOpen(
+  r: { status: string; disputeDeadlineAt: Date | null },
+  now: Date,
+): boolean {
+  if (r.status === 'ESCALATED') return true;
+  return (
+    r.status === 'REJECTED' &&
+    r.disputeDeadlineAt !== null &&
+    r.disputeDeadlineAt > now
+  );
 }
 
 function withoutCode<T extends { code: unknown }>(dto: T): Omit<T, 'code'> {
@@ -247,8 +356,15 @@ function redeemResultDto(
   },
   settlement?: ExchangeSettlementRow | null,
   refund?: { amount: number; method: 'ONLINE_GATEWAY' | 'COD_CASH' } | null,
+  inspection?: { units: Record<string, number>; awaiting_owner: boolean },
 ) {
   return {
+    // «دورة الإرجاعات V1»: the pieces counted by condition, and whether the
+    // owner must decide before any money (never the inspection notes)
+    units: inspection?.units ?? null,
+    awaiting_owner: inspection?.awaiting_owner ?? false,
+    // a recorded refund is DUE until a member confirms the hand-over
+    refund_payout: refund ? ('DUE' as const) : null,
     id: r.id,
     status: r.status,
     receiving_branch_id: r.receivingBranchId,
@@ -313,7 +429,10 @@ export class ReturnsService {
         where: { id: itemId },
         include: {
           branchOrder: {
-            include: { customerOrder: { select: { customerId: true } } },
+            include: {
+              customerOrder: { select: { customerId: true } },
+              branch: { select: { isPhysical: true, archivedAt: true } },
+            },
           },
           offerVariant: { select: { vendorOfferId: true } },
         },
@@ -326,6 +445,34 @@ export class ReturnsService {
         throw new NotFoundException({
           code: 'BRANCH_ORDER_ITEM_NOT_FOUND',
           message: 'Order item not found',
+        });
+      }
+      // «دورة الإرجاعات V1»: only the branch that fulfilled the order
+      // receives its return - it must have a counter (physical) and still
+      // operate (not archived).
+      if (!item.branchOrder.branch.isPhysical) {
+        throw new ConflictException({
+          code: 'RETURN_BRANCH_NOT_PHYSICAL',
+          message:
+            'This order was fulfilled by an online-only branch, which has no counter to receive a return',
+        });
+      }
+      if (item.branchOrder.branch.archivedAt !== null) {
+        throw new ConflictException({
+          code: 'RETURN_BRANCH_UNAVAILABLE',
+          message: 'The branch that fulfilled this order no longer operates',
+        });
+      }
+      // A piece already inspected at the counter (accepted, refused by the
+      // owner...) is never asked for again.
+      const inspectedBefore = await tx.return.findFirst({
+        where: { branchOrderItemId: itemId, inspectedAt: { not: null } },
+        select: { id: true },
+      });
+      if (inspectedBefore) {
+        throw new ConflictException({
+          code: 'RETURN_ALREADY_INSPECTED',
+          message: 'This item was already inspected for a return',
         });
       }
       if (item.cancelledAt !== null) {
@@ -367,6 +514,8 @@ export class ReturnsService {
       // actually ask for one, via the replacement fields below).
       const desiredOutcome: 'RETURN' | 'EXCHANGE' =
         dto.desired_outcome ?? 'RETURN';
+      // «دورة الإرجاعات V1» (owner's correction): an exchange-only store is
+      // never turned into a refund - with no replacement the request waits.
       if (
         !isOutcomeAllowedBySnapshot(
           order.returnPolicySnapshotMode,
@@ -380,14 +529,28 @@ export class ReturnsService {
       }
 
       let replacementUnitPriceSnapshot: string | null = null;
+      let awaitingReplacementAt: Date | null = null;
       if (desiredOutcome === 'EXCHANGE') {
-        if (!dto.replacement_offer_variant_id || !dto.replacement_branch_id) {
+        if (!dto.replacement_offer_variant_id) {
           throw new BadRequestException({
             code: 'REPLACEMENT_REQUIRED',
             message:
-              'replacement_offer_variant_id and replacement_branch_id are required for an EXCHANGE outcome',
+              'replacement_offer_variant_id is required for an EXCHANGE outcome',
           });
         }
+        // «دورة الإرجاعات V1»: the exchange happens at the order's own
+        // branch, from its stock - a different branch is refused.
+        if (
+          dto.replacement_branch_id &&
+          dto.replacement_branch_id !== order.branchId
+        ) {
+          throw new BadRequestException({
+            code: 'REPLACEMENT_BRANCH_MUST_BE_ORDER_BRANCH',
+            message:
+              'An exchange is handed over only at the branch that fulfilled the order',
+          });
+        }
+        dto.replacement_branch_id = order.branchId;
         const replacementVariant =
           await this.validateReplacementVariantAndBranch(
             tx,
@@ -395,7 +558,7 @@ export class ReturnsService {
             item.offerVariantId,
             item.offerVariant.vendorOfferId,
             dto.replacement_offer_variant_id,
-            dto.replacement_branch_id,
+            order.branchId,
           );
         replacementUnitPriceSnapshot = computeEffectivePrice({
           basePrice: replacementVariant.basePrice,
@@ -404,6 +567,20 @@ export class ReturnsService {
           discountStartAt: replacementVariant.discountStartAt,
           discountEndAt: replacementVariant.discountEndAt,
         }).toFixed(2);
+        // an exchange-only store with the chosen replacement not in stock at
+        // the branch: the request waits (for the stock / the store's decision)
+        if (
+          order.returnPolicySnapshotMode === 'EXCHANGE_ONLY' &&
+          !(await this.variantAvailableAt(
+            tx,
+            item.vendorId,
+            dto.replacement_offer_variant_id,
+            order.branchId,
+            item.quantity,
+          ))
+        ) {
+          awaitingReplacementAt = new Date();
+        }
       }
 
       const openExisting = await tx.return.findFirst({
@@ -434,6 +611,10 @@ export class ReturnsService {
             vendorReviewDueAt: new Date(
               now.getTime() + VENDOR_REVIEW_SLA_HOURS * 60 * 60 * 1000,
             ),
+            // «دورة الإرجاعات V1»: 14 days from delivery / pickup, shown
+            // to the customer from now on.
+            dropoffDeadlineAt: eligibility.windowExpiresAt ?? null,
+            awaitingReplacementAt,
             desiredOutcome,
             replacementOfferVariantId:
               desiredOutcome === 'EXCHANGE'
@@ -594,6 +775,53 @@ export class ReturnsService {
     });
   }
 
+  /**
+   * «سأستلم القطعة وأُنهي الاعتراض» - from the CUSTOMER's own page only
+   * (customer-scoped route): her explicit, recorded choice to collect a
+   * refused piece while her dispute is open. It unlocks the hand-back with
+   * her code; the dispute itself closes only at that hand-back. Once.
+   */
+  async chooseToCollectPieces(
+    customerId: string,
+    actorUserId: string,
+    returnId: string,
+    correlationId: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const r = await this.lockAndRequireOwnReturn(tx, customerId, returnId);
+      if (!r.piecesReturnDueAt || r.piecesReturnedAt) {
+        throw new ConflictException({
+          code: 'NO_PIECES_TO_HAND_BACK',
+          message: 'No refused piece of this return is waiting for you',
+        });
+      }
+      if (!isDisputeOpen(r, new Date())) {
+        throw new ConflictException({
+          code: 'NO_OPEN_DISPUTE',
+          message:
+            'There is no open dispute - you can collect the piece with your code',
+        });
+      }
+      if (r.piecesCollectionChosenAt) return returnDto(r);
+      const updated = await tx.return.update({
+        where: { id: r.id },
+        data: { piecesCollectionChosenAt: new Date() },
+      });
+      await this.auditLog.record(
+        {
+          actorId: actorUserId,
+          correlationId,
+          action: 'return.piece_collection_chosen',
+          entityType: 'Return',
+          entityId: r.id,
+          afterState: { status: r.status, ends_dispute_at_hand_back: true },
+        },
+        tx,
+      );
+      return returnDto(updated);
+    });
+  }
+
   async dispute(
     customerId: string,
     actorUserId: string,
@@ -607,6 +835,13 @@ export class ReturnsService {
           code: 'RETURN_NOT_DISPUTABLE',
           message:
             'Only a store-level rejection (REJECTED), not yet closed, can be disputed',
+        });
+      }
+      // she already chose to collect the piece and end her dispute
+      if (r.piecesCollectionChosenAt) {
+        throw new ConflictException({
+          code: 'DISPUTE_ENDED_BY_CHOICE',
+          message: 'You chose to collect the piece and end the dispute',
         });
       }
       if (!r.disputeDeadlineAt || new Date() > r.disputeDeadlineAt) {
@@ -693,9 +928,10 @@ export class ReturnsService {
         },
       },
       include: {
-        exchangeSettlement: true,
+        ...RETURN_VIEW_INCLUDE,
         branchOrderItem: {
-          select: {
+          include: {
+            ...RETURN_VIEW_INCLUDE.branchOrderItem.include,
             sizeGuideVersionSnapshot: { select: SIZE_GUIDE_SNAPSHOT_SELECT },
           },
         },
@@ -707,7 +943,12 @@ export class ReturnsService {
         message: 'Return not found',
       });
     }
-    return withSizeGuide(r);
+    return {
+      ...(await this.shopperView(r)),
+      size_guide: sizeGuideSnapshotDto(
+        r.branchOrderItem.sizeGuideVersionSnapshot,
+      ),
+    };
   }
 
   /**
@@ -745,8 +986,10 @@ export class ReturnsService {
       });
     }
 
+    // «دورة الإرجاعات V1»: the order's own branch only (its stock).
     const branches = await this.prisma.storeBranch.findMany({
       where: {
+        id: item.branchOrder.branchId,
         vendorId: item.vendorId,
         isPhysical: true,
         verificationStatus: 'APPROVED',
@@ -786,11 +1029,202 @@ export class ReturnsService {
           .filter((s) => s.quantity - s.reservedQuantity > 0)
           .map((s) => ({ branch_id: s.branchId })),
       }))
-      .filter((v) => v.available_at_branches.length > 0);
+      .map((v) => ({ ...v, available: v.available_at_branches.length > 0 }))
+      // «دورة الإرجاعات V1»: an exchange-only store also lists what is out of
+      // stock now - the request then waits for it (never a refund)
+      .filter(
+        (v) =>
+          v.available ||
+          item.branchOrder.returnPolicySnapshotMode === 'EXCHANGE_ONLY',
+      );
 
     return {
       variants: variantsOut,
       branches: branches.map((b) => ({ id: b.id, name: b.name })),
+    };
+  }
+
+  /** This replacement is free in this quantity at this branch now (indicative; approval locks and checks again). */
+  private async variantAvailableAt(
+    tx: Prisma.TransactionClient,
+    vendorId: string,
+    variantId: string,
+    branchId: string,
+    quantity: number,
+  ): Promise<boolean> {
+    const s = await tx.branchStock.findFirst({
+      where: { vendorId, branchId, offerVariantId: variantId },
+      select: { quantity: true, reservedQuantity: true },
+    });
+    return !!s && s.quantity - s.reservedQuantity >= quantity;
+  }
+
+  /**
+   * «دورة الإرجاعات V1»: what the customer needs BEFORE asking - the piece,
+   * the expected refund, the deadline, whether the order may be returned
+   * now, and the one branch that receives it (address, opening hours).
+   */
+  async returnInfo(customerId: string, branchOrderId: string, itemId: string) {
+    const item = await this.prisma.branchOrderItem.findUnique({
+      where: { id: itemId },
+      include: {
+        branchOrder: {
+          include: {
+            customerOrder: { select: { customerId: true } },
+            branch: {
+              select: {
+                id: true,
+                name: true,
+                addressText: true,
+                lat: true,
+                lng: true,
+                isPhysical: true,
+                archivedAt: true,
+              },
+            },
+          },
+        },
+        offerVariant: {
+          select: {
+            sizeCode: true,
+            vendorOffer: { select: { titleAr: true, titleEn: true } },
+          },
+        },
+      },
+    });
+    if (
+      !item ||
+      item.branchOrderId !== branchOrderId ||
+      item.branchOrder.customerOrder.customerId !== customerId
+    ) {
+      throw new NotFoundException({
+        code: 'BRANCH_ORDER_ITEM_NOT_FOUND',
+        message: 'Order item not found',
+      });
+    }
+    const order = item.branchOrder;
+    const eligibility = checkReturnEligibility(
+      {
+        status: order.status,
+        fulfilmentMethod: order.fulfilmentMethod,
+        paymentMethod: order.paymentMethod,
+        deliveredAt: order.deliveredAt,
+        pickedUpAt: order.pickedUpAt,
+        codCollectedAt: order.codCollectedAt,
+        returnPolicySnapshotEnabled: order.returnPolicySnapshotEnabled,
+        returnPolicySnapshotMode: order.returnPolicySnapshotMode,
+        returnPolicySnapshotWindowDays: order.returnPolicySnapshotWindowDays,
+      },
+      new Date(),
+    );
+    const images = await variantImages(this.prisma, item.vendorId, [
+      item.offerVariantId,
+    ]);
+    // the same two refusals submit() gives: an open / done return, or a
+    // piece already inspected at the counter
+    const existing = await this.prisma.return.findFirst({
+      where: {
+        branchOrderItemId: itemId,
+        OR: [
+          { status: { notIn: [...RESUBMISSION_ALLOWED_STATUSES] } },
+          { inspectedAt: { not: null } },
+        ],
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    const reasonCode = !eligibility.eligible
+      ? eligibility.reasonCode
+      : !order.branch.isPhysical
+        ? 'RETURN_BRANCH_NOT_PHYSICAL'
+        : order.branch.archivedAt !== null
+          ? 'RETURN_BRANCH_UNAVAILABLE'
+          : existing
+            ? 'RETURN_ALREADY_EXISTS'
+            : null;
+    return {
+      eligible: reasonCode === null,
+      reason_code: reasonCode,
+      existing_return_id: existing?.id ?? null,
+      mode: order.returnPolicySnapshotMode,
+      payment_method: order.paymentMethod,
+      deadline_at: eligibility.windowExpiresAt?.toISOString() ?? null,
+      item: {
+        title_ar: item.titleArSnapshot ?? item.offerVariant.vendorOffer.titleAr,
+        title_en: item.titleEnSnapshot ?? item.offerVariant.vendorOffer.titleEn,
+        color_name_ar: item.colorNameArSnapshot ?? item.colorLabelSnapshot,
+        color_name_en: item.colorNameEnSnapshot ?? item.colorLabelSnapshot,
+        color_hex: item.colorHexSnapshot,
+        size_label:
+          item.sizeLabelSnapshot ??
+          item.sizeCodeSnapshot ??
+          item.offerVariant.sizeCode,
+        quantity: item.quantity,
+        unit_price: Number(item.unitPrice),
+        image_url: images.get(item.offerVariantId) ?? null,
+      },
+      expected_refund: piecesAmount(item.unitPrice, item.quantity).toNumber(),
+      branch: await branchForReturn(
+        this.prisma as unknown as Prisma.TransactionClient,
+        order.branch,
+      ),
+    };
+  }
+
+  /** «دورة الإرجاعات V1»: the customer's own return, with everything her page shows. */
+  private async shopperView(r: ReturnViewRow) {
+    const images = await variantImages(this.prisma, r.vendorId, [
+      r.branchOrderItem.offerVariantId,
+      ...(r.replacementOfferVariant ? [r.replacementOfferVariant.id] : []),
+    ]);
+    const order = r.branchOrderItem.branchOrder;
+    const allowed =
+      allowedBranchId(r) === order.branchId
+        ? order.branch
+        : await this.prisma.storeBranch.findUniqueOrThrow({
+            where: { id: allowedBranchId(r) },
+            select: {
+              id: true,
+              name: true,
+              addressText: true,
+              lat: true,
+              lng: true,
+              isPhysical: true,
+              archivedAt: true,
+            },
+          });
+    const pieceWaiting = !!r.piecesReturnDueAt && !r.piecesReturnedAt;
+    const open =
+      ['REQUESTED', 'APPROVED_AWAITING_DROPOFF', 'ESCALATED'].includes(
+        r.status,
+      ) || pieceWaiting;
+    return {
+      ...returnDto(r),
+      branch_order_id: order.id,
+      branch_order_item_id: r.branchOrderItemId,
+      title_ar: r.branchOrderItem.offerVariant.vendorOffer.titleAr,
+      title_en: r.branchOrderItem.offerVariant.vendorOffer.titleEn,
+      item: itemView(r, images),
+      replacement: replacementView(r, images),
+      money: moneyView(r),
+      payment_method: order.paymentMethod,
+      deadline_at: deadlineAt(r)?.toISOString() ?? null,
+      // the branch matters while the piece is still to be handed in
+      branch: open
+        ? await branchForReturn(
+            this.prisma as unknown as Prisma.TransactionClient,
+            allowed,
+          )
+        : { id: allowed.id, name: allowed.name, address: allowed.addressText },
+      receipt: receiptView(r),
+      // she shows her code again to collect a refused piece
+      piece_awaiting_collection: pieceWaiting,
+      // owner's rule: while her dispute is open the code for the piece is
+      // active only after HER choice «سأستلم القطعة وأُنهي الاعتراض»
+      dispute_open: isDisputeOpen(r, new Date()),
+      piece_collection_chosen_at:
+        r.piecesCollectionChosenAt?.toISOString() ?? null,
+      awaiting_replacement: !!r.awaitingReplacementAt,
     };
   }
 
@@ -895,7 +1329,10 @@ export class ReturnsService {
 
       let updated;
       if (dto.decision === 'approve') {
-        updated = await this.approveReturn(tx, r);
+        updated = await this.approveReturn(tx, r, {
+          actorId: actorUserId,
+          correlationId,
+        });
       } else {
         const now = new Date();
         updated = await tx.return.update({
@@ -909,6 +1346,14 @@ export class ReturnsService {
             rejectionReason: dto.rejection_reason,
           },
         });
+      }
+      // an exchange-only request whose replacement is still missing: not
+      // approved yet - it keeps waiting (approveReturn() audited it)
+      if (updated.status === 'REQUESTED') {
+        return {
+          ...withoutCode(returnDto(updated)),
+          awaiting_replacement: true,
+        };
       }
       await this.auditLog.record(
         {
@@ -948,10 +1393,19 @@ export class ReturnsService {
       desiredOutcome: string;
       replacementOfferVariantId: string | null;
       replacementBranchId: string | null;
+      dropoffDeadlineAt?: Date | null;
+      awaitingReplacementAt?: Date | null;
     },
+    ctx: { actorId: string | null; correlationId: string },
   ) {
+    // «دورة الإرجاعات V1»: the code lives until the return's own deadline
+    // (14 days from delivery / pickup), never less than 24 h after a late
+    // approval.
+    const deadline = await this.deadlineOf(tx, r);
+    const now = new Date();
+    const returnExpiry = codeExpiryAtApproval(deadline, now);
     if (r.desiredOutcome !== 'EXCHANGE') {
-      return this.createCodeWithRetry(tx, r.id, CODE_VALIDITY_DAYS);
+      return this.createCodeWithRetry(tx, r.id, returnExpiry);
     }
 
     const replacementBranchId = r.replacementBranchId!;
@@ -966,50 +1420,157 @@ export class ReturnsService {
     const item = await tx.branchOrderItem.findUniqueOrThrow({
       where: { id: r.branchOrderItemId },
     });
-    await this.validateReplacementVariantAndBranch(
-      tx,
-      r.vendorId,
-      item.offerVariantId,
-      (
-        await tx.offerVariant.findUniqueOrThrow({
-          where: { id: item.offerVariantId },
-          select: { vendorOfferId: true },
-        })
-      ).vendorOfferId,
-      replacementOfferVariantId,
-      replacementBranchId,
-    );
-
-    const stock = await lockSweepOrCreateStockRow(
-      tx,
-      r.vendorId,
-      replacementBranchId,
-      replacementOfferVariantId,
-    );
-    const available = stock.quantity - stock.reservedQuantity;
-    if (available < item.quantity) {
-      throw new ConflictException({
-        code: 'REPLACEMENT_NOT_AVAILABLE',
-        message: 'The replacement is no longer available in enough quantity',
-      });
+    let unavailable = false;
+    try {
+      await this.validateReplacementVariantAndBranch(
+        tx,
+        r.vendorId,
+        item.offerVariantId,
+        (
+          await tx.offerVariant.findUniqueOrThrow({
+            where: { id: item.offerVariantId },
+            select: { vendorOfferId: true },
+          })
+        ).vendorOfferId,
+        replacementOfferVariantId,
+        replacementBranchId,
+      );
+    } catch (err) {
+      // the replacement itself stopped being sellable: a refund instead
+      if (
+        err instanceof ConflictException &&
+        (err.getResponse() as { code?: string }).code ===
+          'REPLACEMENT_NOT_AVAILABLE'
+      ) {
+        unavailable = true;
+      } else {
+        throw err;
+      }
     }
-    await tx.branchStock.update({
-      where: { id: stock.id },
-      data: { reservedQuantity: { increment: item.quantity } },
-    });
 
-    return this.createCodeWithRetry(tx, r.id, EXCHANGE_CODE_VALIDITY_DAYS);
+    if (!unavailable) {
+      const stock = await lockSweepOrCreateStockRow(
+        tx,
+        r.vendorId,
+        replacementBranchId,
+        replacementOfferVariantId,
+      );
+      const available = stock.quantity - stock.reservedQuantity;
+      if (available >= item.quantity) {
+        await tx.branchStock.update({
+          where: { id: stock.id },
+          data: { reservedQuantity: { increment: item.quantity } },
+        });
+        // owner's rule (2026-11-26): the code - and so the replacement's
+        // hold - lasts until the return deadline, or 24 h after the
+        // approval, whichever is later
+        if (r.awaitingReplacementAt) {
+          await tx.return.update({
+            where: { id: r.id },
+            data: { awaitingReplacementAt: null },
+          });
+        }
+        return this.createCodeWithRetry(tx, r.id, returnExpiry);
+      }
+      unavailable = true;
+    }
+
+    // An exchange-only store (owner's correction): NO refund instead - the
+    // request stays REQUESTED, marked as waiting for the replacement, for
+    // the stock to come back or the store's decision (reject).
+    const mode = (
+      await tx.branchOrderItem.findUniqueOrThrow({
+        where: { id: r.branchOrderItemId },
+        select: { branchOrder: { select: { returnPolicySnapshotMode: true } } },
+      })
+    ).branchOrder.returnPolicySnapshotMode;
+    if (mode === 'EXCHANGE_ONLY') {
+      const waiting = await tx.return.update({
+        where: { id: r.id },
+        data: { awaitingReplacementAt: r.awaitingReplacementAt ?? now },
+      });
+      await this.auditLog.record(
+        {
+          actorId: ctx.actorId,
+          correlationId: ctx.correlationId,
+          action: 'return.awaiting_replacement',
+          entityType: 'Return',
+          entityId: r.id,
+          afterState: {
+            replacement_offer_variant_id: replacementOfferVariantId,
+          },
+        },
+        tx,
+      );
+      return waiting;
+    }
+
+    // «دورة الإرجاعات V1» (a store that also refunds): no replacement at the
+    // branch -> the return becomes a refund (never another product, never
+    // store credit).
+    await tx.return.update({
+      where: { id: r.id },
+      data: {
+        desiredOutcome: 'RETURN',
+        replacementOfferVariantId: null,
+        replacementBranchId: null,
+        replacementUnitPriceSnapshot: null,
+        exchangeFallbackReason: 'REPLACEMENT_UNAVAILABLE',
+      },
+    });
+    await this.auditLog.record(
+      {
+        actorId: ctx.actorId,
+        correlationId: ctx.correlationId,
+        action: 'return.exchange_fallback_to_refund',
+        entityType: 'Return',
+        entityId: r.id,
+        beforeState: {
+          desired_outcome: 'EXCHANGE',
+          replacement_offer_variant_id: replacementOfferVariantId,
+          replacement_branch_id: replacementBranchId,
+        },
+        afterState: {
+          desired_outcome: 'RETURN',
+          reason: 'REPLACEMENT_UNAVAILABLE',
+        },
+      },
+      tx,
+    );
+    return this.createCodeWithRetry(tx, r.id, returnExpiry);
+  }
+
+  /** The return's drop-off deadline (a row from before V1: from its order). */
+  private async deadlineOf(
+    tx: Prisma.TransactionClient,
+    r: { branchOrderItemId: string; dropoffDeadlineAt?: Date | null },
+  ): Promise<Date> {
+    if (r.dropoffDeadlineAt) return r.dropoffDeadlineAt;
+    const item = await tx.branchOrderItem.findUniqueOrThrow({
+      where: { id: r.branchOrderItemId },
+      select: {
+        branchOrder: {
+          select: {
+            fulfilmentMethod: true,
+            deliveredAt: true,
+            pickedUpAt: true,
+            returnPolicySnapshotWindowDays: true,
+          },
+        },
+      },
+    });
+    const o = item.branchOrder;
+    const anchor =
+      (o.fulfilmentMethod === 'DELIVERY' ? o.deliveredAt : o.pickedUpAt) ??
+      new Date();
+    return dropoffDeadline(anchor, o.returnPolicySnapshotWindowDays);
   }
 
   private async createCodeWithRetry(
     tx: Prisma.TransactionClient,
     returnId: string,
-    validityDays: number,
+    codeExpiresAt: Date,
   ) {
-    const now = new Date();
-    const codeExpiresAt = new Date(
-      now.getTime() + validityDays * 24 * 60 * 60 * 1000,
-    );
     for (let attempt = 0; attempt < RETURN_CODE_MAX_ATTEMPTS; attempt++) {
       await tx.$executeRaw`SAVEPOINT return_code_attempt`;
       try {
@@ -1037,17 +1598,30 @@ export class ReturnsService {
   }
 
   /**
-   * Sprint 21 (PDR-031 cross-branch acceptance). No `:branchId` in the
-   * caller's own route (see VendorReturnsController's own comment) -
-   * `VendorMembershipGuard` therefore never applies its branch-lock
-   * check at all, so any OWNER/BRANCH_EMPLOYEE of this vendor reaches
-   * here regardless of their own assigned branch. `receiving_branch_id`
-   * is re-verified against `vendorId` explicitly below - the real
-   * BOLA guarantee, not the guard.
+   * «دورة الإرجاعات V1» - the counter receipt (POST vendors/:v/returns/redeem):
+   * the code (scanned / typed) -> the preview (lookup) -> EVERY piece
+   * inspected on its own -> this ONE irreversible transaction.
    *
-   * Lock order, fixed (Return -> BranchOrderItem -> BranchStock),
-   * matching this codebase's own established deadlock-avoidance
-   * discipline.
+   * Refused - nothing written - when: the actor may not receive at this
+   * branch (IX-P1, checked first, says nothing about the code); the code is
+   * invalid / used / expired; it is the actor's own order (TB-28); this is
+   * not the return's allowed branch (the order's own branch - also for the
+   * owner); the branch is closed now (its opening hours; no hours set = not
+   * blocked); the pieces do not match the line (one inspection per piece,
+   * exactly `quantity` of them - never another quantity or variant).
+   *
+   * Then: one immutable inspection row per piece; INTACT pieces back to
+   * sellable stock (one RETURN_RESTOCK line), the others never; and
+   *   - any CUSTOMER_DAMAGE piece -> AWAITING_OWNER_DECISION (no money yet;
+   *     an exchange gives its replacement hold back and becomes a refund
+   *     review), the owner is told;
+   *   - else a RETURN -> the refund is RECORDED (REFUND_PROCESSING: «مستحق»,
+   *     not paid) within what the order still has refundable;
+   *   - else an EXCHANGE -> the replacement is handed over (EXCHANGED).
+   * The code is never written to the audit, a log line or a store answer.
+   * `item_condition` (older clients) still works: RESELLABLE = every piece
+   * INTACT, DAMAGED = every piece MANUFACTURING_DEFECT (full refund, no
+   * restock - its old meaning).
    */
   async redeem(
     vendorId: string,
@@ -1056,50 +1630,18 @@ export class ReturnsService {
     dto: {
       code: string;
       receiving_branch_id: string;
-      item_condition: 'RESELLABLE' | 'DAMAGED';
+      item_condition?: 'RESELLABLE' | 'DAMAGED';
+      units?: { condition: string; note?: string }[];
     },
   ) {
     return this.prisma.$transaction(async (tx) => {
-      // IX-P1 (2026-11-23): who may receive WHERE - read fresh from the
-      // membership, never from the request. An employee receives only at
-      // her own assigned branch; the owner at any branch of her store (the
-      // existing same-vendor check below). Checked FIRST - before the code
-      // is even looked up - so a refusal writes nothing (no status, no
-      // stock, no refund) and says nothing about whether the code exists.
-      await assertMayReceiveAt(
+      const actor = await assertMayReceiveAt(
         tx,
         vendorId,
         actorUserId,
         dto.receiving_branch_id,
       );
-      const candidate = await tx.return.findFirst({
-        where: {
-          vendorId,
-          code: dto.code,
-          status: 'APPROVED_AWAITING_DROPOFF',
-        },
-        select: { id: true },
-      });
-      if (!candidate) {
-        throw new ConflictException({
-          code: 'INVALID_RETURN_CODE',
-          message: 'This code is invalid, already used, or expired',
-        });
-      }
-
-      await tx.$queryRaw`SELECT id FROM returns WHERE id = ${candidate.id} FOR UPDATE`;
-      const r = await tx.return.findUniqueOrThrow({
-        where: { id: candidate.id },
-        include: {
-          branchOrderItem: { include: { branchOrder: true } },
-        },
-      });
-      if (r.status !== 'APPROVED_AWAITING_DROPOFF' || r.code !== dto.code) {
-        throw new ConflictException({
-          code: 'INVALID_RETURN_CODE',
-          message: 'This code is invalid, already used, or expired',
-        });
-      }
+      const r = await this.lockApprovedByCode(tx, vendorId, dto.code);
       // TB-28: nobody accepts the code of their own return (it refunds or
       // hands over the replacement).
       await assertNotOwnBranchOrder(
@@ -1113,26 +1655,16 @@ export class ReturnsService {
           message: 'This return code has expired',
         });
       }
+      assertAllowedBranch(r, dto.receiving_branch_id);
+      await this.assertBranchOpenForReturns(tx, dto.receiving_branch_id);
 
       if (r.desiredOutcome === 'EXCHANGE') {
-        // Review-round requirement §2: an exchange is redeemed ONLY at
-        // its own reserved replacementBranchId - never vendor-wide the
-        // way a plain RETURN is (PDR-031's cross-branch acceptance
-        // never applied to exchange, by product decision).
-        if (dto.receiving_branch_id !== r.replacementBranchId) {
-          throw new ConflictException({
-            code: 'WRONG_BRANCH_FOR_EXCHANGE',
-            message:
-              'This exchange can only be redeemed at its own reserved replacement branch',
-          });
-        }
-        // Review-round requirement §9: re-check the branch is still
-        // live under the SAME operational lock archive() takes - the
-        // branch may have been archived after approval reserved stock
-        // there.
-        await lockBranchOperationalStatus(tx, vendorId, r.replacementBranchId);
+        // Review-round requirement §9: re-check the branch is still live
+        // under the SAME operational lock archive() takes - the branch may
+        // have been archived after approval reserved stock there.
+        await lockBranchOperationalStatus(tx, vendorId, r.replacementBranchId!);
         const freshBranch = await tx.storeBranch.findUniqueOrThrow({
-          where: { id: r.replacementBranchId },
+          where: { id: r.replacementBranchId! },
         });
         if (
           freshBranch.verificationStatus !== 'APPROVED' ||
@@ -1143,46 +1675,109 @@ export class ReturnsService {
             message: 'The replacement branch is no longer active',
           });
         }
-      } else {
-        const branch = await tx.storeBranch.findFirst({
-          where: { id: dto.receiving_branch_id, vendorId },
-        });
-        if (!branch) {
-          throw new ForbiddenException({
-            code: 'RECEIVING_BRANCH_NOT_IN_VENDOR',
-            message: 'The receiving branch must belong to this vendor',
-          });
-        }
       }
 
       await tx.$queryRaw`SELECT id FROM branch_order_items WHERE id = ${r.branchOrderItemId} FOR UPDATE`;
       const item = r.branchOrderItem;
       const order = item.branchOrder;
+      const units = this.readUnits(dto, item.quantity);
+      const sum = summarize(units);
+      const now = new Date();
+
+      // the pieces, once and for all
+      await tx.returnUnitInspection.createMany({
+        data: units.map((u, i) => ({
+          returnId: r.id,
+          unitIndex: i + 1,
+          condition: u.condition,
+          note: u.note ?? null,
+          restocked: isRestocked(u.condition),
+          inspectedById: actorUserId,
+          inspectedByRole: actor.role,
+        })),
+      });
+      const received = {
+        receivingBranchId: dto.receiving_branch_id,
+        receivedByUserId: actorUserId,
+        receivedByRole: actor.role,
+        receivedAt: now,
+        inspectedAt: now,
+        inspectedByUserId: actorUserId,
+        inspectedByRole: actor.role,
+        itemCondition:
+          sum.intact === sum.total
+            ? ('RESELLABLE' as const)
+            : ('DAMAGED' as const),
+      };
+      const unitsAudit = {
+        intact: sum.intact,
+        manufacturing_defect: units.filter(
+          (u) => u.condition === 'MANUFACTURING_DEFECT',
+        ).length,
+        wrong_item: units.filter((u) => u.condition === 'WRONG_ITEM').length,
+        customer_damage: sum.damaged,
+      };
+
+      // ---- an exchange whose pieces all qualify: the replacement now ----
+      if (r.desiredOutcome === 'EXCHANGE' && !sum.needsOwner) {
+        const [finalReturn, settlement] = await this.fulfillExchange(
+          tx,
+          vendorId,
+          actorUserId,
+          correlationId,
+          r,
+          item,
+          order,
+          sum.intact,
+          received,
+          unitsAudit,
+        );
+        return redeemResultDto(finalReturn, settlement, null, {
+          units: unitsAudit,
+          awaiting_owner: false,
+        });
+      }
 
       if (r.desiredOutcome === 'EXCHANGE') {
-        return redeemResultDto(
-          ...(await this.fulfillExchange(
-            tx,
-            vendorId,
-            actorUserId,
+        // a damaged / used piece: no exchange at the counter - the
+        // replacement hold goes back, the owner decides as for a refund
+        await this.releaseExchangeHold(tx, r, item.quantity);
+        await tx.return.update({
+          where: { id: r.id },
+          data: {
+            desiredOutcome: 'RETURN',
+            replacementOfferVariantId: null,
+            replacementBranchId: null,
+            replacementUnitPriceSnapshot: null,
+            exchangeFallbackReason: 'CUSTOMER_DAMAGE',
+          },
+        });
+        await this.auditLog.record(
+          {
+            actorId: actorUserId,
             correlationId,
-            r,
-            item,
-            order,
-            dto.item_condition,
-          )),
+            action: 'return.exchange_fallback_to_refund',
+            entityType: 'Return',
+            entityId: r.id,
+            beforeState: {
+              desired_outcome: 'EXCHANGE',
+              replacement_offer_variant_id: r.replacementOfferVariantId,
+              replacement_branch_id: r.replacementBranchId,
+            },
+            afterState: {
+              desired_outcome: 'RETURN',
+              reason: 'CUSTOMER_DAMAGE',
+            },
+          },
+          tx,
         );
       }
 
-      const now = new Date();
       await tx.return.update({
         where: { id: r.id },
         data: {
-          status: 'RECEIVED',
-          receivingBranchId: dto.receiving_branch_id,
-          receivedByUserId: actorUserId,
-          receivedAt: now,
-          itemCondition: dto.item_condition,
+          ...received,
+          status: sum.needsOwner ? 'AWAITING_OWNER_DECISION' : 'RECEIVED',
         },
       });
       await this.auditLog.record(
@@ -1192,113 +1787,815 @@ export class ReturnsService {
           action: 'return.received',
           entityType: 'Return',
           entityId: r.id,
+          beforeState: { status: 'APPROVED_AWAITING_DROPOFF' },
           afterState: {
             receiving_branch_id: dto.receiving_branch_id,
-            item_condition: dto.item_condition,
+            item_condition: received.itemCondition,
+            role: actor.role,
+            units: unitsAudit,
+            needs_owner: sum.needsOwner,
           },
         },
         tx,
       );
 
-      if (dto.item_condition === 'RESELLABLE') {
-        // Sprint 24 (FR-FAV-004): the offer-wide restock primitive
-        // replaces the old single-key incrementBranchStockWithLock -
-        // same real write, now with a correct, phantom-row-free
-        // offer-wide BEFORE/AFTER for the back-in-stock alert decision.
-        const siblingBranches = await tx.storeBranch.findMany({
-          where: {
-            vendorId,
-            isPhysical: true,
-            archivedAt: null,
-            id: { not: dto.receiving_branch_id },
-          },
-          select: { id: true },
-        });
-        const restock = await lockOfferWideForRestock(tx, {
+      if (sum.intact > 0) {
+        await this.restockIntact(
+          tx,
           vendorId,
-          branchId: dto.receiving_branch_id,
-          offerVariantId: item.offerVariantId,
-          quantityDelta: item.quantity,
-          siblingBranchIds: siblingBranches.map((b) => b.id),
-        });
-        await tx.stockMovement.create({
-          data: {
-            vendorId,
-            branchId: dto.receiving_branch_id,
-            offerVariantId: item.offerVariantId,
-            quantityDelta: item.quantity,
-            resultingQuantity: restock.targetStock.quantity,
-            reason: 'RETURN_RESTOCK',
-            reasonNote: `Return ${r.id} - item received resellable`,
-            returnId: r.id, // 2026-11-22: the stock log's reference
-            actorId: actorUserId,
-          },
-        });
-        if (restock.before === 0 && (restock.after ?? 0) > 0) {
-          await enqueueFavoriteNotification(tx, this.outbox, {
-            eventType: 'favorite.back_in_stock',
-            alertType: 'BACK_IN_STOCK',
-            offerVariantId: item.offerVariantId,
-            payload: {
-              vendor_id: vendorId,
-              offer_variant_id: item.offerVariantId,
-            },
-          });
-          await enqueueVariantAvailabilityNotifications(tx, this.outbox, {
-            vendorId,
-            offerVariantId: item.offerVariantId,
-          });
-        }
+          dto.receiving_branch_id,
+          item.offerVariantId,
+          sum.intact,
+          r.id,
+          actorUserId,
+          actor.role,
+        );
       }
 
-      await tx.return.update({
-        where: { id: r.id },
-        data: { status: 'REFUND_PROCESSING' },
-      });
+      if (sum.needsOwner) {
+        await this.notifyOwnersForDecision(tx, vendorId, order.branchId, r.id);
+        await this.notifyCustomerForReturn(tx, r.id, 'return.processed');
+        const after = await tx.return.findUniqueOrThrow({
+          where: { id: r.id },
+        });
+        return redeemResultDto(after, null, null, {
+          units: unitsAudit,
+          awaiting_owner: true,
+        });
+      }
 
-      const amount = computeReturnRefundAmount(
-        item.unitPrice,
-        item.quantity,
-        order.returnPolicySnapshotFeeIls,
+      const refund = await this.recordRefund(
+        tx,
+        r.id,
+        null,
+        'STAFF',
+        actorUserId,
+        correlationId,
       );
-      const method: 'ONLINE_GATEWAY' | 'COD_CASH' =
-        order.paymentMethod === 'ONLINE' ? 'ONLINE_GATEWAY' : 'COD_CASH';
-      await tx.branchOrderRefund.create({
-        data: {
-          branchOrderId: order.id,
-          branchOrderItemId: item.id,
-          paymentTransactionId:
-            method === 'ONLINE_GATEWAY' ? order.paymentTransactionId : null,
-          amount: amount.toFixed(2),
-          reason: 'ITEM_RETURNED',
-          initiatedBy: 'STAFF',
-          approvedByUserId: actorUserId,
-          method,
-          returnId: r.id,
-        },
-      });
       const finalReturn = await tx.return.update({
         where: { id: r.id },
-        data: { status: 'REFUNDED' },
+        // nothing left to refund on the order (earlier refunds took it):
+        // the pieces are received, no money is due
+        data: { status: refund ? 'REFUND_PROCESSING' : 'RECEIVED' },
+      });
+      await this.notifyCustomerForReturn(tx, r.id, 'return.processed');
+      return redeemResultDto(
+        finalReturn,
+        null,
+        refund
+          ? { amount: refund.amount.toNumber(), method: refund.method }
+          : null,
+        { units: unitsAudit, awaiting_owner: false },
+      );
+    });
+  }
+
+  /** The approved return of this code, locked; the same refusal for a wrong, used or expired code. */
+  private async lockApprovedByCode(
+    tx: Prisma.TransactionClient,
+    vendorId: string,
+    code: string,
+  ) {
+    const candidate = await tx.return.findFirst({
+      where: { vendorId, code, status: 'APPROVED_AWAITING_DROPOFF' },
+      select: { id: true },
+    });
+    if (!candidate) {
+      throw new ConflictException({
+        code: 'INVALID_RETURN_CODE',
+        message: 'This code is invalid, already used, or expired',
+      });
+    }
+    await tx.$queryRaw`SELECT id FROM returns WHERE id = ${candidate.id} FOR UPDATE`;
+    const r = await tx.return.findUniqueOrThrow({
+      where: { id: candidate.id },
+      include: { branchOrderItem: { include: { branchOrder: true } } },
+    });
+    if (r.status !== 'APPROVED_AWAITING_DROPOFF' || r.code !== code) {
+      throw new ConflictException({
+        code: 'INVALID_RETURN_CODE',
+        message: 'This code is invalid, already used, or expired',
+      });
+    }
+    return r;
+  }
+
+  /**
+   * The hand-in happens during the branch's opening hours. A branch with no
+   * hours set receives NO return until the owner sets them (owner's
+   * correction, 2026-11-26).
+   */
+  private async assertBranchOpenForReturns(
+    tx: Prisma.TransactionClient,
+    branchId: string,
+  ) {
+    const state = (await loadOpeningStates(tx, [branchId])).get(branchId);
+    if (!state || state.open_now === null) {
+      throw new ConflictException({
+        code: 'BRANCH_HOURS_NOT_SET',
+        message:
+          'This branch has no opening hours yet - returns are received once the owner sets them',
+      });
+    }
+    if (state.open_now === false) {
+      throw new ConflictException({
+        code: 'BRANCH_CLOSED_FOR_RETURNS',
+        message: 'Returns are received only while the branch is open',
+        details: [{ next_open_at: state.next_open_at }],
+      });
+    }
+  }
+
+  /** One inspection per piece - exactly the line's quantity, closed conditions, a damage note. */
+  private readUnits(
+    dto: {
+      item_condition?: 'RESELLABLE' | 'DAMAGED';
+      units?: { condition: string; note?: string }[];
+    },
+    quantity: number,
+  ): UnitInput[] {
+    const raw: { condition: string; note?: string }[] =
+      dto.units ??
+      (dto.item_condition
+        ? Array.from({ length: quantity }, () => ({
+            condition:
+              dto.item_condition === 'RESELLABLE'
+                ? 'INTACT'
+                : 'MANUFACTURING_DEFECT',
+          }))
+        : []);
+    if (raw.length !== quantity) {
+      throw new BadRequestException({
+        code: 'RETURN_UNITS_MISMATCH',
+        message: `This return covers exactly ${quantity} piece(s) - inspect each one`,
+        details: [{ expected: quantity, received: raw.length }],
+      });
+    }
+    return raw.map((u) => {
+      if (!(UNIT_CONDITIONS as readonly string[]).includes(u.condition)) {
+        throw new BadRequestException({
+          code: 'RETURN_UNIT_CONDITION_INVALID',
+          message: 'Unknown piece condition',
+        });
+      }
+      const condition = u.condition as UnitCondition;
+      return {
+        condition,
+        note: cleanNote(
+          u.note,
+          condition === 'CUSTOMER_DAMAGE',
+          'DAMAGE_NOTE_REQUIRED',
+        ),
+      };
+    });
+  }
+
+  /** INTACT pieces back to the branch's sellable stock (one log line). */
+  private async restockIntact(
+    tx: Prisma.TransactionClient,
+    vendorId: string,
+    branchId: string,
+    offerVariantId: string,
+    pieces: number,
+    returnId: string,
+    actorUserId: string,
+    actorRole: StoreRole,
+  ) {
+    // Sprint 24 (FR-FAV-004): the offer-wide restock primitive - a correct,
+    // phantom-row-free offer-wide BEFORE/AFTER for the back-in-stock alert.
+    const siblingBranches = await tx.storeBranch.findMany({
+      where: {
+        vendorId,
+        isPhysical: true,
+        archivedAt: null,
+        id: { not: branchId },
+      },
+      select: { id: true },
+    });
+    const restock = await lockOfferWideForRestock(tx, {
+      vendorId,
+      branchId,
+      offerVariantId,
+      quantityDelta: pieces,
+      siblingBranchIds: siblingBranches.map((b) => b.id),
+    });
+    await tx.stockMovement.create({
+      data: {
+        vendorId,
+        branchId,
+        offerVariantId,
+        quantityDelta: pieces,
+        resultingQuantity: restock.targetStock.quantity,
+        reason: 'RETURN_RESTOCK',
+        reasonNote: `Return ${returnId} - ${pieces} piece(s) received intact`,
+        returnId,
+        actorId: actorUserId,
+        actorRole,
+      },
+    });
+    if (restock.before === 0 && (restock.after ?? 0) > 0) {
+      await enqueueFavoriteNotification(tx, this.outbox, {
+        eventType: 'favorite.back_in_stock',
+        alertType: 'BACK_IN_STOCK',
+        offerVariantId,
+        payload: { vendor_id: vendorId, offer_variant_id: offerVariantId },
+      });
+      await enqueueVariantAvailabilityNotifications(tx, this.outbox, {
+        vendorId,
+        offerVariantId,
+      });
+    }
+  }
+
+  /**
+   * The refund row of a return, RECORDED (never claimed as paid): every
+   * piece the rule accepts in full + what the owner granted for the damaged
+   * ones (`grant`; null = the whole line), within what the order still has
+   * refundable (what was paid minus every earlier refund). Null when it
+   * comes to nothing (no row is written).
+   */
+  private async recordRefund(
+    tx: Prisma.TransactionClient,
+    returnId: string,
+    grant: { autoPieces: number; granted: Decimal } | null,
+    who: 'STAFF' | 'PLATFORM',
+    approverUserId: string,
+    correlationId?: string,
+  ): Promise<{
+    amount: Decimal;
+    method: 'ONLINE_GATEWAY' | 'COD_CASH';
+  } | null> {
+    const r = await tx.return.findUniqueOrThrow({
+      where: { id: returnId },
+      include: { branchOrderItem: { include: { branchOrder: true } } },
+    });
+    const item = r.branchOrderItem;
+    const order = item.branchOrder;
+    await tx.$queryRaw`SELECT id FROM branch_orders WHERE id = ${order.id} FOR UPDATE`;
+    const earlier = await tx.branchOrderRefund.findMany({
+      where: { branchOrderId: order.id },
+      select: { amount: true },
+    });
+    const still = computeRemainingRefundable(paidForOrder(order), earlier);
+    const { amount, capped } = returnRefund(
+      item.unitPrice,
+      grant ? grant.autoPieces : item.quantity,
+      grant ? grant.granted : null,
+      still,
+    );
+    if (amount.lessThanOrEqualTo(0)) return null;
+    const method: 'ONLINE_GATEWAY' | 'COD_CASH' =
+      order.paymentMethod === 'ONLINE' ? 'ONLINE_GATEWAY' : 'COD_CASH';
+    await tx.branchOrderRefund.create({
+      data: {
+        branchOrderId: order.id,
+        branchOrderItemId: item.id,
+        paymentTransactionId:
+          method === 'ONLINE_GATEWAY' ? order.paymentTransactionId : null,
+        amount: amount.toFixed(2),
+        reason: 'ITEM_RETURNED',
+        initiatedBy: who === 'PLATFORM' ? 'PLATFORM_ADMIN' : 'STAFF',
+        approvedByUserId: approverUserId,
+        method,
+        returnId,
+      },
+    });
+    await this.auditLog.record(
+      {
+        actorId: approverUserId,
+        correlationId: correlationId ?? returnId,
+        action: 'return.refund_processed',
+        entityType: 'Return',
+        entityId: returnId,
+        afterState: {
+          amount: amount.toNumber(),
+          method,
+          payout: 'DUE',
+          capped_to_paid: capped,
+        },
+      },
+      tx,
+    );
+    return { amount, method };
+  }
+
+  private async releaseExchangeHold(
+    tx: Prisma.TransactionClient,
+    r: {
+      vendorId: string;
+      replacementBranchId: string | null;
+      replacementOfferVariantId: string | null;
+    },
+    quantity: number,
+  ) {
+    if (!r.replacementBranchId || !r.replacementOfferVariantId) return;
+    const stock = await lockSweepOrCreateStockRow(
+      tx,
+      r.vendorId,
+      r.replacementBranchId,
+      r.replacementOfferVariantId,
+    );
+    await tx.branchStock.update({
+      where: { id: stock.id },
+      data: { reservedQuantity: { decrement: quantity } },
+    });
+  }
+
+  /**
+   * «رفض عند الاستلام» (POST vendors/:v/returns/refuse-at-counter): the
+   * piece brought is not this order's piece, or pieces are missing -
+   * nothing is taken, no stock moves, no money. A closed reason (+ a note
+   * for «سبب آخر»); the return becomes REJECTED with the usual 7-day dispute
+   * right; an exchange gives its replacement hold back. The owner or that
+   * branch's employee, at the allowed branch only.
+   */
+  async refuseAtCounter(
+    vendorId: string,
+    actorUserId: string,
+    correlationId: string,
+    dto: {
+      code: string;
+      receiving_branch_id: string;
+      reason_code: string;
+      note?: string;
+    },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const actor = await assertMayReceiveAt(
+        tx,
+        vendorId,
+        actorUserId,
+        dto.receiving_branch_id,
+      );
+      if (
+        !(COUNTER_REFUSAL_REASONS as readonly string[]).includes(
+          dto.reason_code,
+        )
+      ) {
+        throw new BadRequestException({
+          code: 'COUNTER_REFUSAL_REASON_INVALID',
+          message: 'Unknown refusal reason',
+        });
+      }
+      const reason = dto.reason_code as CounterRefusalReason;
+      // owner's correction: an employee refuses only a wrong piece or missing
+      // pieces; anything grey is received (damaged / used) for the owner
+      if (reason === 'OTHER' && actor.role !== 'OWNER') {
+        throw new ForbiddenException({
+          code: 'COUNTER_REFUSAL_OWNER_ONLY',
+          message:
+            'A branch employee refuses only a wrong piece or missing pieces - receive anything else for the owner to decide',
+        });
+      }
+      const note = cleanNote(
+        dto.note,
+        reason === 'OTHER',
+        'REFUSAL_NOTE_REQUIRED',
+      );
+      const r = await this.lockApprovedByCode(tx, vendorId, dto.code);
+      await assertNotOwnBranchOrder(
+        tx,
+        r.branchOrderItem.branchOrderId,
+        actorUserId,
+      );
+      assertAllowedBranch(r, dto.receiving_branch_id);
+      if (r.desiredOutcome === 'EXCHANGE') {
+        await this.releaseExchangeHold(tx, r, r.branchOrderItem.quantity);
+      }
+      const now = new Date();
+      const updated = await tx.return.update({
+        where: { id: r.id },
+        data: {
+          status: 'REJECTED',
+          rejectedAt: now,
+          disputeDeadlineAt: new Date(
+            now.getTime() + DISPUTE_WINDOW_DAYS * 86_400_000,
+          ),
+          counterRefusalReasonCode: reason,
+          counterRefusalNote: note,
+          counterRefusedAt: now,
+          counterRefusedByUserId: actorUserId,
+          counterRefusedByRole: actor.role,
+        },
       });
       await this.auditLog.record(
         {
           actorId: actorUserId,
           correlationId,
-          action: 'return.refund_processed',
+          action: 'return.refused_at_counter',
           entityType: 'Return',
           entityId: r.id,
-          afterState: { amount: amount.toNumber(), method },
+          beforeState: { status: 'APPROVED_AWAITING_DROPOFF' },
+          afterState: {
+            status: 'REJECTED',
+            reason_code: reason,
+            note,
+            role: actor.role,
+            branch_id: dto.receiving_branch_id,
+          },
+        },
+        tx,
+      );
+      await this.notifyCustomerForReturn(tx, r.id, 'return.rejected');
+      return {
+        id: updated.id,
+        status: updated.status,
+        reason_code: reason,
+        dispute_deadline_at: updated.disputeDeadlineAt,
+      };
+    });
+  }
+
+  /**
+   * The OWNER's decision on an inspected return with damaged / used pieces
+   * (AWAITING_OWNER_DECISION): accept fully, partly (an amount below the
+   * damaged pieces' value) or reject - a closed reason per decision, a note
+   * for «سبب آخر» (internal, never to the customer). The pieces the rule
+   * accepted stay accepted. More than nothing -> the refund is recorded as
+   * due; nothing -> REJECTED with the 7-day dispute right.
+   */
+  async ownerDecide(
+    vendorId: string,
+    branchId: string,
+    returnId: string,
+    actorUserId: string,
+    correlationId: string,
+    dto: {
+      decision: string;
+      reason_code: string;
+      note?: string;
+      amount?: number;
+    },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM returns WHERE id = ${returnId} FOR UPDATE`;
+      const r = await tx.return.findFirst({
+        where: {
+          id: returnId,
+          vendorId,
+          branchOrderItem: { branchOrder: { branchId } },
+        },
+        include: {
+          branchOrderItem: true,
+          unitInspections: true,
+        },
+      });
+      if (!r) {
+        throw new NotFoundException({
+          code: 'RETURN_NOT_FOUND',
+          message: 'Return not found for this branch',
+        });
+      }
+      const owner = await tx.vendorUser.findFirst({
+        where: {
+          userId: actorUserId,
+          vendorId,
+          status: 'ACTIVE',
+          role: 'OWNER',
+        },
+        select: { id: true },
+      });
+      if (!owner) {
+        throw new ForbiddenException({
+          code: 'RETURN_DECISION_OWNER_ONLY',
+          message: 'Only the store owner decides on a damaged or used piece',
+        });
+      }
+      await assertNotOwnReturn(tx, returnId, actorUserId);
+      if (r.status !== 'AWAITING_OWNER_DECISION') {
+        throw new ConflictException({
+          code: 'RETURN_NOT_AWAITING_OWNER',
+          message: 'This return is not waiting for the owner decision',
+        });
+      }
+      const decision = dto.decision as OwnerDecision;
+      const reasons = OWNER_REASONS_BY_DECISION[decision];
+      if (!reasons || !reasons.includes(dto.reason_code)) {
+        throw new BadRequestException({
+          code: 'OWNER_DECISION_REASON_INVALID',
+          message: 'This reason does not fit this decision',
+        });
+      }
+      const note = cleanNote(
+        dto.note,
+        dto.reason_code === 'OTHER',
+        'DECISION_NOTE_REQUIRED',
+      );
+      const damaged = r.unitInspections.filter(
+        (u) => u.condition === 'CUSTOMER_DAMAGE',
+      ).length;
+      const damagedValue = piecesAmount(r.branchOrderItem.unitPrice, damaged);
+      let granted = new Decimal(0);
+      if (decision === 'ACCEPT_FULL') granted = damagedValue;
+      if (decision === 'ACCEPT_PARTIAL') {
+        const a =
+          dto.amount === undefined || dto.amount === null
+            ? null
+            : new Decimal(dto.amount);
+        if (
+          !a ||
+          !a.isFinite() ||
+          a.decimalPlaces() > 2 ||
+          a.lessThanOrEqualTo(0) ||
+          a.greaterThanOrEqualTo(damagedValue)
+        ) {
+          throw new BadRequestException({
+            code: 'PARTIAL_AMOUNT_INVALID',
+            message: `A partial amount is more than 0 and less than ${damagedValue.toFixed(2)}`,
+            details: [{ max_exclusive: damagedValue.toNumber() }],
+          });
+        }
+        granted = a;
+      }
+      const now = new Date();
+      await tx.return.update({
+        where: { id: r.id },
+        data: {
+          ownerDecision: decision,
+          ownerDecisionReasonCode: dto.reason_code,
+          ownerDecisionNote: note,
+          ownerDecidedAt: now,
+          ownerDecidedByUserId: actorUserId,
+          ownerDecidedAmount: granted.toFixed(2),
+          // owner's correction: a refused piece stays the customer's and
+          // waits at the branch for her (never back to stock)
+          piecesReturnDueAt: decision === 'REJECT' && damaged > 0 ? now : null,
+        },
+      });
+      const refund = await this.recordRefund(
+        tx,
+        r.id,
+        { autoPieces: r.branchOrderItem.quantity - damaged, granted },
+        'STAFF',
+        actorUserId,
+        correlationId,
+      );
+      const updated = await tx.return.update({
+        where: { id: r.id },
+        data: refund
+          ? { status: 'REFUND_PROCESSING' }
+          : {
+              status: 'REJECTED',
+              rejectedAt: now,
+              disputeDeadlineAt: new Date(
+                now.getTime() + DISPUTE_WINDOW_DAYS * 86_400_000,
+              ),
+            },
+      });
+      await this.auditLog.record(
+        {
+          actorId: actorUserId,
+          correlationId,
+          action: 'return.owner_decided',
+          entityType: 'Return',
+          entityId: r.id,
+          beforeState: { status: 'AWAITING_OWNER_DECISION' },
+          afterState: {
+            status: updated.status,
+            decision,
+            reason_code: dto.reason_code,
+            note,
+            granted_for_damaged: granted.toNumber(),
+            damaged_pieces: damaged,
+            refund_amount: refund ? refund.amount.toNumber() : 0,
+            pieces_awaiting_collection: decision === 'REJECT' ? damaged : 0,
+          },
+        },
+        tx,
+      );
+      await this.notifyCustomerForReturn(
+        tx,
+        r.id,
+        decision === 'REJECT' && damaged > 0
+          ? 'return.piece_awaiting_collection'
+          : 'return.processed',
+      );
+      return withoutCode(returnDto(updated));
+    });
+  }
+
+  /**
+   * «بانتظار استلام المتسوقة للقطعة المرفوضة» -> the documented hand-back
+   * (POST vendors/:v/branches/:b/returns/:id/hand-back-pieces): the owner or
+   * that branch's employee gives the refused piece(s) back to the customer
+   * against HER return code (she shows it again - the store never reads it),
+   * at the branch that holds them, during its opening hours. No stock moves.
+   * Not while the platform reviews a dispute; handing the piece back to her
+   * closes a still-open dispute window (REJECTED -> REJECTED_CLOSED). Once.
+   */
+  async handBackPieces(
+    vendorId: string,
+    branchId: string,
+    returnId: string,
+    actorUserId: string,
+    actorRole: StoreRole,
+    correlationId: string,
+    dto: { code: string; note?: string },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM returns WHERE id = ${returnId} FOR UPDATE`;
+      const r = await tx.return.findFirst({
+        where: {
+          id: returnId,
+          vendorId,
+          branchOrderItem: { branchOrder: { branchId } },
+        },
+        include: { branchOrderItem: true },
+      });
+      if (!r) {
+        throw new NotFoundException({
+          code: 'RETURN_NOT_FOUND',
+          message: 'Return not found for this branch',
+        });
+      }
+      await assertNotOwnBranchOrder(
+        tx,
+        r.branchOrderItem.branchOrderId,
+        actorUserId,
+      );
+      if (!r.piecesReturnDueAt || r.piecesReturnedAt) {
+        throw new ConflictException({
+          code: 'NO_PIECES_TO_HAND_BACK',
+          message:
+            'No refused piece of this return is waiting for the customer',
+        });
+      }
+      // owner's rule (2026-11-26): while her dispute is open the piece stays
+      // held - only HER own explicit choice (from her page) lifts that; the
+      // store can never end her dispute by handing the piece back
+      const disputeOpen = isDisputeOpen(r, new Date());
+      if (disputeOpen && !r.piecesCollectionChosenAt) {
+        throw new ConflictException({
+          code: 'PIECES_HELD_DURING_DISPUTE',
+          message:
+            'Her dispute is open - the piece is handed back only after she chooses to collect it and end the dispute',
+        });
+      }
+      // the piece is where it was received
+      const heldAt = r.receivingBranchId ?? branchId;
+      if (heldAt !== branchId) {
+        throw new ConflictException({
+          code: 'RETURN_WRONG_BRANCH',
+          message: 'The refused piece is held at the branch that received it',
+          details: [{ allowed_branch_id: heldAt }],
+        });
+      }
+      await this.assertBranchOpenForReturns(tx, branchId);
+      if (!r.code || dto.code !== r.code) {
+        throw new ConflictException({
+          code: 'INVALID_RETURN_CODE',
+          message: 'This is not the code of this return',
+        });
+      }
+      const note = cleanNote(dto.note, false, 'RETURN_NOTE_TOO_LONG');
+      const now = new Date();
+      // the dispute closes here ONLY because she chose so (open + her choice)
+      const closesDispute = disputeOpen && !!r.piecesCollectionChosenAt;
+      const updated = await tx.return.update({
+        where: { id: r.id },
+        data: {
+          piecesReturnedAt: now,
+          piecesReturnedByUserId: actorUserId,
+          piecesReturnedByRole: actorRole,
+          piecesReturnNote: note,
+          ...(closesDispute ? { status: 'REJECTED_CLOSED' as const } : {}),
+        },
+      });
+      await this.auditLog.record(
+        {
+          actorId: actorUserId,
+          correlationId,
+          action: 'return.pieces_handed_back',
+          entityType: 'Return',
+          entityId: r.id,
+          beforeState: { status: r.status },
+          afterState: {
+            status: updated.status,
+            role: actorRole,
+            branch_id: branchId,
+            note,
+            dispute_closed: closesDispute,
+            dispute_closed_by: closesDispute ? 'CUSTOMER_CHOICE' : null,
+            customer_choice_at:
+              r.piecesCollectionChosenAt?.toISOString() ?? null,
+          },
+        },
+        tx,
+      );
+      await this.notifyCustomerForReturn(tx, r.id, 'return.processed');
+      return withoutCode(returnDto(updated));
+    });
+  }
+
+  /**
+   * «تم تسليمه نقداً» / «تم تنفيذ الاسترداد»: a recorded refund was really
+   * handed over (REFUND_PROCESSING -> REFUNDED), with who and when. A cash
+   * refund (COD_CASH): the owner or that branch's employee; an online one:
+   * the owner only (there is no payment gateway - she executes it herself).
+   * Never on one's own order. Once only.
+   */
+  async markRefundPaid(
+    vendorId: string,
+    branchId: string,
+    returnId: string,
+    actorUserId: string,
+    actorRole: StoreRole,
+    correlationId: string,
+    dto: { note?: string },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM returns WHERE id = ${returnId} FOR UPDATE`;
+      const r = await tx.return.findFirst({
+        where: {
+          id: returnId,
+          vendorId,
+          branchOrderItem: { branchOrder: { branchId } },
+        },
+        include: { refund: true, branchOrderItem: true },
+      });
+      if (!r) {
+        throw new NotFoundException({
+          code: 'RETURN_NOT_FOUND',
+          message: 'Return not found for this branch',
+        });
+      }
+      await assertNotOwnBranchOrder(
+        tx,
+        r.branchOrderItem.branchOrderId,
+        actorUserId,
+      );
+      if (r.status !== 'REFUND_PROCESSING' || !r.refund || r.refundPaidOutAt) {
+        throw new ConflictException({
+          code: 'RETURN_REFUND_NOT_DUE',
+          message: 'There is no recorded refund waiting to be handed over',
+        });
+      }
+      if (r.refund.method === 'ONLINE_GATEWAY' && actorRole !== 'OWNER') {
+        throw new ForbiddenException({
+          code: 'ONLINE_REFUND_OWNER_ONLY',
+          message: 'Only the store owner confirms an online refund',
+        });
+      }
+      const note = cleanNote(dto.note, false, 'RETURN_NOTE_TOO_LONG');
+      const now = new Date();
+      const updated = await tx.return.update({
+        where: { id: r.id },
+        data: {
+          status: 'REFUNDED',
+          refundPaidOutAt: now,
+          refundPaidOutByUserId: actorUserId,
+          refundPaidOutByRole: actorRole,
+          refundPaidOutNote: note,
+        },
+      });
+      await this.auditLog.record(
+        {
+          actorId: actorUserId,
+          correlationId,
+          action: 'return.refund_paid_out',
+          entityType: 'Return',
+          entityId: r.id,
+          beforeState: { status: 'REFUND_PROCESSING' },
+          afterState: {
+            status: 'REFUNDED',
+            amount: Number(r.refund.amount),
+            method: r.refund.method,
+            role: actorRole,
+            note,
+          },
         },
         tx,
       );
       await this.notifyCustomerForReturn(tx, r.id, 'return.refunded');
-
-      return redeemResultDto(finalReturn, null, {
-        amount: amount.toNumber(),
-        method,
-      });
+      return withoutCode(returnDto(updated));
     });
+  }
+
+  private async notifyOwnersForDecision(
+    tx: Prisma.TransactionClient,
+    vendorId: string,
+    branchId: string,
+    returnId: string,
+  ) {
+    const owners = await tx.vendorUser.findMany({
+      where: { vendorId, status: 'ACTIVE', role: 'OWNER' },
+      select: { userId: true },
+    });
+    for (const o of owners) {
+      await this.outbox.enqueue(
+        {
+          eventType: 'return.owner_decision_needed',
+          audience: 'STORE',
+          payload: {
+            return_id: returnId,
+            vendor_id: vendorId,
+            branch_id: branchId,
+            recipient_user_id: o.userId,
+          },
+        },
+        tx,
+      );
+    }
   }
 
   /**
@@ -1337,7 +2634,12 @@ export class ReturnsService {
       unitPrice: unknown;
     },
     order: { returnPolicySnapshotExchangeFeeIls: unknown },
-    itemCondition: 'RESELLABLE' | 'DAMAGED',
+    // «دورة الإرجاعات V1»: only the INTACT pieces go back to sellable stock
+    restockPieces: number,
+    received: Prisma.ReturnUpdateInput & {
+      itemCondition: 'RESELLABLE' | 'DAMAGED';
+    },
+    unitsAudit: Record<string, number>,
   ): Promise<
     [
       {
@@ -1352,7 +2654,8 @@ export class ReturnsService {
   > {
     const branchId = r.replacementBranchId!;
     const replacementVariantId = r.replacementOfferVariantId!;
-    const now = new Date();
+    const itemCondition = received.itemCondition;
+    const restock = restockPieces > 0;
 
     // Sprint 24 (FR-FAV-004): ONE batched call for both legs - never
     // two separate lockOffersWideForRestock-family calls in the same
@@ -1367,18 +2670,17 @@ export class ReturnsService {
     // RESELLABLE, with its own sibling branches, so it alone drives the
     // back-in-stock alert decision - the replacement leg carries no
     // siblings and never contributes to or triggers one.
-    const siblingBranches =
-      itemCondition === 'RESELLABLE'
-        ? await tx.storeBranch.findMany({
-            where: {
-              vendorId,
-              isPhysical: true,
-              archivedAt: null,
-              id: { not: branchId },
-            },
-            select: { id: true },
-          })
-        : [];
+    const siblingBranches = restock
+      ? await tx.storeBranch.findMany({
+          where: {
+            vendorId,
+            isPhysical: true,
+            archivedAt: null,
+            id: { not: branchId },
+          },
+          select: { id: true },
+        })
+      : [];
     const results = await lockOffersWideForRestock(tx, [
       {
         vendorId,
@@ -1387,13 +2689,13 @@ export class ReturnsService {
         quantityDelta: -item.quantity,
         reservedQuantityDelta: -item.quantity,
       },
-      ...(itemCondition === 'RESELLABLE'
+      ...(restock
         ? [
             {
               vendorId,
               branchId,
               offerVariantId: item.offerVariantId,
-              quantityDelta: item.quantity,
+              quantityDelta: restockPieces,
               siblingBranchIds: siblingBranches.map((b) => b.id),
             },
           ]
@@ -1413,22 +2715,24 @@ export class ReturnsService {
         reasonNote: `Return ${r.id} - replacement handed over`,
         returnId: r.id, // 2026-11-22: the stock log's reference
         actorId: actorUserId,
+        actorRole: received.receivedByRole as string,
       },
     });
 
-    if (itemCondition === 'RESELLABLE') {
+    if (restock) {
       const originalStock = results.get(`${branchId}:${item.offerVariantId}`)!;
       await tx.stockMovement.create({
         data: {
           vendorId,
           branchId,
           offerVariantId: item.offerVariantId,
-          quantityDelta: item.quantity,
+          quantityDelta: restockPieces,
           resultingQuantity: originalStock.targetStock.quantity,
           reason: 'RETURN_RESTOCK',
-          reasonNote: `Return ${r.id} - exchanged item received resellable`,
+          reasonNote: `Return ${r.id} - ${restockPieces} exchanged piece(s) received intact`,
           returnId: r.id, // 2026-11-22: the stock log's reference
           actorId: actorUserId,
+          actorRole: received.receivedByRole as string,
         },
       });
       if (originalStock.before === 0 && (originalStock.after ?? 0) > 0) {
@@ -1476,14 +2780,26 @@ export class ReturnsService {
 
     const finalReturn = await tx.return.update({
       where: { id: r.id },
-      data: {
-        status: 'EXCHANGED',
-        receivingBranchId: branchId,
-        receivedByUserId: actorUserId,
-        receivedAt: now,
-        itemCondition,
-      },
+      data: { ...received, status: 'EXCHANGED' },
     });
+    await this.auditLog.record(
+      {
+        actorId: actorUserId,
+        correlationId,
+        action: 'return.received',
+        entityType: 'Return',
+        entityId: r.id,
+        beforeState: { status: 'APPROVED_AWAITING_DROPOFF' },
+        afterState: {
+          receiving_branch_id: branchId,
+          item_condition: itemCondition,
+          role: received.receivedByRole as string,
+          units: unitsAudit,
+          needs_owner: false,
+        },
+      },
+      tx,
+    );
     await this.auditLog.record(
       {
         actorId: actorUserId,
@@ -1537,8 +2853,36 @@ export class ReturnsService {
       }
 
       let updated;
-      if (dto.decision === 'approve') {
-        await this.approveReturn(tx, r);
+      if (dto.decision === 'approve' && r.inspectedAt !== null) {
+        // «دورة الإرجاعات V1»: the piece is already in the store (the owner
+        // refused it after the inspection, the customer disputed) - the
+        // platform's approval grants the whole line, recorded as due (no
+        // new code: nothing more to hand in).
+        await this.recordRefund(
+          tx,
+          r.id,
+          null,
+          'PLATFORM',
+          adminUserId,
+          correlationId,
+        );
+        updated = await tx.return.update({
+          where: { id: returnId },
+          data: {
+            status: 'REFUND_PROCESSING',
+            escalationResolvedAt: new Date(),
+            escalationResolvedByUserId: adminUserId,
+            // refunded in full: the refused piece stays with the store, it is
+            // no longer waiting for the customer (never handed back yet -
+            // hand-back is blocked while ESCALATED)
+            piecesReturnDueAt: null,
+          },
+        });
+      } else if (dto.decision === 'approve') {
+        await this.approveReturn(tx, r, {
+          actorId: adminUserId,
+          correlationId,
+        });
         // TB-15: who resolved the escalation and when - recorded for an
         // approval too, in the same transaction as the decision (it was
         // recorded for a rejection only).

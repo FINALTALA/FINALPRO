@@ -1,5 +1,6 @@
 import { apiFetch, newIdempotencyKey } from "./api";
 import type { TimelineActor } from "./branchOrders";
+import "./returnsCycleText";
 
 // IX-P2 «لوحة إرجاعات الفرع» (2026-11-23): the returns board's data - the
 // read API (GET …/return-queue, one return, its timeline), the code preview
@@ -7,12 +8,13 @@ import type { TimelineActor } from "./branchOrders";
 // (PATCH …/returns/:id/decision, POST …/returns/redeem), unchanged.
 // No answer here ever carries the raw return code (IX-P1).
 
-export const RETURN_TABS = ["pending_decision", "awaiting_dropoff", "completed", "closed", "platform"] as const;
+// «دورة الإرجاعات V1»: + «بانتظار قرار المالكة», «استرداد مستحق»
+export const RETURN_TABS = ["pending_decision", "awaiting_dropoff", "awaiting_owner", "refund_due", "piece_pickup", "completed", "closed", "platform"] as const;
 export type ReturnTab = (typeof RETURN_TABS)[number];
 export type ReturnOutcome = "RETURN" | "EXCHANGE";
 
 export type ReturnMoney =
-  | { kind: "refund"; final: boolean; amount: number; method: "COD_CASH" | "ONLINE_GATEWAY" }
+  | { kind: "refund"; final: boolean; amount: number; method: "COD_CASH" | "ONLINE_GATEWAY"; paid?: boolean; paid_at?: string | null }
   | { kind: "exchange"; final: boolean; amount: number; direction: "COLLECT_CASH" | "REFUND_CASH" | "NONE" }
   | null;
 
@@ -24,8 +26,25 @@ export interface ReturnItem {
   color_hex: string | null;
   size_label: string | null;
   quantity?: number;
+  unit_price?: number;
   image_url: string | null;
 }
+
+/** «دورة الإرجاعات V1»: one piece's condition at the counter. */
+export const UNIT_CONDITIONS = ["INTACT", "MANUFACTURING_DEFECT", "WRONG_ITEM", "CUSTOMER_DAMAGE"] as const;
+export type UnitCondition = (typeof UNIT_CONDITIONS)[number];
+export const COUNTER_REFUSAL_REASONS = ["NOT_ORDER_ITEM", "PIECES_MISSING", "OTHER"] as const;
+export type CounterRefusalReason = (typeof COUNTER_REFUSAL_REASONS)[number];
+export const OWNER_DECISIONS = ["ACCEPT_FULL", "ACCEPT_PARTIAL", "REJECT"] as const;
+export type OwnerDecision = (typeof OWNER_DECISIONS)[number];
+/** The reasons that fit each decision (the server checks the same list). */
+export const OWNER_REASONS: Record<OwnerDecision, readonly string[]> = {
+  ACCEPT_FULL: ["DEFECT_CONFIRMED", "GOODWILL", "OTHER"],
+  ACCEPT_PARTIAL: ["USAGE_SIGNS", "CUSTOMER_DAMAGE", "MISSING_PARTS", "OTHER"],
+  REJECT: ["USAGE_SIGNS", "CUSTOMER_DAMAGE", "MISSING_PARTS", "OTHER"],
+};
+export const NOTE_MIN = 10;
+export const NOTE_MAX = 500;
 
 export interface ReturnRow {
   id: string;
@@ -43,6 +62,8 @@ export interface ReturnRow {
   customer_short: string | null;
   money: ReturnMoney;
   deadline: { kind: "escalation" | "code_expiry" | "dispute"; at: string } | null;
+  /** an exchange-only request waiting for its replacement (never a refund) */
+  awaiting_replacement?: boolean;
 }
 
 export interface ReturnPage {
@@ -70,6 +91,27 @@ export interface ReturnDetail extends ReturnRow {
   is_own_return: boolean;
   can_decide: boolean;
   receive_at: { any_branch: true } | { any_branch: false; branch_id: string | null; branch_name: string | null } | null;
+  // «دورة الإرجاعات V1»
+  allowed_branch: { id: string; name: string };
+  dropoff_deadline_at: string | null;
+  units: { index: number; condition: UnitCondition; restocked: boolean; note: string | null }[];
+  inspected: { at: string; role: string | null } | null;
+  owner_decision: { decision: OwnerDecision; reason_code: string | null; amount: number | null; at: string | null; note: string | null } | null;
+  counter_refusal: { reason_code: CounterRefusalReason | null; note: string | null; at: string; role: string | null } | null;
+  payout: { status: "DUE" | "PAID"; paid_at: string | null; role: string | null } | null;
+  exchange_fallback_reason: "REPLACEMENT_UNAVAILABLE" | "CUSTOMER_DAMAGE" | null;
+  damaged_pieces: number;
+  damaged_value: number;
+  can_owner_decide: boolean;
+  awaiting_owner_for_employee: boolean;
+  can_mark_paid: boolean;
+  online_needs_owner: boolean;
+  awaiting_replacement_since: string | null;
+  /** a refused piece waiting for the customer at the branch, then handed back */
+  pieces_return: { due_at: string; returned_at: string | null; role: string | null; note: string | null } | null;
+  dispute_open: boolean;
+  piece_collection_chosen_at: string | null;
+  can_hand_back: boolean;
 }
 
 export interface ReturnEvent {
@@ -82,6 +124,9 @@ export interface ReturnEvent {
   amount?: number | null;
   method?: string | null;
   direction?: string | null;
+  units?: Record<string, number> | null;
+  decision?: string | null;
+  reason_code?: string | null;
 }
 
 export interface ReturnPreview {
@@ -96,7 +141,11 @@ export interface ReturnPreview {
   receiving_branch: { id: string; name: string };
   allowed_branch: { id: string | null; name: string | null } | null;
   can_receive_here: boolean;
-  blocked_reason: "SELF_DECISION_FORBIDDEN" | "WRONG_BRANCH_FOR_EXCHANGE" | null;
+  blocked_reason: "SELF_DECISION_FORBIDDEN" | "WRONG_BRANCH_FOR_EXCHANGE" | "RETURN_WRONG_BRANCH" | "BRANCH_CLOSED_FOR_RETURNS" | "BRANCH_HOURS_NOT_SET" | null;
+  // «دورة الإرجاعات V1»: the counter inspects exactly this many pieces
+  quantity: number;
+  next_open_at: string | null;
+  can_refuse_here: boolean;
 }
 
 export interface RedeemResult {
@@ -106,6 +155,10 @@ export interface RedeemResult {
   received_at: string;
   item_condition: "RESELLABLE" | "DAMAGED";
   desired_outcome: ReturnOutcome;
+  // «دورة الإرجاعات V1»
+  units: { intact: number; manufacturing_defect: number; wrong_item: number; customer_damage: number } | null;
+  awaiting_owner: boolean;
+  refund_payout: "DUE" | null;
   settlement: { net_amount: number; direction: "COLLECT_CASH" | "REFUND_CASH" | "NONE" } | null;
   refund: { amount: number; method: "COD_CASH" | "ONLINE_GATEWAY" } | null;
 }
@@ -172,12 +225,44 @@ export function lookupReturn(vendorId: string, code: string, receivingBranchId: 
     body: { code, receiving_branch_id: receivingBranchId },
   });
 }
-/** The existing redemption (one transaction: receipt + stock + refund / exchange). */
-export function redeemReturn(vendorId: string, code: string, receivingBranchId: string, condition: "RESELLABLE" | "DAMAGED") {
+/** «دورة الإرجاعات V1»: the receipt with one inspection per piece (one transaction, final). */
+export function redeemReturn(vendorId: string, code: string, receivingBranchId: string, units: { condition: UnitCondition; note?: string }[]) {
   return apiFetch<RedeemResult>(`/vendors/${vendorId}/returns/redeem`, {
     method: "POST",
-    body: { code, receiving_branch_id: receivingBranchId, item_condition: condition },
+    body: { code, receiving_branch_id: receivingBranchId, units },
     idempotencyKey: newIdempotencyKey("return-redeem"),
+  });
+}
+/** «رفض عند الاستلام»: nothing is taken; the shopper keeps her right to dispute. */
+export function refuseAtCounter(vendorId: string, code: string, receivingBranchId: string, reason: CounterRefusalReason, note?: string) {
+  return apiFetch<{ id: string; status: string }>(`/vendors/${vendorId}/returns/refuse-at-counter`, {
+    method: "POST",
+    body: { code, receiving_branch_id: receivingBranchId, reason_code: reason, ...(note ? { note } : {}) },
+    idempotencyKey: newIdempotencyKey("return-refuse"),
+  });
+}
+/** The owner's decision on damaged / used pieces (owner only on the server too). */
+export function ownerDecideReturn(vendorId: string, branchId: string, id: string, body: { decision: OwnerDecision; reason_code: string; note?: string; amount?: number }) {
+  return apiFetch(`${base(vendorId, branchId)}/returns/${encodeURIComponent(id)}/owner-decision`, {
+    method: "POST",
+    body,
+    idempotencyKey: newIdempotencyKey("return-owner-decision"),
+  });
+}
+/** The documented hand-back of a refused piece, against the shopper's own code. */
+export function handBackPieces(vendorId: string, branchId: string, id: string, code: string, note?: string) {
+  return apiFetch(`${base(vendorId, branchId)}/returns/${encodeURIComponent(id)}/hand-back-pieces`, {
+    method: "POST",
+    body: { code, ...(note ? { note } : {}) },
+    idempotencyKey: newIdempotencyKey("return-hand-back"),
+  });
+}
+/** «تم تسليمه نقداً» / «تم تنفيذ الاسترداد» (an online one: the owner only, on the server too). */
+export function markRefundPaid(vendorId: string, branchId: string, id: string, note?: string) {
+  return apiFetch(`${base(vendorId, branchId)}/returns/${encodeURIComponent(id)}/refund-paid`, {
+    method: "POST",
+    body: note ? { note } : {},
+    idempotencyKey: newIdempotencyKey("return-refund-paid"),
   });
 }
 

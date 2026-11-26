@@ -1,5 +1,6 @@
 import { apiErrorMessage } from "./apiErrors";
 import { type Lang, registerTranslations, translate } from "./i18n";
+import "./returnsCycleText";
 
 // Sprint 21 (EPIC-RET): labels and words shared by every returns page
 // (customer / owner / staff / admin). TB-16.2: all of it in Arabic and
@@ -14,13 +15,14 @@ registerTranslations({
     "ret.status.REQUESTED": "قيد مراجعة المتجر",
     "ret.status.APPROVED_AWAITING_DROPOFF": "معتمد - بانتظار تسليم المنتج",
     "ret.status.RECEIVED": "تم استلام المنتج",
-    "ret.status.REFUND_PROCESSING": "جارٍ معالجة الاسترداد",
+    "ret.status.AWAITING_OWNER_DECISION": "استُلمت - بانتظار قرار المتجر",
+    "ret.status.REFUND_PROCESSING": "استرداد مستحق - بانتظار التسليم",
     "ret.status.REFUNDED": "تم الاسترداد",
     "ret.status.REJECTED": "مرفوض من المتجر",
     "ret.status.REJECTED_CLOSED": "مرفوض (أُغلق باب الاعتراض)",
     "ret.status.ESCALATED": "معلَّق - قيد مراجعة إدارة المنصة",
     "ret.status.ADMIN_REJECTED": "مرفوض نهائياً من إدارة المنصة",
-    "ret.status.EXPIRED": "انتهت صلاحية الكود",
+    "ret.status.EXPIRED": "انتهت مهلة التسليم",
     "ret.status.CANCELLED_BY_CUSTOMER": "ألغاه العميل",
     "ret.status.EXCHANGED": "تم التبديل",
     // Reasons and item condition
@@ -59,7 +61,7 @@ registerTranslations({
     "ret.detail.your_note": "ملاحظتك:",
     "ret.detail.code_hint.EXCHANGE":
       "- احضري بالمنتج القديم إلى الفرع المحدَّد لاستلام البديل. صالح حتى {date} (24 ساعة من الاعتماد).",
-    "ret.detail.code_hint.RETURN": "- سلّمي المنتج لأي فرع من فروع المتجر وأعطيه هذا الكود. صالح حتى {date}.",
+    "ret.detail.code_hint.RETURN": "- سلّمي القطعة في الفرع المذكور أدناه وأعطي الموظفة هذا الكود. صالح حتى {date}.",
     "ret.detail.rejection_reason": "سبب الرفض:",
     "ret.detail.dispute_until": "يمكنك الاعتراض حتى {date}.",
     "ret.detail.admin_rejected": "قررت إدارة المنصة رفض هذا الطلب نهائياً:",
@@ -71,7 +73,7 @@ registerTranslations({
     "ret.detail.refunded_cash": "استُردّ لك {amount} نقداً في الفرع.",
     "ret.detail.expired.EXCHANGE":
       "لم يُسلَّم المنتج خلال 24 ساعة من اعتماد الطلب، فانتهت صلاحية الكود وتحرَّر حجز البديل.",
-    "ret.detail.expired.RETURN": "لم يُسلَّم المنتج خلال 7 أيام من اعتماد الطلب، فانتهت صلاحية الكود.",
+    "ret.detail.expired.RETURN": "لم تُسلَّم القطعة قبل انتهاء مهلة التسليم، فانتهى الطلب ولا يمكن استلامه.",
     "ret.detail.cancel": "إلغاء طلب الإرجاع",
     "ret.detail.dispute": "الاعتراض على الرفض",
     // Request a return / exchange
@@ -107,7 +109,7 @@ registerTranslations({
     "ret.branch.confirm_reject": "تأكيد الرفض",
     // Redeem
     "ret.redeem.title": "استبدال كود إرجاع",
-    "ret.redeem.hint": "يمكن استلام إرجاع في أي فرع من فروع متجركم، بغض النظر عن الفرع الذي اعتمد الطلب أصلاً.",
+    "ret.redeem.hint": "يُستلم الإرجاع في فرع تنفيذ الطلب فقط، خلال ساعات عمله.",
     "ret.redeem.code_label": "كود الإرجاع (6 أرقام)",
     "ret.redeem.code_invalid": "الكود مكوَّن من 6 أرقام",
     "ret.redeem.branch_label": "الفرع المستلِم",
@@ -155,13 +157,14 @@ registerTranslations({
     "ret.status.REQUESTED": "Awaiting the store's review",
     "ret.status.APPROVED_AWAITING_DROPOFF": "Approved - awaiting drop-off",
     "ret.status.RECEIVED": "Item received",
-    "ret.status.REFUND_PROCESSING": "Refund in progress",
+    "ret.status.AWAITING_OWNER_DECISION": "Received - awaiting the store's decision",
+    "ret.status.REFUND_PROCESSING": "Refund due - not handed over yet",
     "ret.status.REFUNDED": "Refunded",
     "ret.status.REJECTED": "Rejected by the store",
     "ret.status.REJECTED_CLOSED": "Rejected (dispute window closed)",
     "ret.status.ESCALATED": "On hold - under platform review",
     "ret.status.ADMIN_REJECTED": "Finally rejected by the platform",
-    "ret.status.EXPIRED": "Code expired",
+    "ret.status.EXPIRED": "Drop-off deadline passed",
     "ret.status.CANCELLED_BY_CUSTOMER": "Cancelled by the customer",
     "ret.status.EXCHANGED": "Exchanged",
     "ret.reason.DAMAGED": "Damaged",
@@ -195,7 +198,7 @@ registerTranslations({
     "ret.detail.your_note": "Your note:",
     "ret.detail.code_hint.EXCHANGE":
       "- bring the original item to the assigned branch to collect the replacement. Valid until {date} (24 hours after approval).",
-    "ret.detail.code_hint.RETURN": "- hand the item to any of the store's branches with this code. Valid until {date}.",
+    "ret.detail.code_hint.RETURN": "- hand the piece in at the branch shown below and give the staff this code. Valid until {date}.",
     "ret.detail.rejection_reason": "Rejection reason:",
     "ret.detail.dispute_until": "You can dispute until {date}.",
     "ret.detail.admin_rejected": "The platform made a final decision to reject this request:",
@@ -207,7 +210,7 @@ registerTranslations({
     "ret.detail.refunded_cash": "You were refunded {amount} in cash at the branch.",
     "ret.detail.expired.EXCHANGE":
       "The item wasn't dropped off within 24 hours of approval, so the code expired and the replacement hold was released.",
-    "ret.detail.expired.RETURN": "The item wasn't dropped off within 7 days of approval, so the code expired.",
+    "ret.detail.expired.RETURN": "The piece wasn't handed in before the drop-off deadline, so the return ended and can no longer be received.",
     "ret.detail.cancel": "Cancel return request",
     "ret.detail.dispute": "Dispute the rejection",
     "ret.request.title": "Return or exchange request",
@@ -240,7 +243,7 @@ registerTranslations({
     "ret.branch.reject_placeholder": "Rejection reason (at least 10 characters)",
     "ret.branch.confirm_reject": "Confirm rejection",
     "ret.redeem.title": "Redeem a return code",
-    "ret.redeem.hint": "A return can be received at any of your branches, whichever branch approved it.",
+    "ret.redeem.hint": "A return is received only at the branch that fulfilled the order, during its opening hours.",
     "ret.redeem.code_label": "Return code (6 digits)",
     "ret.redeem.code_invalid": "The code has 6 digits",
     "ret.redeem.branch_label": "Receiving branch",

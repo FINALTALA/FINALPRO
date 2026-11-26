@@ -1,0 +1,80 @@
+/* «دورة الإرجاعات V1» (2026-11-26): the shopper's return page and request
+   page - same tokens as the rest of the app (--wz-*), logical properties only
+   (RTL / LTR), one column on a phone. */
+
+.sr-page { display: grid; gap: 14px; max-inline-size: 640px; }
+.sr-card {
+  padding: 16px; border-radius: 16px; background: #fff;
+  border: 1px solid var(--wz-line, #ece4de); display: grid; gap: 8px; min-inline-size: 0;
+}
+.sr-card-title { margin: 0; font-size: 1.02rem; font-weight: 800; color: var(--wz-ink, #2a1f22); }
+.sr-sub { margin: 4px 0 0; font-size: 0.92rem; font-weight: 700; color: var(--wz-ink, #2a1f22); }
+.sr-muted { color: var(--wz-muted, #6e625b); font-size: 0.88rem; margin: 0; }
+.sr-link { color: var(--wz-wine, #7a2236); font-weight: 700; font-size: 0.9rem; justify-self: start; }
+
+.sr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.sr-status {
+  display: inline-flex; align-items: center; min-block-size: 26px; padding: 0 10px; border-radius: 999px;
+  font-size: 0.82rem; font-weight: 700; background: var(--wz-sand-soft, #f4ece4); color: var(--wz-sand-ink, #6b4f3a);
+}
+.sr-status.is-done { background: #e3efe7; color: #245a3c; }
+.sr-status.is-closed { background: #f1ecea; color: #6e625b; }
+.sr-status.is-bad { background: #fbecea; color: #8a2b20; }
+
+/* the piece */
+.sr-item { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; align-items: center; }
+.sr-item-img img, .sr-item-ph { inline-size: 72px; block-size: 72px; border-radius: 12px; object-fit: cover; display: block; background: var(--wz-sand-soft, #f4ece4); }
+.sr-item-text { display: grid; gap: 4px; min-inline-size: 0; }
+.sr-item-title { font-weight: 700; overflow-wrap: anywhere; }
+.sr-item-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.86rem; color: var(--wz-muted, #6e625b); }
+.sr-swatch { display: inline-block; inline-size: 12px; block-size: 12px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.15); vertical-align: middle; margin-inline-end: 4px; }
+
+.sr-facts { margin: 0; display: grid; gap: 8px; }
+.sr-facts > div { display: grid; grid-template-columns: minmax(96px, auto) minmax(0, 1fr); gap: 8px; }
+.sr-facts dt { color: var(--wz-muted, #6e625b); font-size: 0.88rem; }
+.sr-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+.sr-amount { margin: 0; font-size: 1.25rem; font-weight: 800; color: var(--wz-wine, #7a2236); font-variant-numeric: tabular-nums; }
+.sr-deadline { margin: 0; font-size: 1.08rem; font-weight: 800; color: var(--wz-ink, #2a1f22); }
+
+/* the branch */
+.sr-branch-name { margin: 0; }
+.sr-open { margin: 0; justify-self: start; padding: 4px 10px; border-radius: 999px; font-size: 0.86rem; font-weight: 700; }
+.sr-open.is-open { background: #e3efe7; color: #245a3c; }
+.sr-open.is-closed { background: #f1ecea; color: #6e625b; }
+.sr-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.sr-days li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 4px 0; border-block-end: 1px dashed var(--wz-line, #ece4de); font-size: 0.9rem; }
+.sr-days li:last-child { border-block-end: 0; }
+.sr-days li.is-today { font-weight: 700; }
+.sr-periods { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-variant-numeric: tabular-nums; }
+.sr-periods .is-closed { color: var(--wz-muted, #6e625b); }
+.sr-periods .is-closed .sr-time { text-decoration: line-through; }
+.sr-periods .is-closed small { margin-inline-start: 4px; }
+
+/* the code */
+.sr-warning {
+  margin: 0; padding: 10px 12px; border-radius: 12px; font-size: 0.9rem;
+  background: #fff6e5; color: #6b4a10; border: 1px solid #f0dcae;
+}
+
+/* the receipt */
+.sr-units { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sr-units li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 10px; padding: 8px 10px; border-radius: 10px; background: var(--wz-sand-soft, #f4ece4); }
+.sr-result { font-weight: 700; }
+.sr-result.is-accepted { color: #245a3c; }
+.sr-result.is-accepted_partly { color: #6b4a10; }
+.sr-result.is-not_accepted { color: #8a2b20; }
+.sr-result.is-under_review { color: var(--wz-muted, #6e625b); }
+.sr-note { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--wz-sand-soft, #f4ece4); color: var(--wz-sand-ink, #6b4f3a); font-size: 0.9rem; }
+
+.sr-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* the store's return policy: the fixed rules, as a list */
+.sst-rules { margin: 0 0 12px; padding-inline-start: 18px; display: grid; gap: 4px; font-size: 0.92rem; line-height: 1.6; }
+
+@media (max-width: 480px) {
+  .sr-card { padding: 14px; }
+  .sr-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sr-item { grid-template-columns: 60px minmax(0, 1fr); }
+  .sr-item-img img, .sr-item-ph { inline-size: 60px; block-size: 60px; }
+}

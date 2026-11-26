@@ -249,6 +249,10 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   // catalog" bucket as the delivery-zone fee/enabled endpoint above.
   'GET vendors/:vendorId/branches/:branchId/minimum-order',
   'PUT vendors/:vendorId/branches/:branchId/minimum-order',
+  // «دورة الإرجاعات V1»: the branch address (store configuration, same
+  // bucket as minimum-order above).
+  'GET vendors/:vendorId/branches/:branchId/address',
+  'PUT vendors/:vendorId/branches/:branchId/address',
   'GET vendors/:vendorId/delivery-zones/:region/minimum-order',
   'PUT vendors/:vendorId/delivery-zones/:region/minimum-order',
   'POST vendors/:vendorId/pickup-points',
@@ -308,6 +312,12 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/return-queue/:returnId/timeline',
   'GET vendors/:vendorId/return-queue',
   'POST vendors/:vendorId/returns/lookup',
+  // «دورة الإرجاعات V1»: finishing an EXISTING return (refusal at the
+  // counter, the owner's decision, the refund hand-over) - same bucket.
+  'POST vendors/:vendorId/returns/refuse-at-counter',
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/owner-decision',
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/refund-paid',
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/hand-back-pieces',
   // Sprint 23: a public, unguarded read (ReviewReadsController) - "every
   // read" stays ALLOW, same bucket as every other GET above. A
   // suspended store's past reviews must stay visible either way.

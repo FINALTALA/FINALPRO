@@ -63,6 +63,8 @@ export const BRANCH_ARCHIVED_DENY_ROUTES: readonly string[] = [
   // Sprint 20b: a branch setting, same reasoning as operating-hours
   // above - pointless (and blocked) once the branch is retired.
   'PUT vendors/:vendorId/branches/:branchId/minimum-order',
+  // «دورة الإرجاعات V1»: the branch address - a setting, same reasoning.
+  'PUT vendors/:vendorId/branches/:branchId/address',
   // PD-5.1.
   'PUT vendors/:vendorId/branches/:branchId/delivery-lead-time',
   // Barcodes and in-store sales (2026-11-20): selling at an archived branch
@@ -130,4 +132,10 @@ export const BRANCH_ARCHIVED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/branches/:branchId/return-queue',
   'GET vendors/:vendorId/branches/:branchId/return-queue/:returnId',
   'GET vendors/:vendorId/branches/:branchId/return-queue/:returnId/timeline',
+  // «دورة الإرجاعات V1»: finishing an existing return (the owner's decision,
+  // the refund hand-over) - same «let it finish» reasoning; the address read.
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/owner-decision',
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/refund-paid',
+  'POST vendors/:vendorId/branches/:branchId/returns/:returnId/hand-back-pieces',
+  'GET vendors/:vendorId/branches/:branchId/address',
 ];

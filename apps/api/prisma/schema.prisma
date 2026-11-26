@@ -907,6 +907,9 @@ model StoreBranch {
   /// window starts - a window closer than this is not offered or bookable
   /// (delivery-calendar.util.ts). Owner-set; 0 = only windows not started yet.
   deliveryLeadMinutes  Int                      @default(0)
+  /// «دورة الإرجاعات V1»: the street address shown to a customer who
+  /// returns a piece here (owner-written, <= 200 chars, CHECK in SQL).
+  addressText          String?
 
   vendorUsers              VendorUser[]
   staffInvites             StaffInvite[]
@@ -1336,6 +1339,15 @@ enum NotificationType {
   /// (72h without a store decision, or a customer dispute) - to the
   /// RETURN_ESCALATION subscribers (else every active administrator).
   RETURN_ESCALATION_ALERT
+  /// «دورة الإرجاعات V1» (2026-11-26): to the customer - the drop-off
+  /// deadline of an approved return is close (once per return).
+  RETURN_DROPOFF_REMINDER
+  /// to the customer - her return was inspected / decided: open the receipt.
+  RETURN_PROCESSED
+  /// to the store owner(s) - an inspected return needs her decision.
+  RETURN_OWNER_DECISION_NEEDED
+  /// to the customer - a piece the owner refused waits for her at the branch.
+  RETURN_PIECE_AWAITING_COLLECTION
   /// TB-15: to the store (active owners + active employees of the
   /// order's branch, resolved when the relay sends): the platform's
   /// final decision on an escalated return, and a customer cancelling
@@ -3566,6 +3578,14 @@ enum ReturnStatus {
   REQUESTED
   APPROVED_AWAITING_DROPOFF
   RECEIVED
+  /// «دورة الإرجاعات V1»: received and inspected piece by piece; at least
+  /// one piece was damaged / used by the customer, so the OWNER alone
+  /// decides (accept fully, partly, or reject). No refund row exists yet.
+  AWAITING_OWNER_DECISION
+  /// Since «دورة الإرجاعات V1»: the refund is RECORDED (BranchOrderRefund
+  /// row) but not yet handed over / executed - «استرداد نقدي مستحق» for
+  /// COD_CASH. REFUNDED only once a member confirms the hand-over
+  /// (refundPaidOut* fields).
   REFUND_PROCESSING
   REFUNDED
   /// Store rejected - still within the customer's dispute window.
@@ -3715,7 +3735,66 @@ model Return {
   receivingBranch   StoreBranch?         @relation("ReturnReceivingBranch", fields: [vendorId, receivingBranchId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
   receivedByUserId  String?
   receivedAt        DateTime?
+  /// Before «دورة الإرجاعات V1»: the ONE condition of the whole line. Since
+  /// then a summary of the per-piece inspection (RESELLABLE only when every
+  /// piece went back to stock) - the pieces themselves are in unitInspections.
   itemCondition     ReturnItemCondition?
+
+  // ---- «دورة الإرجاعات V1» (2026-11-26) ----
+  /// The last moment the piece may be handed in: 14 days from delivery /
+  /// pickup (the effective window), fixed at submit. codeExpiresAt follows it.
+  dropoffDeadlineAt     DateTime?
+  dropoffReminderSentAt DateTime?
+  /// OWNER | BRANCH_EMPLOYEE at receipt (CHECK in migration SQL).
+  receivedByRole        String?
+  /// When / by whom the pieces were inspected (= the receipt); set once.
+  inspectedAt           DateTime?
+  inspectedByUserId     String?
+  inspectedByRole       String?
+  /// The piece-by-piece inspection at the counter (immutable rows).
+  unitInspections       ReturnUnitInspection[]
+  /// The owner's decision on damaged / used pieces (AWAITING_OWNER_DECISION).
+  /// reason code: closed list (CHECK); the note is INTERNAL - never to the customer.
+  ownerDecision           ReturnOwnerDecision?
+  ownerDecisionReasonCode String?
+  ownerDecisionNote       String?
+  ownerDecidedAt          DateTime?
+  ownerDecidedByUserId    String?
+  /// What the owner granted for the damaged pieces (0 for REJECT).
+  ownerDecidedAmount      Decimal? @db.Decimal(10, 2)
+  /// «رفض عند الاستلام»: the counter refused the piece(s) - nothing taken,
+  /// nothing refunded; the customer keeps her right to dispute (REJECTED).
+  counterRefusalReasonCode String?
+  counterRefusalNote       String?
+  counterRefusedAt         DateTime?
+  counterRefusedByUserId   String?
+  counterRefusedByRole     String?
+  /// The recorded refund actually handed over / executed (REFUNDED).
+  refundPaidOutAt          DateTime?
+  refundPaidOutByUserId    String?
+  refundPaidOutByRole      String?
+  refundPaidOutNote        String?
+  /// An exchange that became a refund: REPLACEMENT_UNAVAILABLE (at approval)
+  /// or CUSTOMER_DAMAGE (at inspection). CHECK in migration SQL.
+  exchangeFallbackReason   String?
+  /// «دورة الإرجاعات V1» follow-up: pieces the OWNER rejected stay the
+  /// customer's - never back to stock - and wait at the branch for her
+  /// («بانتظار استلام المتسوقة للقطعة المرفوضة») until a member hands them
+  /// back against her return code (documented: who, role, when, note).
+  piecesReturnDueAt        DateTime?
+  piecesReturnedAt         DateTime?
+  piecesReturnedByUserId   String?
+  piecesReturnedByRole     String?
+  piecesReturnNote         String?
+  /// The CUSTOMER's own explicit choice «سأستلم القطعة وأُنهي الاعتراض»
+  /// (from her page only). While her dispute is open (REJECTED within its
+  /// window, or ESCALATED) the hand-back is blocked until she chooses; the
+  /// dispute closes only at the hand-back with her code.
+  piecesCollectionChosenAt DateTime?
+  /// An exchange-only store with no replacement in stock: the request waits
+  /// (for the replacement / the store's decision) - never turned into a
+  /// refund, never auto-escalated while waiting.
+  awaitingReplacementAt    DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -3747,6 +3826,42 @@ model Return {
   /// lockBranchOperationalStatus, same query shape this index targets.
   @@index([replacementBranchId, status])
   @@map("returns")
+}
+
+/// «دورة الإرجاعات V1»: the condition of ONE inspected piece.
+/// INTACT -> back to sellable stock, full refund; MANUFACTURING_DEFECT /
+/// WRONG_ITEM -> full refund, never back to sellable stock; CUSTOMER_DAMAGE
+/// (damaged or used) -> never back to stock, the owner decides the amount.
+enum ReturnUnitCondition {
+  INTACT
+  MANUFACTURING_DEFECT
+  WRONG_ITEM
+  CUSTOMER_DAMAGE
+}
+
+enum ReturnOwnerDecision {
+  ACCEPT_FULL
+  ACCEPT_PARTIAL
+  REJECT
+}
+
+/// «دورة الإرجاعات V1»: one row per piece of the returned line, written once
+/// at the counter (unitIndex 1..quantity) and never changed or deleted (a
+/// trigger in migration SQL refuses UPDATE / DELETE). The note is internal.
+model ReturnUnitInspection {
+  id              String              @id @default(uuid())
+  returnId        String
+  return          Return              @relation(fields: [returnId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  unitIndex       Int
+  condition       ReturnUnitCondition
+  note            String?
+  restocked       Boolean
+  inspectedById   String
+  inspectedByRole String
+  createdAt       DateTime            @default(now())
+
+  @@unique([returnId, unitIndex])
+  @@map("return_unit_inspections")
 }
 
 /// Sprint 21b (PDR §3.5): the EXCHANGE outcome's own immutable ledger -

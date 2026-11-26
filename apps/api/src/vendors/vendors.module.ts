@@ -3,6 +3,7 @@ import { TaxonomyModule } from '../taxonomy/taxonomy.module';
 import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { IdempotencyModule } from '../common/idempotency/idempotency.module';
+import { BranchAddressController } from './branch-address.controller';
 import { BranchClosuresController } from './branch-closures.controller';
 import { BranchMinimumOrderController } from './branch-minimum-order.controller';
 import { BranchOperatingHoursController } from './branch-operating-hours.controller';
@@ -32,6 +33,7 @@ import { VendorsController } from './vendors.controller';
     BranchOperatingHoursController,
     BranchClosuresController,
     BranchMinimumOrderController,
+    BranchAddressController,
     DeliveryZoneMinimumOrderController,
     ReturnPolicyController,
     StaffController,

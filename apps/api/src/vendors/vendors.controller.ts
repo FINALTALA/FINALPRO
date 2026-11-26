@@ -36,6 +36,7 @@ import { lockBranchOperationalStatus } from '../common/branch-operational-lock.u
 import { IdempotencyCompletionService } from '../common/idempotency/idempotency-completion.service';
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { generateVendorSlug } from '../common/slug.util';
+import { RETURN_WINDOW_DAYS } from '../returns/return-cycle.rules';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateNewBranchDto } from './dto/create-new-branch.dto';
 import { CreatePickupPointDto } from './dto/create-pickup-point.dto';
@@ -248,13 +249,13 @@ export class VendorsController {
           storeType: dto.store_type,
           returnsEnabled: returnPolicy.mode !== 'NO_RETURN',
           returnMode: returnPolicy.mode,
+          // «دورة الإرجاعات V1»: the window is 14 days and returning in the
+          // branch is free - whatever the request said.
           returnWindowDays:
-            returnPolicy.mode !== 'NO_RETURN'
-              ? returnPolicy.window_days!
-              : null,
+            returnPolicy.mode !== 'NO_RETURN' ? RETURN_WINDOW_DAYS : null,
           returnFeeIls:
             returnPolicy.mode === 'REFUND_ONLY' || returnPolicy.mode === 'BOTH'
-              ? returnPolicy.fee_ils!
+              ? 0
               : null,
           exchangeFeeIls:
             returnPolicy.mode === 'EXCHANGE_ONLY' ||

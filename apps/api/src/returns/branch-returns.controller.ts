@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   Patch,
+  Post,
   Req,
   UseGuards,
   UseInterceptors,
@@ -17,6 +19,13 @@ import {
 import { VendorMembershipGuard } from '../auth/vendor-membership.guard';
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { ReturnDecisionDto } from './dto/return-decision.dto';
+import {
+  HandBackPiecesDto,
+  OwnerReturnDecisionDto,
+  RefundPaidDto,
+} from './dto/owner-return-decision.dto';
+import { RequireVendorRole } from '../auth/vendor-role.decorator';
+import { Throttle } from '@nestjs/throttler';
 import { OrderActorContextInterceptor } from '../orders/order-actor-context.interceptor';
 import { ReturnsService } from './returns.service';
 
@@ -57,6 +66,87 @@ export class BranchReturnsController {
       branchId,
       returnId,
       user.id,
+      req.correlationId,
+      dto,
+    );
+  }
+
+  /**
+   * «دورة الإرجاعات V1»: the OWNER's decision on an inspected return with
+   * damaged / used pieces (accept fully / partly / reject). Owner only here
+   * AND in the service.
+   */
+  @Post(':returnId/owner-decision')
+  @HttpCode(200)
+  @RequireVendorRole('OWNER')
+  @UseInterceptors(IdempotencyInterceptor)
+  async ownerDecision(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('returnId') returnId: string,
+    @Body() dto: OwnerReturnDecisionDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.returns.ownerDecide(
+      vendorId,
+      branchId,
+      returnId,
+      user.id,
+      req.correlationId,
+      dto,
+    );
+  }
+
+  /**
+   * «بانتظار استلام المتسوقة للقطعة المرفوضة» -> handed back, documented:
+   * the owner or this branch's employee, against the customer's own code.
+   */
+  @Post(':returnId/hand-back-pieces')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(IdempotencyInterceptor)
+  async handBackPieces(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('returnId') returnId: string,
+    @Body() dto: HandBackPiecesDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.returns.handBackPieces(
+      vendorId,
+      branchId,
+      returnId,
+      user.id,
+      req.vendorMembership!.role as 'OWNER' | 'BRANCH_EMPLOYEE',
+      req.correlationId,
+      dto,
+    );
+  }
+
+  /**
+   * «تم تسليمه نقداً» / «تم تنفيذ الاسترداد»: a recorded refund was handed
+   * over. Cash: the owner or this branch's employee (the guard keeps an
+   * employee on her own branch); online: the owner only (the service).
+   */
+  @Post(':returnId/refund-paid')
+  @HttpCode(200)
+  @UseInterceptors(IdempotencyInterceptor)
+  async refundPaid(
+    @Param('vendorId') vendorId: string,
+    @Param('branchId') branchId: string,
+    @Param('returnId') returnId: string,
+    @Body() dto: RefundPaidDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.returns.markRefundPaid(
+      vendorId,
+      branchId,
+      returnId,
+      user.id,
+      req.vendorMembership!.role as 'OWNER' | 'BRANCH_EMPLOYEE',
       req.correlationId,
       dto,
     );
