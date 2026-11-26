@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { roundIls, toDecimal } from '../offers/pricing/effective-price.util';
+import { RETURN_WINDOW_DAYS, effectiveWindowDays } from './return-cycle.rules';
 
 /**
  * Sprint 21 (PDR-030/031, EPIC-RET). Two pure, DB-free halves of the
@@ -46,12 +47,21 @@ export interface ReturnPolicySnapshot {
 export function buildReturnPolicySnapshot(
   vendor: VendorReturnPolicySource,
 ): ReturnPolicySnapshot {
+  // «دورة الإرجاعات V1»: 14 days and a free in-branch return, whatever an
+  // older live policy row still says (the migration aligned them too).
+  const returns = vendor.returnsEnabled && vendor.returnMode !== 'NO_RETURN';
   return {
     returnPolicySnapshotEnabled: vendor.returnsEnabled,
     returnPolicySnapshotMode: vendor.returnMode,
-    returnPolicySnapshotWindowDays: vendor.returnWindowDays,
+    returnPolicySnapshotWindowDays: returns
+      ? Math.max(vendor.returnWindowDays ?? 0, RETURN_WINDOW_DAYS)
+      : vendor.returnWindowDays,
     returnPolicySnapshotFeeIls:
-      vendor.returnFeeIls != null ? toDecimal(vendor.returnFeeIls) : null,
+      vendor.returnFeeIls != null
+        ? returns
+          ? new Decimal(0)
+          : toDecimal(vendor.returnFeeIls)
+        : null,
     returnPolicySnapshotExchangeFeeIls:
       vendor.exchangeFeeIls != null ? toDecimal(vendor.exchangeFeeIls) : null,
     returnPolicySnapshotVersion: vendor.returnPolicyUpdatedAt,
@@ -161,19 +171,11 @@ export function checkReturnEligibility(
     return { eligible: false, reasonCode: 'COD_NOT_COLLECTED' };
   }
 
-  if (order.returnPolicySnapshotWindowDays === null) {
-    // REFUND_ONLY/BOTH always carries a window per the DTO that wrote
-    // this snapshot - null here means the data is malformed, treat as
-    // expired (fail closed, never fail open on a missing number).
-    return {
-      eligible: false,
-      reasonCode: 'WINDOW_EXPIRED',
-      windowAnchor,
-    };
-  }
+  // «دورة الإرجاعات V1»: the effective window - 14 days, never shorter than
+  // the order's own snapshot (an older order keeps a longer one).
   const windowExpiresAt = new Date(
     windowAnchor.getTime() +
-      order.returnPolicySnapshotWindowDays * 24 * 60 * 60 * 1000,
+      effectiveWindowDays(order.returnPolicySnapshotWindowDays) * 86_400_000,
   );
   if (now > windowExpiresAt) {
     return {
@@ -188,7 +190,8 @@ export function checkReturnEligibility(
 }
 
 /**
- * max(0, item_total - fee) - never negative, the customer never owes
+ * item_total (since «دورة الإرجاعات V1» no return fee is deducted; before
+ * it: max(0, item_total - fee)) - never negative, the customer never owes
  * a difference. item_total uses the ORIGINAL snapshotted unitPrice x
  * quantity (full line, no partial-quantity returns this sprint - same
  * documented scope decision as item cancellation). No delivery-fee
@@ -198,13 +201,13 @@ export function checkReturnEligibility(
 export function computeReturnRefundAmount(
   itemUnitPrice: unknown,
   itemQuantity: number,
-  snapshottedFeeIls: unknown,
+  // «دورة الإرجاعات V1»: returning in the branch is free - an older order's
+  // snapshotted fee is waived. Kept as a parameter for its callers.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _snapshottedFeeIls?: unknown,
 ): Decimal {
   const itemTotal = toDecimal(itemUnitPrice).times(itemQuantity);
-  const fee =
-    snapshottedFeeIls != null ? toDecimal(snapshottedFeeIls) : new Decimal(0);
-  const amount = itemTotal.minus(fee);
-  return roundIls(amount.isNegative() ? new Decimal(0) : amount);
+  return roundIls(itemTotal.isNegative() ? new Decimal(0) : itemTotal);
 }
 
 export interface ExchangeSettlementCalculation {

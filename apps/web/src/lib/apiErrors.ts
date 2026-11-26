@@ -54,8 +54,109 @@ export const API_ERROR_TEXT: Record<string, Text> = {
     en: "This code is invalid, already used, or expired.",
   },
   RETURN_CODE_EXPIRED: {
-    ar: "انتهت صلاحية هذا الكود (7 أيام من الاعتماد).",
-    en: "This code has expired (7 days after approval).",
+    ar: "انتهت مهلة تسليم هذا الإرجاع، فلا يمكن استلامه.",
+    en: "This return's drop-off deadline has passed, so it can't be received.",
+  },
+  // «دورة الإرجاعات V1»
+  BRANCH_HOURS_NOT_SET: {
+    ar: "لم تُضبط ساعات عمل هذا الفرع، فلا يستقبل الإرجاعات حتى تضبطها المالكة.",
+    en: "This branch has no opening hours yet, so it doesn't receive returns until the owner sets them.",
+  },
+  COUNTER_REFUSAL_OWNER_ONLY: {
+    ar: "تستطيعين الرفض فقط لقطعة خاطئة أو قطع ناقصة. غير ذلك: استلمي القطعة لتقرّر المالكة.",
+    en: "You can refuse only a wrong piece or missing pieces. Otherwise receive it for the owner to decide.",
+  },
+  NO_PIECES_TO_HAND_BACK: {
+    ar: "لا توجد قطعة مرفوضة بانتظار المتسوقة. حدّثي الصفحة.",
+    en: "No refused piece is waiting for the shopper. Refresh the page.",
+  },
+  PIECES_HELD_DURING_DISPUTE: {
+    ar: "اعتراض المتسوقة مفتوح: لا تُسلَّم القطعة حتى تختار هي من صفحتها استلامها وإنهاء الاعتراض.",
+    en: "The shopper's dispute is open: the piece is handed back only after she chooses, on her page, to collect it and end the dispute.",
+  },
+  DISPUTE_ENDED_BY_CHOICE: {
+    ar: "اخترتِ استلام القطعة وإنهاء الاعتراض.",
+    en: "You chose to collect the piece and end the dispute.",
+  },
+  NO_OPEN_DISPUTE: {
+    ar: "لا يوجد اعتراض مفتوح - يمكنك استلام القطعة بالرمز.",
+    en: "There is no open dispute - you can collect the piece with the code.",
+  },
+  RETURN_WRONG_BRANCH: {
+    ar: "هذا الإرجاع يُستلم في فرع تنفيذ الطلب فقط.",
+    en: "This return is received only at the branch that fulfilled the order.",
+  },
+  BRANCH_CLOSED_FOR_RETURNS: {
+    ar: "الفرع مغلق الآن. يُستلم الإرجاع خلال ساعات العمل فقط.",
+    en: "The branch is closed now. Returns are received during opening hours only.",
+  },
+  RETURN_UNITS_MISMATCH: {
+    ar: "عدد القطع المفحوصة لا يطابق عدد قطع الإرجاع.",
+    en: "The number of checked pieces doesn't match the return.",
+  },
+  RETURN_UNIT_CONDITION_INVALID: {
+    ar: "حالة القطعة غير معروفة.",
+    en: "Unknown piece condition.",
+  },
+  DAMAGE_NOTE_REQUIRED: {
+    ar: "صفي حالة القطعة التالفة أو المستعملة (10 أحرف على الأقل).",
+    en: "Describe the damaged or used piece (at least 10 characters).",
+  },
+  REFUSAL_NOTE_REQUIRED: {
+    ar: "اكتبي ملاحظة لـ«سبب آخر» (10 أحرف على الأقل).",
+    en: "Write a note for «Other reason» (at least 10 characters).",
+  },
+  DECISION_NOTE_REQUIRED: {
+    ar: "اكتبي ملاحظة لـ«سبب آخر» (10 أحرف على الأقل).",
+    en: "Write a note for «Other reason» (at least 10 characters).",
+  },
+  RETURN_NOTE_TOO_LONG: {
+    ar: "الملاحظة 500 حرف على الأكثر.",
+    en: "A note is at most 500 characters.",
+  },
+  COUNTER_REFUSAL_REASON_INVALID: {
+    ar: "اختاري سبب الرفض من القائمة.",
+    en: "Choose the refusal reason from the list.",
+  },
+  RETURN_DECISION_OWNER_ONLY: {
+    ar: "القرار في القطع التالفة أو المستعملة للمالكة فقط.",
+    en: "Only the owner decides on damaged or used pieces.",
+  },
+  RETURN_NOT_AWAITING_OWNER: {
+    ar: "هذا الإرجاع لم يعد ينتظر قرار المالكة. حدّثي الصفحة.",
+    en: "This return no longer awaits the owner's decision. Refresh the page.",
+  },
+  OWNER_DECISION_REASON_INVALID: {
+    ar: "هذا السبب لا يناسب القرار المختار.",
+    en: "This reason doesn't fit the chosen decision.",
+  },
+  PARTIAL_AMOUNT_INVALID: {
+    ar: "المبلغ الجزئي يجب أن يكون أكبر من 0 وأقل من قيمة القطع التالفة.",
+    en: "A partial amount is above 0 and below the damaged pieces' value.",
+  },
+  RETURN_REFUND_NOT_DUE: {
+    ar: "لا يوجد استرداد مستحق لهذا الإرجاع. حدّثي الصفحة.",
+    en: "There is no refund due for this return. Refresh the page.",
+  },
+  ONLINE_REFUND_OWNER_ONLY: {
+    ar: "الاسترداد الإلكتروني تؤكّده المالكة فقط.",
+    en: "Only the owner confirms an online refund.",
+  },
+  RETURN_BRANCH_NOT_PHYSICAL: {
+    ar: "نُفّذ هذا الطلب من فرع أونلاين بلا محل، فلا يوجد فرع يستلم الإرجاع.",
+    en: "This order came from an online-only branch, so no branch can receive the return.",
+  },
+  RETURN_BRANCH_UNAVAILABLE: {
+    ar: "الفرع الذي نفّذ الطلب لم يعد يعمل.",
+    en: "The branch that fulfilled the order no longer operates.",
+  },
+  RETURN_ALREADY_INSPECTED: {
+    ar: "فُحصت هذه القطعة من قبل في إرجاع سابق.",
+    en: "This piece was already checked in an earlier return.",
+  },
+  REPLACEMENT_BRANCH_MUST_BE_ORDER_BRANCH: {
+    ar: "يتم التبديل في فرع تنفيذ الطلب فقط.",
+    en: "An exchange happens only at the branch that fulfilled the order.",
   },
   // IX-P1 / IX-P2: an employee receives a return only at her own branch
   RECEIVING_BRANCH_NOT_ASSIGNED: {

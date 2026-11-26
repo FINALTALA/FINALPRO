@@ -13,12 +13,19 @@ import {
   SIZE_GUIDE_SNAPSHOT_SELECT,
   sizeGuideSnapshotDto,
 } from '../size-guides/size-guide-snapshot';
-import {
-  computeExchangeSettlement,
-  computeReturnRefundAmount,
-} from './return-policy.util';
+import { loadOpeningStates } from '../common/branch-opening.util';
+import { piecesAmount } from './return-cycle.rules';
 import { ESCALATION_TIMEOUT_HOURS } from './return-sweep.service';
-import { assertMayReceiveAt } from './returns.service';
+import { assertMayReceiveAt, isDisputeOpen } from './returns.service';
+import {
+  RETURN_VIEW_INCLUDE,
+  allowedBranchId,
+  itemView,
+  moneyView,
+  numOrNull,
+  replacementView,
+  variantImages,
+} from './return-views';
 
 /**
  * IX-P2 «لوحة إرجاعات الفرع» (2026-11-23): the branch's returns board -
@@ -38,6 +45,9 @@ import { assertMayReceiveAt } from './returns.service';
 export const RETURN_QUEUE_TABS = [
   'pending_decision',
   'awaiting_dropoff',
+  'awaiting_owner',
+  'refund_due',
+  'piece_pickup',
   'completed',
   'closed',
   'platform',
@@ -66,11 +76,30 @@ const BUCKET = Prisma.sql`CASE
     WHEN r.status = 'REQUESTED' THEN 'pending_decision'
     WHEN r.status = 'APPROVED_AWAITING_DROPOFF' THEN 'awaiting_dropoff'
     WHEN r.status = 'ESCALATED' THEN 'platform'
-    WHEN r.status IN ('RECEIVED', 'REFUND_PROCESSING', 'REFUNDED', 'EXCHANGED') THEN 'completed'
+    WHEN r.status = 'AWAITING_OWNER_DECISION' THEN 'awaiting_owner'
+    WHEN r.status = 'REFUND_PROCESSING' THEN 'refund_due'
+    WHEN r."piecesReturnDueAt" IS NOT NULL AND r."piecesReturnedAt" IS NULL THEN 'piece_pickup'
+    WHEN r.status IN ('RECEIVED', 'REFUNDED', 'EXCHANGED') THEN 'completed'
     ELSE 'closed'
   END`;
 
-export function bucketOfReturn(status: string): ReturnQueueTab {
+export function bucketOfReturn(
+  status: string,
+  pieceWaiting = false,
+): ReturnQueueTab {
+  // same order as BUCKET: a refund still due first, then a waiting piece
+  if (
+    pieceWaiting &&
+    ![
+      'REQUESTED',
+      'APPROVED_AWAITING_DROPOFF',
+      'ESCALATED',
+      'AWAITING_OWNER_DECISION',
+      'REFUND_PROCESSING',
+    ].includes(status)
+  ) {
+    return 'piece_pickup';
+  }
   switch (status) {
     case 'REQUESTED':
       return 'pending_decision';
@@ -78,8 +107,11 @@ export function bucketOfReturn(status: string): ReturnQueueTab {
       return 'awaiting_dropoff';
     case 'ESCALATED':
       return 'platform';
-    case 'RECEIVED':
+    case 'AWAITING_OWNER_DECISION':
+      return 'awaiting_owner';
     case 'REFUND_PROCESSING':
+      return 'refund_due';
+    case 'RECEIVED':
     case 'REFUNDED':
     case 'EXCHANGED':
       return 'completed';
@@ -113,50 +145,13 @@ type Viewer = { userId: string; membership: VendorMembership };
 const isOwner = (v: Viewer) => v.membership.role === 'OWNER';
 
 const RETURN_INCLUDE = {
+  ...RETURN_VIEW_INCLUDE,
   branchOrderItem: {
     include: {
-      branchOrder: {
-        select: {
-          id: true,
-          branchId: true,
-          paymentMethod: true,
-          returnPolicySnapshotMode: true,
-          returnPolicySnapshotWindowDays: true,
-          returnPolicySnapshotFeeIls: true,
-          returnPolicySnapshotExchangeFeeIls: true,
-          branch: { select: { name: true } },
-          customerOrder: {
-            select: {
-              customer: {
-                select: { displayName: true, userId: true },
-              },
-            },
-          },
-        },
-      },
-      offerVariant: {
-        select: {
-          sizeCode: true,
-          vendorOffer: { select: { titleAr: true, titleEn: true } },
-        },
-      },
+      ...RETURN_VIEW_INCLUDE.branchOrderItem.include,
       sizeGuideVersionSnapshot: { select: SIZE_GUIDE_SNAPSHOT_SELECT },
     },
   },
-  refund: { select: { amount: true, method: true } },
-  exchangeSettlement: true,
-  replacementOfferVariant: {
-    select: {
-      id: true,
-      colour: true,
-      size: true,
-      sizeCode: true,
-      offerColor: { select: { nameAr: true, nameEn: true, hex: true } },
-      vendorOffer: { select: { titleAr: true, titleEn: true } },
-    },
-  },
-  replacementBranch: { select: { id: true, name: true } },
-  receivingBranch: { select: { id: true, name: true } },
 } satisfies Prisma.ReturnInclude;
 
 type ReturnRow = Prisma.ReturnGetPayload<{ include: typeof RETURN_INCLUDE }>;
@@ -179,25 +174,8 @@ export class BranchReturnQueueService {
     return branch;
   }
 
-  /** Primary image of each variant (the order screen's rule). */
-  private async imagesFor(vendorId: string, variantIds: string[]) {
-    const media = variantIds.length
-      ? await this.prisma.offerVariantMedia.findMany({
-          where: {
-            vendorId,
-            offerVariantId: { in: [...new Set(variantIds)] },
-            kind: 'PRIMARY',
-            mediaType: 'IMAGE',
-          },
-          orderBy: { sortOrder: 'asc' },
-          select: { offerVariantId: true, url: true },
-        })
-      : [];
-    const by = new Map<string, string>();
-    for (const m of media) {
-      if (!by.has(m.offerVariantId)) by.set(m.offerVariantId, m.url);
-    }
-    return by;
+  private imagesFor(vendorId: string, variantIds: string[]) {
+    return variantImages(this.prisma, vendorId, variantIds);
   }
 
   // ------------------------------------------------------------------
@@ -272,7 +250,11 @@ export class BranchReturnQueueService {
           ? Prisma.sql`q.code_expires_at ASC NULLS LAST, q.id ASC`
           : tab === 'platform'
             ? Prisma.sql`q.escalated_at ASC NULLS LAST, q.id ASC`
-            : Prisma.sql`q.updated_at DESC, q.id DESC`;
+            : tab === 'awaiting_owner' ||
+                tab === 'refund_due' ||
+                tab === 'piece_pickup'
+              ? Prisma.sql`q.updated_at ASC, q.id ASC`
+              : Prisma.sql`q.updated_at DESC, q.id DESC`;
     const page = await this.prisma.$queryRaw<{ id: string }[]>`
       WITH q AS (${base})
       SELECT q.id FROM q WHERE q.bucket = ${tab}
@@ -285,6 +267,9 @@ export class BranchReturnQueueService {
     const counts: Record<ReturnQueueTab, number> = {
       pending_decision: 0,
       awaiting_dropoff: 0,
+      awaiting_owner: 0,
+      refund_due: 0,
+      piece_pickup: 0,
       completed: 0,
       closed: 0,
       platform: 0,
@@ -300,7 +285,7 @@ export class BranchReturnQueueService {
       >`SELECT bo."branchId" AS branch_id, count(*)::int AS n
         ${from}
         WHERE ${Prisma.join(otherFilters, ' AND ')}
-          AND r.status IN ('REQUESTED', 'APPROVED_AWAITING_DROPOFF', 'ESCALATED')
+          AND r.status IN ('REQUESTED', 'APPROVED_AWAITING_DROPOFF', 'ESCALATED', 'AWAITING_OWNER_DECISION', 'REFUND_PROCESSING')
         GROUP BY bo."branchId"`;
       branchCounts = per.map((p) => ({ branch_id: p.branch_id, open: p.n }));
     }
@@ -340,25 +325,17 @@ export class BranchReturnQueueService {
       branch_id: order.branchId,
       branch_name: order.branch.name,
       status: r.status,
-      bucket: bucketOfReturn(r.status),
+      bucket: bucketOfReturn(
+        r.status,
+        !!r.piecesReturnDueAt && !r.piecesReturnedAt,
+      ),
+      awaiting_replacement: !!r.awaitingReplacementAt,
       outcome: r.desiredOutcome,
       reason: r.reason,
       created_at: r.createdAt.toISOString(),
-      item: {
-        title_ar: item.titleArSnapshot ?? item.offerVariant.vendorOffer.titleAr,
-        title_en: item.titleEnSnapshot ?? item.offerVariant.vendorOffer.titleEn,
-        color_name_ar: item.colorNameArSnapshot ?? item.colorLabelSnapshot,
-        color_name_en: item.colorNameEnSnapshot ?? item.colorLabelSnapshot,
-        color_hex: item.colorHexSnapshot,
-        size_label:
-          item.sizeLabelSnapshot ??
-          item.sizeCodeSnapshot ??
-          item.offerVariant.sizeCode,
-        quantity: item.quantity,
-        image_url: images.get(item.offerVariantId) ?? null,
-      },
+      item: itemView(r, images),
       customer_short: shortName(order.customerOrder.customer.displayName),
-      money: moneyOf(r),
+      money: moneyView(r),
       deadline: deadlineOf(r),
     };
   }
@@ -404,6 +381,14 @@ export class BranchReturnQueueService {
     ]);
     const own = order.customerOrder.customer.userId === viewer.userId;
     const rv = r.replacementOfferVariant;
+    const allowedId = allowedBranchId(r);
+    const allowed =
+      allowedId === order.branchId
+        ? { id: order.branch.id, name: order.branch.name }
+        : {
+            id: allowedId,
+            name: r.replacementBranch?.name ?? order.branch.name,
+          };
     return {
       ...this.row(r, images),
       reason_note: r.reasonNote,
@@ -413,25 +398,13 @@ export class BranchReturnQueueService {
       ),
       policy: {
         mode: order.returnPolicySnapshotMode,
-        window_days: order.returnPolicySnapshotWindowDays,
-        fee_ils: numOrNull(order.returnPolicySnapshotFeeIls),
+        // «دورة الإرجاعات V1»: the effective terms (14 days at least, free)
+        window_days: Math.max(order.returnPolicySnapshotWindowDays ?? 0, 14),
+        fee_ils: order.returnPolicySnapshotFeeIls === null ? null : 0,
         exchange_fee_ils: numOrNull(order.returnPolicySnapshotExchangeFeeIls),
       },
       payment_method: order.paymentMethod,
-      replacement: rv
-        ? {
-            title_ar: rv.vendorOffer.titleAr,
-            title_en: rv.vendorOffer.titleEn,
-            color_name_ar: rv.offerColor?.nameAr ?? rv.colour,
-            color_name_en: rv.offerColor?.nameEn ?? rv.colour,
-            color_hex: rv.offerColor?.hex ?? null,
-            size_label: rv.size ?? rv.sizeCode,
-            image_url: images.get(rv.id) ?? null,
-            branch_id: r.replacementBranch?.id ?? null,
-            branch_name: r.replacementBranch?.name ?? null,
-            unit_price: numOrNull(r.replacementUnitPriceSnapshot),
-          }
-        : null,
+      replacement: rv ? replacementView(r, images) : null,
       rejection_reason: r.rejectionReason,
       rejected_at: r.rejectedAt?.toISOString() ?? null,
       dispute_deadline_at: r.disputeDeadlineAt?.toISOString() ?? null,
@@ -448,17 +421,108 @@ export class BranchReturnQueueService {
       is_own_return: own,
       // the existing decision endpoint's own conditions; it decides again
       can_decide: r.status === 'REQUESTED' && !own,
-      // where the item may be received (an exchange: only its branch)
+      // «دورة الإرجاعات V1»: the ONE branch where it may be handed in
       receive_at:
         r.status === 'APPROVED_AWAITING_DROPOFF'
-          ? r.desiredOutcome === 'EXCHANGE'
-            ? {
-                any_branch: false,
-                branch_id: r.replacementBranch?.id ?? null,
-                branch_name: r.replacementBranch?.name ?? null,
-              }
-            : { any_branch: true }
+          ? {
+              any_branch: false as const,
+              branch_id: allowed.id,
+              branch_name: allowed.name,
+            }
           : null,
+      ...this.cycleOf(r, viewer, own, allowed),
+    };
+  }
+
+  /**
+   * «دورة الإرجاعات V1»: the piece-by-piece inspection, the owner's decision,
+   * a refusal at the counter, the refund hand-over and what this viewer may
+   * do now (the endpoints decide again). Inspection notes are the store's
+   * (never the customer's); the owner's own decision note is hers alone.
+   */
+  private cycleOf(
+    r: ReturnRow,
+    viewer: Viewer,
+    own: boolean,
+    allowed: { id: string; name: string },
+  ) {
+    const owner = isOwner(viewer);
+    const damaged = r.unitInspections.filter(
+      (u) => u.condition === 'CUSTOMER_DAMAGE',
+    ).length;
+    const refundDue =
+      r.status === 'REFUND_PROCESSING' &&
+      r.refund !== null &&
+      !r.refundPaidOutAt;
+    return {
+      allowed_branch: allowed,
+      dropoff_deadline_at: r.dropoffDeadlineAt?.toISOString() ?? null,
+      units: r.unitInspections.map((u) => ({
+        index: u.unitIndex,
+        condition: u.condition,
+        restocked: u.restocked,
+        note: u.note,
+      })),
+      inspected: r.inspectedAt
+        ? { at: r.inspectedAt.toISOString(), role: r.inspectedByRole }
+        : null,
+      owner_decision: r.ownerDecision
+        ? {
+            decision: r.ownerDecision,
+            reason_code: r.ownerDecisionReasonCode,
+            amount: numOrNull(r.ownerDecidedAmount),
+            at: r.ownerDecidedAt?.toISOString() ?? null,
+            note: owner ? r.ownerDecisionNote : null,
+          }
+        : null,
+      counter_refusal: r.counterRefusedAt
+        ? {
+            reason_code: r.counterRefusalReasonCode,
+            note: r.counterRefusalNote,
+            at: r.counterRefusedAt.toISOString(),
+            role: r.counterRefusedByRole,
+          }
+        : null,
+      payout: r.refund
+        ? {
+            status: r.refundPaidOutAt ? ('PAID' as const) : ('DUE' as const),
+            paid_at: r.refundPaidOutAt?.toISOString() ?? null,
+            role: r.refundPaidOutByRole,
+          }
+        : null,
+      exchange_fallback_reason: r.exchangeFallbackReason,
+      awaiting_replacement_since:
+        r.awaitingReplacementAt?.toISOString() ?? null,
+      // owner's correction: a refused piece waiting for the customer
+      pieces_return: r.piecesReturnDueAt
+        ? {
+            due_at: r.piecesReturnDueAt.toISOString(),
+            returned_at: r.piecesReturnedAt?.toISOString() ?? null,
+            role: r.piecesReturnedByRole,
+            note: r.piecesReturnNote,
+          }
+        : null,
+      // her dispute is open: held until SHE chooses to collect and end it
+      dispute_open: isDisputeOpen(r, new Date()),
+      piece_collection_chosen_at:
+        r.piecesCollectionChosenAt?.toISOString() ?? null,
+      can_hand_back:
+        !own &&
+        !!r.piecesReturnDueAt &&
+        !r.piecesReturnedAt &&
+        (!isDisputeOpen(r, new Date()) || !!r.piecesCollectionChosenAt),
+      damaged_pieces: damaged,
+      damaged_value: piecesAmount(
+        r.branchOrderItem.unitPrice,
+        damaged,
+      ).toNumber(),
+      can_owner_decide: owner && !own && r.status === 'AWAITING_OWNER_DECISION',
+      awaiting_owner_for_employee:
+        !owner && r.status === 'AWAITING_OWNER_DECISION',
+      can_mark_paid:
+        refundDue && !own && (owner || r.refund?.method === 'COD_CASH'),
+      online_needs_owner:
+        refundDue && !owner && r.refund?.method === 'ONLINE_GATEWAY',
     };
   }
 
@@ -530,13 +594,27 @@ export class BranchReturnQueueService {
                 branch_name: receivingBranch
                   ? (branchName.get(receivingBranch) ?? null)
                   : null,
+                units: unitsField(after),
               }
             : {}),
-          ...(kind === 'refunded'
+          ...(kind === 'refunded' || kind === 'refund_paid'
             ? {
                 amount: numberField(after, 'amount'),
                 method: stringField(after, 'method'),
               }
+            : {}),
+          ...(kind === 'owner_decided'
+            ? {
+                decision: stringField(after, 'decision'),
+                reason_code: stringField(after, 'reason_code'),
+                amount: numberField(after, 'refund_amount'),
+              }
+            : {}),
+          ...(kind === 'refused_at_counter'
+            ? { reason_code: stringField(after, 'reason_code') }
+            : {}),
+          ...(kind === 'exchange_fallback'
+            ? { reason_code: stringField(after, 'reason') }
             : {}),
           ...(kind === 'exchanged'
             ? {
@@ -622,9 +700,20 @@ export class BranchReturnQueueService {
     const own =
       r.branchOrderItem.branchOrder.customerOrder.customer.userId ===
       actorUserId;
-    const wrongBranch =
-      exchange && r.replacementBranchId !== dto.receiving_branch_id;
+    // «دورة الإرجاعات V1»: only the order's own branch, and only while open
+    const allowedId = allowedBranchId(r);
+    const wrongBranch = allowedId !== dto.receiving_branch_id;
+    const opening = (
+      await loadOpeningStates(this.prisma, [dto.receiving_branch_id])
+    ).get(dto.receiving_branch_id);
+    const closedNow = opening?.open_now === false;
+    // owner's correction: no hours set = no returns received there yet
+    const noHours = !opening || opening.open_now === null;
     const rv = r.replacementOfferVariant;
+    const allowedName =
+      allowedId === r.branchOrderItem.branchOrder.branchId
+        ? r.branchOrderItem.branchOrder.branch.name
+        : (r.replacementBranch?.name ?? null);
     return {
       return_id: r.id,
       number: base.number,
@@ -645,80 +734,29 @@ export class BranchReturnQueueService {
       money: base.money,
       code_expires_at: r.codeExpiresAt.toISOString(),
       receiving_branch: receiving,
-      allowed_branch: exchange
-        ? {
-            id: r.replacementBranch?.id ?? null,
-            name: r.replacementBranch?.name ?? null,
-          }
-        : null,
-      can_receive_here: !own && !wrongBranch,
+      allowed_branch: { id: allowedId, name: allowedName },
+      // the counter inspects exactly this many pieces
+      quantity: r.branchOrderItem.quantity,
+      next_open_at: closedNow ? (opening?.next_open_at ?? null) : null,
+      can_receive_here: !own && !wrongBranch && !closedNow && !noHours,
+      // a refusal at the counter needs the right branch too (not the hours)
+      can_refuse_here: !own && !wrongBranch,
       blocked_reason: own
         ? 'SELF_DECISION_FORBIDDEN'
         : wrongBranch
-          ? 'WRONG_BRANCH_FOR_EXCHANGE'
-          : null,
+          ? exchange
+            ? 'WRONG_BRANCH_FOR_EXCHANGE'
+            : 'RETURN_WRONG_BRANCH'
+          : noHours
+            ? 'BRANCH_HOURS_NOT_SET'
+            : closedNow
+              ? 'BRANCH_CLOSED_FOR_RETURNS'
+              : null,
     };
   }
 }
 
 // ------------------------------------------------------------------
-
-function numOrNull(v: unknown): number | null {
-  return v === null || v === undefined ? null : Number(v);
-}
-
-/** What changes hands: the refund (amount + how) or the exchange difference.
- * Final once it happened (the stored refund / settlement), otherwise the
- * expected value from the order's own policy snapshot - the same formulas
- * the redemption uses. */
-function moneyOf(r: ReturnRow) {
-  const item = r.branchOrderItem;
-  const order = item.branchOrder;
-  if (r.desiredOutcome === 'EXCHANGE') {
-    if (r.exchangeSettlement) {
-      return {
-        kind: 'exchange' as const,
-        final: true,
-        direction: r.exchangeSettlement.direction,
-        amount: Number(r.exchangeSettlement.netAmount),
-      };
-    }
-    if (r.replacementUnitPriceSnapshot === null) return null;
-    const calc = computeExchangeSettlement(
-      item.unitPrice,
-      r.replacementUnitPriceSnapshot,
-      item.quantity,
-      order.returnPolicySnapshotExchangeFeeIls,
-    );
-    return {
-      kind: 'exchange' as const,
-      final: false,
-      direction: calc.direction,
-      amount: calc.netAmount.toNumber(),
-    };
-  }
-  if (r.refund) {
-    return {
-      kind: 'refund' as const,
-      final: true,
-      amount: Number(r.refund.amount),
-      method: r.refund.method,
-    };
-  }
-  return {
-    kind: 'refund' as const,
-    final: false,
-    amount: computeReturnRefundAmount(
-      item.unitPrice,
-      item.quantity,
-      order.returnPolicySnapshotFeeIls,
-    ).toNumber(),
-    method:
-      order.paymentMethod === 'ONLINE'
-        ? ('ONLINE_GATEWAY' as const)
-        : ('COD_CASH' as const),
-  };
-}
 
 /** The deadline that matters in each state - each one the date a sweep acts on. */
 function deadlineOf(r: ReturnRow) {
@@ -756,23 +794,38 @@ type ReturnEventKind =
   | 'dispute_closed'
   | 'received'
   | 'refunded'
-  | 'exchanged';
+  | 'exchanged'
+  // «دورة الإرجاعات V1»
+  | 'exchange_fallback'
+  | 'dropoff_reminder'
+  | 'refused_at_counter'
+  | 'owner_decided'
+  | 'refund_paid'
+  | 'awaiting_replacement'
+  | 'pieces_handed_back';
 
 /** The order of the flow, for events written at the same instant. */
 const EVENT_RANK: Record<ReturnEventKind, number> = {
   requested: 0,
   cancelled: 1,
+  exchange_fallback: 2,
   approved: 2,
   rejected: 2,
   disputed: 3,
   escalated: 3,
   platform_approved: 4,
   platform_rejected: 4,
+  dropoff_reminder: 4,
   dispute_closed: 5,
   code_expired: 5,
+  refused_at_counter: 6,
   received: 6,
-  refunded: 7,
-  exchanged: 7,
+  owner_decided: 7,
+  refunded: 8,
+  exchanged: 8,
+  refund_paid: 9,
+  awaiting_replacement: 2,
+  pieces_handed_back: 9,
 };
 
 function returnEventKind(action: string): ReturnEventKind | null {
@@ -805,9 +858,35 @@ function returnEventKind(action: string): ReturnEventKind | null {
       return 'refunded';
     case 'return.exchange_fulfilled':
       return 'exchanged';
+    case 'return.exchange_fallback_to_refund':
+      return 'exchange_fallback';
+    case 'return.dropoff_reminder_sent':
+      return 'dropoff_reminder';
+    case 'return.refused_at_counter':
+      return 'refused_at_counter';
+    case 'return.owner_decided':
+      return 'owner_decided';
+    case 'return.refund_paid_out':
+      return 'refund_paid';
+    case 'return.awaiting_replacement':
+      return 'awaiting_replacement';
+    case 'return.pieces_handed_back':
+      return 'pieces_handed_back';
     default:
       return null;
   }
+}
+
+/** The pieces counted by condition at receipt (never a note). */
+function unitsField(state: unknown): Record<string, number> | null {
+  if (!state || typeof state !== 'object') return null;
+  const v = (state as Record<string, unknown>).units;
+  if (!v || typeof v !== 'object') return null;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    if (typeof n === 'number') out[k] = n;
+  }
+  return out;
 }
 
 function stringField(state: unknown, key: string): string | null {

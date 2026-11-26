@@ -54,7 +54,9 @@ export class SubmitReturnDto {
   @IsString()
   replacement_offer_variant_id?: string;
 
-  @ValidateIf((o) => o.desired_outcome === 'EXCHANGE')
+  // «دورة الإرجاعات V1»: the exchange happens at the order's own branch -
+  // optional; when sent it must be that branch (the service checks).
+  @IsOptional()
   @IsString()
   replacement_branch_id?: string;
 }

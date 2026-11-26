@@ -19,7 +19,11 @@ import { VendorMembershipGuard } from '../auth/vendor-membership.guard';
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { OrderActorContextInterceptor } from '../orders/order-actor-context.interceptor';
 import { BranchReturnQueueService } from './branch-return-queue.service';
-import { LookupReturnDto, RedeemReturnDto } from './dto/redeem-return.dto';
+import {
+  LookupReturnDto,
+  RedeemReturnDto,
+  RefuseAtCounterDto,
+} from './dto/redeem-return.dto';
 import { ReturnsService } from './returns.service';
 
 // Sprint 21 (PDR-031 cross-branch acceptance, review-round
@@ -71,5 +75,28 @@ export class VendorReturnsController {
     @Req() req: Request,
   ) {
     return this.returns.redeem(vendorId, user.id, req.correlationId, dto);
+  }
+
+  /**
+   * «دورة الإرجاعات V1» «رفض عند الاستلام»: the piece brought is not this
+   * order's, or pieces are missing - nothing is taken, the customer keeps
+   * her right to dispute. Same who-may-act-where rule as redeem.
+   */
+  @Post('refuse-at-counter')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @UseInterceptors(IdempotencyInterceptor)
+  async refuseAtCounter(
+    @Param('vendorId') vendorId: string,
+    @Body() dto: RefuseAtCounterDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.returns.refuseAtCounter(
+      vendorId,
+      user.id,
+      req.correlationId,
+      dto,
+    );
   }
 }

@@ -74,6 +74,12 @@ export type NotificationType =
   | "RETURN_EXCHANGED"
   | "RETURN_CODE_EXPIRED"
   | "RETURN_ESCALATION_ALERT"
+  // «دورة الإرجاعات V1»: to the customer (deadline close; inspected /
+  // decided - the receipt) and to the store owner (her decision is needed).
+  | "RETURN_DROPOFF_REMINDER"
+  | "RETURN_PROCESSED"
+  | "RETURN_OWNER_DECISION_NEEDED"
+  | "RETURN_PIECE_AWAITING_COLLECTION"
   // TB-15: to the store - the platform's final decision on an escalated
   // return, and a customer cancelling a return request.
   | "RETURN_PLATFORM_APPROVED"
@@ -136,7 +142,11 @@ export const NOTIFICATION_TITLES: Record<NotificationType, Words> = {
   RETURN_ESCALATED: { ar: "أُحيل طلب الإرجاع إلى إدارة المنصة", en: "Your return request was referred to the platform" },
   RETURN_REFUNDED: { ar: "تم استرداد مبلغ الإرجاع", en: "Your return was refunded" },
   RETURN_EXCHANGED: { ar: "تم استبدال المنتج", en: "Your item was exchanged" },
-  RETURN_CODE_EXPIRED: { ar: "انتهت صلاحية كود تسليم الإرجاع", en: "Your return drop-off code has expired" },
+  RETURN_CODE_EXPIRED: { ar: "انتهت مهلة تسليم الإرجاع", en: "Your return's drop-off deadline has passed" },
+  RETURN_DROPOFF_REMINDER: { ar: "تذكير: اقترب آخر موعد لتسليم الإرجاع في الفرع", en: "Reminder: the deadline to hand your return in at the branch is close" },
+  RETURN_PROCESSED: { ar: "تحديث على إرجاعك - افتحي الإيصال", en: "Update on your return - open the receipt" },
+  RETURN_PIECE_AWAITING_COLLECTION: { ar: "قطعتك المرفوضة بانتظارك في الفرع", en: "Your refused piece is waiting for you at the branch" },
+  RETURN_OWNER_DECISION_NEEDED: { ar: "إرجاع فيه قطعة تالفة أو مستعملة ينتظر قرارك", en: "A return with a damaged or used piece needs your decision" },
   RETURN_ESCALATION_ALERT: { ar: "إرجاع متصاعد ينتظر قرار المنصة", en: "Escalated return awaiting a platform decision" },
   RETURN_PLATFORM_APPROVED: { ar: "وافقت إدارة المنصة على طلب إرجاع في فرعك", en: "The platform approved a return at your branch" },
   RETURN_PLATFORM_REJECTED: {
@@ -423,6 +433,7 @@ export function notificationHref(
     // platform's escalated-returns queue.
     case "RETURN_REQUESTED":
     case "RETURN_VENDOR_REMINDER":
+    case "RETURN_OWNER_DECISION_NEEDED":
     // TB-15: the same branch returns page.
     case "RETURN_PLATFORM_APPROVED":
     case "RETURN_PLATFORM_REJECTED":
@@ -438,6 +449,9 @@ export function notificationHref(
     case "RETURN_REFUNDED":
     case "RETURN_EXCHANGED":
     case "RETURN_CODE_EXPIRED":
+    case "RETURN_DROPOFF_REMINDER":
+    case "RETURN_PROCESSED":
+    case "RETURN_PIECE_AWAITING_COLLECTION":
       return `/returns/${n.target_id}`;
     case "RETURN_ESCALATION_ALERT":
       return "/admin/returns";

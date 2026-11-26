@@ -81,6 +81,18 @@ export class CustomerReturnsController {
     return this.returns.listExchangeOptions(customerId, branchOrderId, itemId);
   }
 
+  // «دورة الإرجاعات V1»: before asking - the piece, the expected refund,
+  // the deadline, and the one branch that receives it (address, hours).
+  @Get('orders/:branchOrderId/items/:itemId/return-info')
+  async returnInfo(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('branchOrderId') branchOrderId: string,
+    @Param('itemId') itemId: string,
+  ) {
+    const customerId = await this.requireCustomerId(user);
+    return this.returns.returnInfo(customerId, branchOrderId, itemId);
+  }
+
   @Get('returns')
   async list(@CurrentUser() user: AuthenticatedUser) {
     const customerId = await this.requireCustomerId(user);
@@ -121,6 +133,24 @@ export class CustomerReturnsController {
   ) {
     const customerId = await this.requireCustomerId(user);
     return this.returns.dispute(
+      customerId,
+      user.id,
+      returnId,
+      req.correlationId,
+    );
+  }
+
+  // «سأستلم القطعة وأُنهي الاعتراض»: her own explicit choice, from her page
+  // only (this customer-scoped route) - no store user can make it for her.
+  @Post('returns/:returnId/collect-piece')
+  @UseInterceptors(IdempotencyInterceptor)
+  async collectPiece(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('returnId') returnId: string,
+    @Req() req: Request,
+  ) {
+    const customerId = await this.requireCustomerId(user);
+    return this.returns.chooseToCollectPieces(
       customerId,
       user.id,
       returnId,

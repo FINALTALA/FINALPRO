@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsIn, IsNumber, Min, ValidateIf } from 'class-validator';
+import { IsIn, IsNumber, IsOptional, Min, ValidateIf } from 'class-validator';
 
 // Sprint 21/21b (PDR-030): shared shape for BOTH CreateVendorDto's
 // mandatory initial selection ("selected at registration") and the
@@ -17,13 +17,16 @@ export class ReturnPolicyInputDto {
   @IsIn(['NO_RETURN', 'REFUND_ONLY', 'EXCHANGE_ONLY', 'BOTH'])
   mode!: 'NO_RETURN' | 'REFUND_ONLY' | 'EXCHANGE_ONLY' | 'BOTH';
 
-  @ValidateIf((o) => o.mode !== 'NO_RETURN')
+  // «دورة الإرجاعات V1»: the window (14 days) and the return fee (free in
+  // the branch) are fixed rules now - still accepted from older clients,
+  // never stored as sent (the controllers write the fixed values).
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(1)
   window_days?: number;
 
-  @ValidateIf((o) => o.mode === 'REFUND_ONLY' || o.mode === 'BOTH')
+  @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)

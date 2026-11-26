@@ -354,6 +354,30 @@ const EVENT_TYPE_MAP: Record<string, EventMapping> = {
     targetType: 'RETURN',
     targetIdField: 'return_id',
   },
+  // «دورة الإرجاعات V1» (2026-11-26): to the customer - the drop-off
+  // deadline is close; her return was inspected / decided (the receipt):
+  'return.dropoff_reminder': {
+    type: 'RETURN_DROPOFF_REMINDER',
+    targetType: 'RETURN',
+    targetIdField: 'return_id',
+  },
+  'return.processed': {
+    type: 'RETURN_PROCESSED',
+    targetType: 'RETURN',
+    targetIdField: 'return_id',
+  },
+  // ...a piece the owner refused waits for her at the branch:
+  'return.piece_awaiting_collection': {
+    type: 'RETURN_PIECE_AWAITING_COLLECTION',
+    targetType: 'RETURN',
+    targetIdField: 'return_id',
+  },
+  // ...to the store owner(s): an inspected return needs her decision.
+  'return.owner_decision_needed': {
+    type: 'RETURN_OWNER_DECISION_NEEDED',
+    targetType: 'RETURN',
+    targetIdField: 'return_id',
+  },
   // ...and to the RETURN_ESCALATION platform-alert recipients.
   'return.escalation_alert': {
     type: 'RETURN_ESCALATION_ALERT',

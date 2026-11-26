@@ -21,6 +21,7 @@ import { RequireVendorRole } from '../auth/vendor-role.decorator';
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReturnPolicyInputDto } from '../returns/dto/return-policy-input.dto';
+import { RETURN_WINDOW_DAYS } from '../returns/return-cycle.rules';
 
 // Same "N months = N*30 days, fixed milliseconds" approximation this
 // codebase already established for SubscriptionGateService's own
@@ -108,11 +109,12 @@ export class ReturnPolicyController {
         data: {
           returnsEnabled: dto.mode !== 'NO_RETURN',
           returnMode: dto.mode,
-          returnWindowDays: dto.mode !== 'NO_RETURN' ? dto.window_days! : null,
+          // «دورة الإرجاعات V1»: 14 days, a free in-branch return - fixed
+          // rules, whatever the request said (the screen no longer asks).
+          returnWindowDays:
+            dto.mode !== 'NO_RETURN' ? RETURN_WINDOW_DAYS : null,
           returnFeeIls:
-            dto.mode === 'REFUND_ONLY' || dto.mode === 'BOTH'
-              ? dto.fee_ils!
-              : null,
+            dto.mode === 'REFUND_ONLY' || dto.mode === 'BOTH' ? 0 : null,
           exchangeFeeIls:
             dto.mode === 'EXCHANGE_ONLY' || dto.mode === 'BOTH'
               ? dto.exchange_fee_ils!

@@ -71,3 +71,30 @@
 @media (max-width: 720px) {
   .rb-receive-open { inline-size: 100%; }
 }
+
+/* «دورة الإرجاعات V1» (2026-11-26): the piece-by-piece inspection at the
+   counter, the owner decision / refund hand-over and the new states. */
+.rb-chip.is-awaiting_owner_decision { background: #fff4e0; color: #7a4b06; }
+.rb-chip.is-refund_processing { background: #e8f0fb; color: #23468f; }
+
+.rb-inspect { margin: 0; padding: 0; border: 0; display: grid; gap: 10px; }
+.rb-step-sub { padding: 0; margin: 0 0 2px; font-weight: 800; font-size: 0.95rem; }
+.rb-piece { display: grid; gap: 8px; padding: 10px; border-radius: 12px; border: 1px solid var(--wz-line, #ece4de); }
+.rb-piece-title { margin: 0; font-weight: 700; }
+.rb-piece-opts { display: grid; gap: 6px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.rb-piece-opts .rb-cond-opt > span { display: grid; gap: 2px; }
+.rb-piece-opts .rb-cond-opt small { font-size: 0.78rem; font-weight: 400; }
+.rb-cond-opt.is-warn.is-on { border-color: #b26a00; background: #fff4e0; color: #7a4b06; }
+.rb-warn { margin: 0; padding: 8px 12px; border-radius: 10px; background: #fff4e0; color: #7a4b06; font-size: 0.9rem; }
+
+.rb-units { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rb-unit { padding: 8px 10px; border-radius: 10px; background: var(--wz-sand-soft); font-size: 0.9rem; }
+.rb-unit.is-customer_damage { background: #fff4e0; }
+.rb-unit-note { display: block; margin-block-start: 4px; color: var(--wz-muted); overflow-wrap: anywhere; }
+.rb-payout { margin: 6px 0 0; font-weight: 700; font-size: 0.9rem; }
+.rb-payout.is-due { color: #7a4b06; }
+.rb-payout.is-paid { color: #245a3c; }
+
+@media (max-width: 480px) {
+  .rb-piece-opts { grid-template-columns: minmax(0, 1fr); }
+}

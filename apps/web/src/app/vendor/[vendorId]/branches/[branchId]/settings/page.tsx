@@ -3,6 +3,7 @@
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import BranchMinimumOrderSection from "@/components/owner/BranchMinimumOrderSection";
+import BranchAddressSection from "@/components/owner/BranchAddressSection";
 import { BRANCHES_CHANGED, useBranchWorkspace, writeCurrentBranch } from "@/components/owner/BranchWorkspace";
 import { EmptyState, ErrorBanner } from "@/components/States";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
@@ -81,6 +82,8 @@ export default function BranchSettingsPage() {
         </dl>
         {branch.archived_at && <p className="muted br-settings-note" data-testid="br-settings-archived-note">{t("br.settings.archived_note")}</p>}
       </section>
+      {/* «دورة الإرجاعات V1»: where a shopper hands a return in (physical branches) */}
+      {!branch.archived_at && branch.is_physical && <BranchAddressSection vendorId={params.vendorId} branchId={branch.id} />}
       {!branch.archived_at && <BranchMinimumOrderSection vendorId={params.vendorId} branchId={branch.id} />}
       <section className="br-card br-danger" aria-labelledby="br-archive-title">
         <h2 id="br-archive-title">{t("br.settings.archive")}</h2>
