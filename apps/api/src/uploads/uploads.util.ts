@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import type { NextFunction, Request, Response } from 'express';
 import { isURL, ValidateBy } from 'class-validator';
 import { existsSync } from 'fs';
 import * as path from 'path';
@@ -123,12 +124,30 @@ export function ownUploadProblem(
   return null;
 }
 
+/**
+ * The one answer for anything under /uploads that is not a served file
+ * (missing file, a folder, a malformed path, a read error): a plain 404 in
+ * the API's error shape - never the disk path, the error text or any other
+ * server detail (before this, a missing file reached the global filter as a
+ * raw ENOENT and answered 500 with the local path in its message).
+ */
+function uploadNotFound(res: Response): void {
+  if (res.headersSent) return;
+  res.status(404);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ error: { code: 'NOT_FOUND', message: 'Not found' } });
+}
+
 export function configureUploadServing(app: INestApplication): void {
-  (app as NestExpressApplication).useStaticAssets(uploadsDir(), {
+  const server = app as NestExpressApplication;
+  server.useStaticAssets(uploadsDir(), {
     prefix: '/uploads/',
     index: false,
     dotfiles: 'deny',
-    fallthrough: false,
+    // a miss goes on to the generic 404 below instead of raising an error
+    fallthrough: true,
+    redirect: false,
     setHeaders: (res) => {
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', "default-src 'none'");
@@ -136,4 +155,14 @@ export function configureUploadServing(app: INestApplication): void {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     },
   });
+  server.use('/uploads', (_req: Request, res: Response) => uploadNotFound(res));
+  // a read error of the static server itself: the same 404, no detail
+  // (express knows an error handler by its four parameters)
+  server.use(
+    '/uploads',
+    (err: unknown, _req: Request, res: Response, next: NextFunction) => {
+      if (res.headersSent) return next(err);
+      uploadNotFound(res);
+    },
+  );
 }
