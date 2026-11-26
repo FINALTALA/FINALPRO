@@ -26,7 +26,22 @@ import StoreOfferCard from "@/components/StoreOfferCard";
 import OwnerReelsBoard from "@/components/store-reels/OwnerReelsBoard";
 import StoreReelsSection from "@/components/store-reels/StoreReelsSection";
 import StoreReelViewer from "@/components/store-reels/StoreReelViewer";
-import { fetchPublicReels, recordReelView, type PublicReel } from "@/lib/storeMedia";
+import ReactionBar from "@/components/store-stories/ReactionBar";
+import ReactionTotalsView from "@/components/store-stories/ReactionTotalsView";
+import ReportButton from "@/components/store-stories/ReportButton";
+import StoryAddDialog from "@/components/store-stories/StoryAddDialog";
+import StoryViewer from "@/components/store-stories/StoryViewer";
+import {
+  fetchPublicReels,
+  fetchPublicStories,
+  listOwnerStories,
+  recordReelView,
+  recordStoryView,
+  removeStory,
+  type OwnerStory,
+  type PublicReel,
+  type PublicStory,
+} from "@/lib/storeMedia";
 import { EmptyState, ErrorBanner } from "@/components/States";
 import { ApiError, IMAGE_UPLOAD_ACCEPT, apiFetch, uploadVendorImage } from "@/lib/api";
 import { clearSession } from "@/lib/session";
@@ -845,6 +860,28 @@ export default function StorefrontPage() {
       live = false;
     };
   }, [params.slug]);
+  // «قصص المتجر» (2026-11-26): the active stories light the logo's ring; the
+  // owner's «+» on its edge adds one; her viewer shows totals, never names.
+  const [publicStories, setPublicStories] = useState<PublicStory[]>([]);
+  const [storyOpen, setStoryOpen] = useState(false);
+  const [storyAdd, setStoryAdd] = useState(false);
+  const [ownerStories, setOwnerStories] = useState<OwnerStory[]>([]);
+  const loadStories = useCallback(() => {
+    fetchPublicStories(params.slug)
+      .then((r) => setPublicStories(r.items))
+      .catch(() => setPublicStories([]));
+  }, [params.slug]);
+  useEffect(loadStories, [loadStories]);
+  useEffect(() => {
+    if (!ownerVendorId || !storyOpen) return;
+    let live = true;
+    listOwnerStories(ownerVendorId)
+      .then((r) => live && setOwnerStories(r.items))
+      .catch(() => null);
+    return () => {
+      live = false;
+    };
+  }, [ownerVendorId, storyOpen]);
   /** A product's newest public reel (its index in the list), if any. */
   const reelIndexByOffer = new Map<string, number>();
   publicReels.forEach((r, i) => r.products.forEach((p) => { if (!reelIndexByOffer.has(p.id)) reelIndexByOffer.set(p.id, i); }));
@@ -1462,14 +1499,81 @@ export default function StorefrontPage() {
         <div className="store-shell">
           <div className="store-topbar">
             <div className="store-identity">
-              <div className="store-logo-editable">
-              {logoUrl ? (
+              <div className={`store-logo-editable${publicStories.length > 0 ? " sst-has" : ""}`}>
+              {publicStories.length > 0 ? (
+                <button type="button" className="sst-ring" onClick={() => setStoryOpen(true)} aria-label={fmt(t("sst.ring"), { name: displayName })} data-testid="store-stories-ring">
+                  {logoUrl ? (
+                    <SafeImage src={logoUrl} alt="" className="store-logo" />
+                  ) : (
+                    <span className="store-logo store-view-logo-placeholder">{displayName.slice(0, 1)}</span>
+                  )}
+                </button>
+              ) : logoUrl ? (
                 <SafeImage src={logoUrl} alt={displayName} className="store-logo" />
               ) : (
                 <div className="store-logo store-view-logo-placeholder">{displayName.slice(0, 1)}</div>
               )}
               {ownerVendorId && <button type="button" className="store-image-edit-button store-logo-edit-button" onClick={() => openQuickEdit("logo_url", logoUrl)} aria-label={t("store.change_logo")} title={t("store.change_logo")}><PencilIcon /></button>}
+              {ownerVendorId && (
+                <button type="button" className="sst-add" onClick={() => setStoryAdd(true)} aria-label={t("sst.add")} title={t("sst.add")} data-testid="store-story-add">
+                  <span aria-hidden="true">+</span>
+                </button>
+              )}
               </div>
+              {storyAdd && ownerVendorId && (
+                <StoryAddDialog
+                  vendorId={ownerVendorId}
+                  onClose={() => setStoryAdd(false)}
+                  onPublished={() => {
+                    setStoryAdd(false);
+                    loadStories();
+                  }}
+                />
+              )}
+              {storyOpen && publicStories.length > 0 && (
+                <StoryViewer
+                  stories={publicStories}
+                  slug={params.slug}
+                  storeName={displayName}
+                  logoUrl={logoUrl}
+                  onClose={() => setStoryOpen(false)}
+                  onViewed={ownerVendorId ? undefined : (st) => void recordStoryView(params.slug, st.id)}
+                  extra={(st, controls) => {
+                    if (ownerVendorId) {
+                      const own = ownerStories.find((x) => x.id === st.id);
+                      return (
+                        <div className="sst-foot-row">
+                          {own && <p className="sst-owner-line">{fmt(t("srl.views"), { n: own.view_count })}</p>}
+                          {own && <ReactionTotalsView totals={own.reactions} tone="dark" />}
+                          <button
+                            type="button"
+                            className="sst-remove"
+                            onClick={() => {
+                              controls.pause(true);
+                              if (!window.confirm(t("sst.remove_confirm"))) {
+                                controls.pause(false);
+                                return;
+                              }
+                              void removeStory(ownerVendorId, st.id).then(() => {
+                                setStoryOpen(false);
+                                loadStories();
+                              });
+                            }}
+                          >
+                            {t("sst.remove")}
+                          </button>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div className="sst-foot-row">
+                        <ReactionBar kind="story" id={st.id} signInNext={`/store/${params.slug}`} tone="dark" />
+                        <ReportButton kind="story" id={st.id} tone="dark" onOpenChange={controls.pause} />
+                      </div>
+                    );
+                  }}
+                />
+              )}
               <div className="store-identity-text">
                 <div className="store-name-row">
                   <h1 className="store-name">{displayName}</h1>
@@ -1805,7 +1909,13 @@ export default function StorefrontPage() {
 
           {catalogueError && <ErrorBanner message={uiMsgText(catalogueError, lang)} />}
 
-          {ownerReels && ownerVendorId && <OwnerReelsBoard vendorId={ownerVendorId} slug={params.slug} />}
+          {ownerReels && ownerVendorId && (
+            <OwnerReelsBoard
+              vendorId={ownerVendorId}
+              slug={params.slug}
+              ownerExtra={(r) => (r.reactions ? <ReactionTotalsView totals={r.reactions} /> : null)}
+            />
+          )}
 
           {!ownerReels && homeActive && homeView && home && (
             // the first full-width Hero starts at the very top of the panel: the owner's pencil
@@ -1844,6 +1954,12 @@ export default function StorefrontPage() {
               slug={params.slug}
               onClose={() => setReelAt(null)}
               onViewed={(r) => void recordReelView(params.slug, r.id)}
+              extra={(r) => (
+                <div className="srl-shopper-extra">
+                  <ReactionBar kind="reel" id={r.id} signInNext={`/store/${params.slug}`} />
+                  <ReportButton kind="reel" id={r.id} />
+                </div>
+              )}
             />
           )}
 

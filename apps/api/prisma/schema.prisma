@@ -115,6 +115,12 @@ model User {
   availabilitySubscriptions    VariantAvailabilitySubscription[]
   /// «ريلز المتجر» (2026-11-26): the reels this owner uploaded.
   reelsCreated                 Reel[]
+  /// «قصص المتجر» (2026-11-26): the stories this owner uploaded, and this
+  /// shopper's own reactions / reports (no viewer list exists anywhere).
+  storiesCreated               Story[]
+  contentReactions             ContentReaction[]
+  contentReports               ContentReport[]           @relation("ContentReportReporter")
+  contentReportsDecided        ContentReport[]           @relation("ContentReportDecider")
   comparisonSets               ComparisonSet[]
   notificationPreferences      NotificationPreference[]
   /// TB-12.2: the platform-alert categories this administrator receives,
@@ -567,8 +573,9 @@ model Vendor {
   /// «الصفحة الرئيسية المرنة للمتجر» (2026-11-20).
   homeLayout StoreHomeLayout?
 
-  /// «ريلز المتجر» (2026-11-26).
-  reels Reel[]
+  /// «ريلز المتجر» + «قصص المتجر» (2026-11-26).
+  reels   Reel[]
+  stories Story[]
 
   @@map("vendors")
 }
@@ -1951,6 +1958,8 @@ model VendorOffer {
   sharedMedia             VendorOfferSharedMedia[]
   /// «ريلز المتجر» (2026-11-26): the store reels this product appears in.
   reelProducts            ReelProduct[]
+  /// «قصص المتجر» (2026-11-26): the stories pointing to this product.
+  stories                 Story[]
   /// Product colours (migration 20261118120000): the product's own named colours, in order.
   colors                  OfferColor[]
   /// Edit drafts: the CONTENT revision, raised by database triggers on any
@@ -5661,6 +5670,8 @@ model Reel {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   products      ReelProduct[]
+  reactions     ContentReaction[]
+  reports       ContentReport[]
 
   @@unique([vendorId, id])
   @@index([vendorId, status, publishedAt(sort: Desc)])
@@ -5685,4 +5696,125 @@ model ReelProduct {
   @@unique([reelId, sortOrder])
   @@index([vendorOfferId])
   @@map("reel_products")
+}
+
+/// «قصص المتجر» (2026-11-26): DRAFT (uploaded, never public; removed after
+/// 24 h if never published) -> PUBLISHED (public until expiresAt =
+/// publishedAt + 24 h) -> REMOVED (the owner took it down early). An expired
+/// or removed story is private for 30 days (for reports), then its file is
+/// deleted (`fileDeletedAt`, StoreMediaSweepService).
+enum StoryStatus {
+  DRAFT
+  PUBLISHED
+  REMOVED
+}
+
+/// «قصص المتجر» (2026-11-26): an image (<= 5 MB) or a vertical MP4 / H.264
+/// video (<= 15 s, <= 15 MB) shown in the store's logo circle. Optionally one
+/// of the store's products (no external link). File outside /uploads,
+/// streamed only while public. No viewer names: only `viewCount`.
+model Story {
+  id            String            @id @default(uuid())
+  vendorId      String
+  vendor        Vendor            @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  status        StoryStatus       @default(DRAFT)
+  mediaType     MediaType
+  mediaFile     String
+  posterFile    String?
+  widthPx       Int?
+  heightPx      Int?
+  /// Videos only.
+  durationMs    Int?
+  sizeBytes     Int
+  /// The optional product - kept in this store by `offerVendorId` (a copy of
+  /// vendorId when set, CHECK) and the composite FK.
+  offerVendorId String?
+  vendorOfferId String?
+  vendorOffer   VendorOffer?      @relation(fields: [offerVendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  viewCount     Int               @default(0)
+  publishedAt   DateTime?
+  expiresAt     DateTime?
+  removedAt     DateTime?
+  fileDeletedAt DateTime?
+  createdById   String
+  createdBy     User              @relation(fields: [createdById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  reactions     ContentReaction[]
+  reports       ContentReport[]
+
+  @@unique([vendorId, id])
+  @@index([vendorId, status, expiresAt])
+  @@index([status, expiresAt])
+  @@map("stories")
+}
+
+/// «ريلز المتجر» / «قصص المتجر» (2026-11-26): the four fixed reactions.
+enum ReactionEmoji {
+  HEART
+  SPARKLES
+  FIRE
+  HEART_EYES
+}
+
+/// One reaction per shopper per reel OR story (exactly one target - CHECK in
+/// the migration; two plain uniques, as Favorite). Choosing another emoji
+/// replaces it; removing deletes the row. The owner sees totals only, the
+/// shopper only her own.
+model ContentReaction {
+  id        String        @id @default(uuid())
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  reelId    String?
+  reel      Reel?         @relation(fields: [reelId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  storyId   String?
+  story     Story?        @relation(fields: [storyId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  emoji     ReactionEmoji
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([userId, reelId])
+  @@unique([userId, storyId])
+  @@index([reelId])
+  @@index([storyId])
+  @@map("content_reactions")
+}
+
+enum ContentReportReason {
+  INAPPROPRIATE
+  MISLEADING
+  COPYRIGHT
+  OTHER
+}
+
+enum ContentReportStatus {
+  PENDING
+  UPHELD
+  DISMISSED
+}
+
+/// A shopper's report of a reel or story for the platform team (the
+/// ReviewReport shape; the platform's decision screen comes later). One per
+/// reporter per item.
+model ContentReport {
+  id             String              @id @default(uuid())
+  reporterId     String
+  reporter       User                @relation("ContentReportReporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reelId         String?
+  reel           Reel?               @relation(fields: [reelId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  storyId        String?
+  story          Story?              @relation(fields: [storyId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reason         ContentReportReason
+  note           String?
+  status         ContentReportStatus @default(PENDING)
+  decidedById    String?
+  decidedBy      User?               @relation("ContentReportDecider", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  decidedAt      DateTime?
+  decisionReason String?
+  createdAt      DateTime            @default(now())
+
+  @@unique([reporterId, reelId])
+  @@unique([reporterId, storyId])
+  @@index([status])
+  @@map("content_reports")
 }

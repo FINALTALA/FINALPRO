@@ -7,6 +7,7 @@ import {
 import { PeriodicTask } from '../common/periodic-task.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { removeStoreMedia } from './store-media.util';
+import { STORY_DRAFT_TTL_MS } from './stories.rules';
 
 const SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Deleted / expired items stay private this long (for reports), then the file goes. */
@@ -15,9 +16,11 @@ const BATCH = 200;
 
 /**
  * «ريلز المتجر» / «قصص المتجر» (2026-11-26): hourly file clean-up. A reel the
- * owner deleted keeps its file privately for 30 days, then the file is
- * removed (`fileDeletedAt`; the row and its audit stay). Runs whatever the
- * feature flag says - retention is a promise, not a feature.
+ * owner deleted, and a story that expired (24 h after publishing) or that she
+ * took down, keep their files privately for 30 days (reports), then the
+ * files are removed (`fileDeletedAt`; the row and its audit stay). A story
+ * draft never published is deleted after 24 h. Runs whatever the feature
+ * flag says - retention is a promise, not a feature.
  */
 @Injectable()
 export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
@@ -43,8 +46,14 @@ export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
 
   async runOnce(now = new Date()) {
     const reels = await this.purgeReels(now);
-    if (reels) this.logger.log(`Store media clean-up: ${reels} reel file(s)`);
-    return { reels };
+    const stories = await this.purgeStories(now);
+    const drafts = await this.dropStoryDrafts(now);
+    if (reels || stories || drafts) {
+      this.logger.log(
+        `Store media clean-up: ${reels} reel file(s), ${stories} story file(s), ${drafts} story draft(s)`,
+      );
+    }
+    return { reels, stories, drafts };
   }
 
   private cutoff(now: Date) {
@@ -68,4 +77,49 @@ export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
     return due.length;
   }
 
+  private async purgeStories(now: Date): Promise<number> {
+    const cutoff = this.cutoff(now);
+    const due = await this.prisma.story.findMany({
+      where: {
+        fileDeletedAt: null,
+        OR: [
+          { status: 'PUBLISHED', expiresAt: { lt: cutoff } },
+          { status: 'REMOVED', removedAt: { lt: cutoff } },
+        ],
+      },
+      select: { id: true, vendorId: true, mediaFile: true, posterFile: true },
+      take: BATCH,
+    });
+    for (const s of due) {
+      await removeStoreMedia(s.vendorId, s.mediaFile);
+      await removeStoreMedia(s.vendorId, s.posterFile);
+      await this.prisma.story.update({
+        where: { id: s.id },
+        data: { fileDeletedAt: now },
+      });
+    }
+    return due.length;
+  }
+
+  private async dropStoryDrafts(now: Date): Promise<number> {
+    const due = await this.prisma.story.findMany({
+      where: {
+        status: 'DRAFT',
+        createdAt: { lt: new Date(now.getTime() - STORY_DRAFT_TTL_MS) },
+      },
+      select: { id: true, vendorId: true, mediaFile: true, posterFile: true },
+      take: BATCH,
+    });
+    for (const s of due) {
+      // only if it is still a draft (never a story published meanwhile)
+      const gone = await this.prisma.story.deleteMany({
+        where: { id: s.id, status: 'DRAFT' },
+      });
+      if (gone.count) {
+        await removeStoreMedia(s.vendorId, s.mediaFile);
+        await removeStoreMedia(s.vendorId, s.posterFile);
+      }
+    }
+    return due.length;
+  }
 }

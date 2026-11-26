@@ -11,6 +11,7 @@ import { primaryMediaUrl } from '../discovery/comparison.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
+import { ContentReactionsService } from './content-reactions.service';
 import { publicReelWhere } from './reels.rules';
 import { StoreMediaProducts } from './store-media-products';
 import {
@@ -73,6 +74,7 @@ export class ReelsService {
     private readonly auditLog: AuditLogService,
     private readonly redis: RedisService,
     private readonly products: StoreMediaProducts,
+    private readonly reactions: ContentReactionsService,
   ) {}
 
   enabled(): Promise<boolean> {
@@ -148,6 +150,10 @@ export class ReelsService {
         },
       },
     });
+    const totals = await this.reactions.totals(
+      'reel',
+      reels.map((r) => r.id),
+    );
     return {
       items: reels.map((r) => {
         const published = r.products.filter(
@@ -170,6 +176,7 @@ export class ReelsService {
           published_at: r.publishedAt?.toISOString() ?? null,
           hidden_at: r.hiddenAt?.toISOString() ?? null,
           view_count: r.viewCount,
+          reactions: totals.get(r.id) ?? this.reactions.emptyTotals(),
           shown_now: reason === null,
           hidden_reason: reason,
           products: r.products.map((p) => ({
@@ -518,7 +525,7 @@ export class ReelsService {
     };
   }
 
-  /** A public reel (its files, its views), or 404. */
+  /** A public reel (for views / reactions / reports), or 404. */
   async requirePublicReel(reelId: string) {
     const reel =
       (await this.enabled()) &&

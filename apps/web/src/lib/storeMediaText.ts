@@ -1,6 +1,6 @@
 import { registerTranslations } from "./i18n";
 
-// «ريلز المتجر» (2026-11-26) - every visible word, AR + EN.
+// «ريلز المتجر» + «قصص المتجر» (2026-11-26) - every visible word, AR + EN.
 registerTranslations({
   ar: {
     "srl.section": "ريلز المتجر",
@@ -69,7 +69,49 @@ registerTranslations({
     "srl.err.NETWORK_ERROR": "تعذّر الاتصال. تحققي من الشبكة وأعيدي المحاولة.",
     "srl.err.default": "تعذّر إتمام العملية. أعيدي المحاولة.",
 
+    "sst.ring": "قصص {name}",
+    "sst.add": "إضافة قصة",
+    "sst.viewer": "قصة {n} من {total}",
+    "sst.prev": "القصة السابقة",
+    "sst.next": "القصة التالية",
+    "sst.pause": "إيقاف مؤقت",
+    "sst.play": "متابعة",
+    "sst.product": "المنتج في هذه القصة",
+    "sst.ago_h": "قبل {n} س",
+    "sst.ago_m": "قبل {n} د",
+    "sst.ends": "تنتهي بعد {n} س",
+    "sst.ed.title": "إضافة قصة",
+    "sst.ed.hint": "صورة (حتى 5 ميغابايت) أو فيديو MP4 / H.264 عمودي حتى 15 ثانية و15 ميغابايت. تختفي القصة بعد 24 ساعة من نشرها.",
+    "sst.ed.choose": "اختيار صورة أو فيديو",
+    "sst.ed.uploading": "جارٍ الرفع والفحص…",
+    "sst.ed.product": "ربط بمنتج (اختياري)",
+    "sst.ed.no_product": "بلا منتج",
+    "sst.ed.publish": "نشر القصة",
+    "sst.ed.discard": "تجاهل",
+    "sst.remove": "حذف القصة",
+    "sst.remove_confirm": "حذف هذه القصة الآن؟ تختفي من المتجر فوراً.",
+    "sst.err.STORY_NOT_FOUND": "هذه القصة لم تعد متاحة.",
+    "sst.err.STORY_ALREADY_PUBLISHED": "نُشرت هذه القصة من قبل.",
 
+    "rx.label": "تفاعلي",
+    "rx.HEART": "قلب",
+    "rx.SPARKLES": "بريق",
+    "rx.FIRE": "نار",
+    "rx.HEART_EYES": "إعجاب",
+    "rx.sign_in": "سجّلي الدخول للتفاعل",
+    "rx.totals": "التفاعلات",
+    "rx.err": "تعذّر حفظ تفاعلك.",
+    "rp.open": "إبلاغ",
+    "rp.title": "الإبلاغ عن هذا المحتوى",
+    "rp.reason.INAPPROPRIATE": "محتوى غير لائق",
+    "rp.reason.MISLEADING": "مضلّل أو لا يطابق المنتج",
+    "rp.reason.COPYRIGHT": "ليس من حق المتجر (حقوق نشر)",
+    "rp.reason.OTHER": "سبب آخر",
+    "rp.note": "اكتبي السبب (10 أحرف على الأقل)",
+    "rp.send": "إرسال البلاغ",
+    "rp.sent": "وصل بلاغك إلى إدارة المنصة. شكراً لكِ.",
+    "rp.err.ALREADY_REPORTED": "أبلغتِ عن هذا المحتوى من قبل.",
+    "rp.err.REPORT_NOTE_REQUIRED": "اكتبي السبب (10 أحرف على الأقل).",
   },
   en: {
     "srl.section": "Store reels",
@@ -138,7 +180,49 @@ registerTranslations({
     "srl.err.NETWORK_ERROR": "Couldn't connect. Check the network and try again.",
     "srl.err.default": "That didn't work. Please try again.",
 
+    "sst.ring": "{name}'s stories",
+    "sst.add": "Add a story",
+    "sst.viewer": "Story {n} of {total}",
+    "sst.prev": "Previous story",
+    "sst.next": "Next story",
+    "sst.pause": "Pause",
+    "sst.play": "Continue",
+    "sst.product": "The product in this story",
+    "sst.ago_h": "{n}h ago",
+    "sst.ago_m": "{n}m ago",
+    "sst.ends": "Ends in {n}h",
+    "sst.ed.title": "Add a story",
+    "sst.ed.hint": "An image (up to 5 MB) or a vertical MP4 / H.264 video up to 15 seconds and 15 MB. The story disappears 24 hours after it is published.",
+    "sst.ed.choose": "Choose an image or a video",
+    "sst.ed.uploading": "Uploading and checking…",
+    "sst.ed.product": "Link a product (optional)",
+    "sst.ed.no_product": "No product",
+    "sst.ed.publish": "Publish the story",
+    "sst.ed.discard": "Discard",
+    "sst.remove": "Delete the story",
+    "sst.remove_confirm": "Delete this story now? It disappears from the store at once.",
+    "sst.err.STORY_NOT_FOUND": "This story is no longer available.",
+    "sst.err.STORY_ALREADY_PUBLISHED": "This story was already published.",
 
+    "rx.label": "My reaction",
+    "rx.HEART": "Heart",
+    "rx.SPARKLES": "Sparkles",
+    "rx.FIRE": "Fire",
+    "rx.HEART_EYES": "Love it",
+    "rx.sign_in": "Sign in to react",
+    "rx.totals": "Reactions",
+    "rx.err": "Your reaction couldn't be saved.",
+    "rp.open": "Report",
+    "rp.title": "Report this content",
+    "rp.reason.INAPPROPRIATE": "Inappropriate content",
+    "rp.reason.MISLEADING": "Misleading or not the product",
+    "rp.reason.COPYRIGHT": "Not the store's to use (copyright)",
+    "rp.reason.OTHER": "Another reason",
+    "rp.note": "Write the reason (at least 10 characters)",
+    "rp.send": "Send the report",
+    "rp.sent": "Your report reached the platform team. Thank you.",
+    "rp.err.ALREADY_REPORTED": "You already reported this content.",
+    "rp.err.REPORT_NOTE_REQUIRED": "Write the reason (at least 10 characters).",
   },
 });
 
@@ -153,5 +237,7 @@ export function mediaErrorText(t: (key: string) => string, code: string, opts: {
   if (code === "VIDEO_NOT_SUPPORTED" || (opts.video && VIDEO_CODES.has(code))) return t("srl.err.VIDEO_NOT_SUPPORTED");
   const key = `srl.err.${code}`;
   const text = t(key);
-  return text !== key ? text : t("srl.err.default");
+  if (text !== key) return text;
+  const story = t(`sst.err.${code}`);
+  return story === `sst.err.${code}` ? t("srl.err.default") : story;
 }

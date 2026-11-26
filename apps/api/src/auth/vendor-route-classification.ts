@@ -122,6 +122,12 @@ export const SUSPENDED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/reels/:reelId/poster',
   'PUT vendors/:vendorId/reels/:reelId/products',
   'POST vendors/:vendorId/reels/:reelId/publish',
+  // «قصص المتجر» (2026-11-26): uploading / linking / publishing a story is
+  // storefront editing. Taking one down stays ALLOW.
+  'POST vendors/:vendorId/stories',
+  'POST vendors/:vendorId/stories/:storyId/poster',
+  'PUT vendors/:vendorId/stories/:storyId/product',
+  'POST vendors/:vendorId/stories/:storyId/publish',
   // Barcodes and in-store sales (2026-11-20): a product's barcodes are
   // catalogue editing; an in-store sale and its void are stock movements
   // (same bucket as POST .../stock/:offerVariantId/movements above).
@@ -282,6 +288,11 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/reels/:reelId/poster',
   'POST vendors/:vendorId/reels/:reelId/hide',
   'DELETE vendors/:vendorId/reels/:reelId',
+  // «قصص المتجر» (2026-11-26): reads, and taking a story down.
+  'GET vendors/:vendorId/stories',
+  'GET vendors/:vendorId/stories/:storyId/file',
+  'GET vendors/:vendorId/stories/:storyId/poster',
+  'POST vendors/:vendorId/stories/:storyId/remove',
   'GET vendors/:vendorId/subscription',
   'GET vendors/:vendorId/verification-status',
   // Subscription: renewal never changes vendor.status; activation is

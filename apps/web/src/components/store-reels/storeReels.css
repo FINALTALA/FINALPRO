@@ -363,3 +363,6 @@ a.srl-product:focus-visible { outline: 2px solid var(--wz-wine, #7a2140); outlin
 @media (prefers-reduced-motion: reduce) {
   .srl-strip { scroll-behavior: auto; }
 }
+
+/* the shopper's reactions / report under the reel products (Package B) */
+.srl-shopper-extra { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #eadfe3; }

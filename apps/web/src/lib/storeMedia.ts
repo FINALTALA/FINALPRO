@@ -217,3 +217,92 @@ export function clock(ms: number): string {
   const s = Math.max(0, Math.round(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
+
+// ------------------------------------------------------------ «قصص المتجر»
+
+export interface PublicStory {
+  id: string;
+  media_type: "IMAGE" | "VIDEO";
+  media_url: string;
+  poster_url: string | null;
+  width: number | null;
+  height: number | null;
+  duration_ms: number | null;
+  published_at: string;
+  expires_at: string;
+  product: (StoreOfferCardDto & MediaProduct) | null;
+}
+
+export interface OwnerStory {
+  id: string;
+  media_type: "IMAGE" | "VIDEO";
+  media_url: string;
+  poster_url: string | null;
+  status: "DRAFT" | "PUBLISHED" | "REMOVED";
+  active: boolean;
+  published_at: string | null;
+  expires_at: string | null;
+  view_count: number;
+  reactions: ReactionTotals;
+  product: { id: string; title_ar: string; title_en: string } | null;
+}
+
+export function fetchPublicStories(slug: string) {
+  return apiFetch<{ items: PublicStory[] }>(`/storefronts/${encodeURIComponent(slug)}/stories`, { auth: false });
+}
+
+/** An image when opened, a video after 2 s. No name is kept - only a total. */
+export function recordStoryView(slug: string, storyId: string) {
+  return apiFetch<{ counted: boolean }>(`/storefronts/${encodeURIComponent(slug)}/stories/${storyId}/views`, { method: "POST" }).catch(() => null);
+}
+
+export function listOwnerStories(vendorId: string) {
+  return apiFetch<{ items: OwnerStory[] }>(`/vendors/${vendorId}/stories`);
+}
+
+export function setStoryProduct(vendorId: string, storyId: string, offerId: string | null) {
+  return apiFetch(`/vendors/${vendorId}/stories/${storyId}/product`, { method: "PUT", body: { offer_id: offerId } });
+}
+
+export function publishStory(vendorId: string, storyId: string) {
+  return apiFetch(`/vendors/${vendorId}/stories/${storyId}/publish`, { method: "POST" });
+}
+
+/** A published story ends now (private 30 days); a draft is discarded. */
+export function removeStory(vendorId: string, storyId: string) {
+  return apiFetch(`/vendors/${vendorId}/stories/${storyId}/remove`, { method: "POST" });
+}
+
+// -------------------------------------------------- reactions and reports
+
+export type ReactionEmoji = "HEART" | "SPARKLES" | "FIRE" | "HEART_EYES";
+export const REACTIONS: { emoji: ReactionEmoji; glyph: string }[] = [
+  { emoji: "HEART", glyph: "❤️" },
+  { emoji: "SPARKLES", glyph: "✨" },
+  { emoji: "FIRE", glyph: "🔥" },
+  { emoji: "HEART_EYES", glyph: "😍" },
+];
+
+export type MediaKind = "reel" | "story";
+
+export async function myReaction(kind: MediaKind, id: string): Promise<ReactionEmoji | null> {
+  const r = await apiFetch<{ reels: Record<string, ReactionEmoji>; stories: Record<string, ReactionEmoji> }>(
+    `/customers/me/content-reactions?${kind === "reel" ? "reels" : "stories"}=${id}`,
+  );
+  return (kind === "reel" ? r.reels[id] : r.stories[id]) ?? null;
+}
+
+export function setReaction(kind: MediaKind, id: string, emoji: ReactionEmoji | null) {
+  const path = `/customers/me/${kind === "reel" ? "reels" : "stories"}/${id}/reaction`;
+  return emoji ? apiFetch(path, { method: "PUT", body: { emoji } }) : apiFetch(path, { method: "DELETE" });
+}
+
+export type ReportReason = "INAPPROPRIATE" | "MISLEADING" | "COPYRIGHT" | "OTHER";
+export const REPORT_REASONS: ReportReason[] = ["INAPPROPRIATE", "MISLEADING", "COPYRIGHT", "OTHER"];
+
+export function reportContent(kind: MediaKind, id: string, reason: ReportReason, note: string) {
+  return apiFetch(`/customers/me/content-reports`, {
+    method: "POST",
+    body: { [kind === "reel" ? "reel_id" : "story_id"]: id, reason, ...(note.trim() ? { note: note.trim() } : {}) },
+  });
+}
