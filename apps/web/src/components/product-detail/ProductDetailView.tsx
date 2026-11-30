@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ElementType, Fragment, ReactNode, useEffect, useState } from "react";
+import { ElementType, Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import Reveal from "@/components/Reveal";
 import { ExpandIcon, HeartIcon, StarIcon, WhatsAppIcon } from "@/components/Icons";
 import ProductCard from "@/components/ProductCard";
@@ -299,6 +299,12 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const [notice, setNotice] = useState<string | null>(null);
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
   const [availabilityOverride, setAvailabilityOverride] = useState<boolean | null>(null);
+  // «دقة صفحة المنتج قبل السلة»: which choice the buy button asked for (shown
+  // beside that group), and versions the server just refused as sold out.
+  const [pickPrompt, setPickPrompt] = useState<"color" | "size" | null>(null);
+  const [soldOutAfterAdd, setSoldOutAfterAdd] = useState<ReadonlySet<string>>(new Set());
+  const colorGroupRef = useRef<HTMLDivElement>(null);
+  const sizeGroupRef = useRef<HTMLDivElement>(null);
   const [followOverride, setFollowOverride] = useState<{ token: string; following: boolean } | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
   // Sprint 17b: lets a signed-in customer flag a wrong product match on
@@ -338,20 +344,34 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   }, [zoomOpen]);
 
   // A classified offer is chosen by colour + size (one combination); a
-  // legacy one by its variant chips.
-  const combo = opts
-    ? (opts.combinations.find((c) => (color === null || comboColor(c) === color) && (size === null || c.size_code === size)) ?? null)
+  // legacy one by its variant chips (unchanged).
+  // «دقة صفحة المنتج قبل السلة»: the shopper chooses the colour AND the size
+  // herself - nothing is preselected, except a product's ONLY colour / ONLY
+  // size; choosing a size never changes the colour. The version is known
+  // (`combo`) only once every needed choice is made.
+  const needColor = !!opts && opts.colors.length > 0;
+  const needSize = !!opts && opts.sizes.length > 0;
+  const activeColor = needColor ? (color ?? (opts!.colors.length === 1 ? colorKey(opts!.colors[0]) : null)) : null;
+  const activeSize = needSize ? (size ?? (opts!.sizes.length === 1 ? opts!.sizes[0].code : null)) : null;
+  const choiceComplete = (!needColor || activeColor !== null) && (!needSize || activeSize !== null);
+  const combo = opts && choiceComplete
+    ? (opts.combinations.find((c) => (!needColor || comboColor(c) === activeColor) && (!needSize || c.size_code === activeSize)) ?? null)
     : null;
+  // The version SHOWN (gallery, specifications) before the choice is complete:
+  // the chosen colour's first version, else the product's first.
+  const shownCombo = combo ?? (opts && activeColor ? (opts.combinations.find((c) => comboColor(c) === activeColor) ?? null) : null);
   const variant = data
-    ? (data.variants.find((v) => v.id === (opts ? combo?.variant_id : selected)) ?? data.variants[0])
+    ? (data.variants.find((v) => v.id === (opts ? shownCombo?.variant_id : selected)) ?? data.variants[0])
     : null;
+  // The version that can go to the cart / get a restock alert: a complete,
+  // existing choice only (a legacy offer: its chosen chip, as before).
+  const chosen = data && variant ? (opts ? (combo ? (data.variants.find((v) => v.id === combo.variant_id) ?? null) : null) : variant) : null;
   const availabilitySubscriptions = useFetch<AvailabilitySubscriptionDto[]>(
-    token && live && variant
-      ? `/customers/me/availability-subscriptions?offer_variant_id=${encodeURIComponent(variant.id)}`
+    token && live && chosen
+      ? `/customers/me/availability-subscriptions?offer_variant_id=${encodeURIComponent(chosen.id)}`
       : null,
     true,
   );
-  const activeColor = opts ? (color ?? (combo ? comboColor(combo) : null)) : null;
 
   const imageIndex = gallery.variantId === (variant?.id ?? null) ? gallery.index : 0;
   const setImageIndex = (index: number) => setGallery({ variantId: variant?.id ?? null, index });
@@ -362,17 +382,15 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
       router.push(loginRedirectHref());
       return;
     }
-    if (!data || !variant) return;
-    if (opts && opts.sizes.length > 0 && size === null) {
-      setCartError({ key: "pdp.pick_size_first" });
-      return;
-    }
+    // only a complete, existing choice reaches the cart (the button asks otherwise)
+    if (!data || !chosen) return;
+    const addedId = chosen.id;
     setAdding(true);
     setCartError(null);
     try {
       await apiFetch("/cart/items", {
         method: "POST",
-        body: { vendor_id: data.vendor_id, offer_variant_id: variant.id, quantity: 1 },
+        body: { vendor_id: data.vendor_id, offer_variant_id: addedId, quantity: 1 },
         idempotencyKey: newIdempotencyKey("cart-add"),
       });
       setAdded(true);
@@ -382,6 +400,10 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
         router.push(loginRedirectHref());
         return;
       }
+      // the server found it sold out just now: show it as sold out (restock alert)
+      if (err instanceof ApiError && err.code === "VARIANT_SOLD_OUT") {
+        setSoldOutAfterAdd((prev) => new Set(prev).add(addedId));
+      }
       setCartError({ api: err, key: "pdp.err.cart" });
     } finally {
       setAdding(false);
@@ -389,15 +411,16 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   }
 
   async function toggleAvailabilitySubscription() {
-    if (!live || !variant) return;
+    // the alert is for the exact chosen version only
+    if (!live || !chosen) return;
     if (!token) {
       router.push(loginRedirectHref());
       return;
     }
-    const subscribed = availabilityOverride ?? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === variant.id) ?? false);
+    const subscribed = availabilityOverride ?? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === chosen.id) ?? false);
     setAvailabilityBusy(true);
     try {
-      await apiFetch(`/customers/me/availability-subscriptions/${encodeURIComponent(variant.id)}`, {
+      await apiFetch(`/customers/me/availability-subscriptions/${encodeURIComponent(chosen.id)}`, {
         method: subscribed ? "DELETE" : "POST",
       });
       setAvailabilityOverride(!subscribed);
@@ -517,14 +540,31 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     if (!galleryItems.some((g) => g.url === url)) galleryItems.push({ url, alt: title });
   }
   const images = galleryItems.map((img) => img.url);
-  // PD-2: availability and the cart button follow the server's facts.
-  const facts = variant.fulfilment ?? null;
+  // PD-2: availability and the cart button follow the server's facts - of the
+  // CHOSEN version («دقة صفحة المنتج قبل السلة»; a legacy offer: its chip).
   const ctx = data.fulfilment_context ?? null;
-  const availability: Availability = facts?.availability ?? (opts ? (combo?.availability ?? "sold_out") : variant.availability);
-  const soldOut = availability === "sold_out" || data.purchasable === false || (opts ? !combo : false);
+  const isSoldOut = (v: OfferVariantDto) => soldOutAfterAdd.has(v.id) || (v.fulfilment?.availability ?? v.availability) === "sold_out";
+  const availability: Availability = chosen
+    ? (soldOutAfterAdd.has(chosen.id) ? "sold_out" : (chosen.fulfilment?.availability ?? (opts ? (combo?.availability ?? "sold_out") : chosen.availability)))
+    : (variant.fulfilment?.availability ?? variant.availability);
+  // The version's own delivery / pickup facts: only once an IN-STOCK version is
+  // chosen (a legacy offer: its chip, as before). Before that the page shows
+  // only what does not depend on the version (fees, zones, minimum order).
+  const facts = opts ? (chosen && availability !== "sold_out" ? (chosen.fulfilment ?? null) : null) : (variant.fulfilment ?? null);
+  const inStockVariants = data.variants.filter((v) => !isSoldOut(v));
+  const allSoldOut = inStockVariants.length === 0;
+  // The buy button's ONE state, in this order.
+  const buyState: "preview" | "not_purchasable" | "all_sold_out" | "pick_color" | "pick_size" | "sold_out" | "buy" =
+    !live ? "preview"
+      : data.purchasable === false ? "not_purchasable"
+        : allSoldOut ? "all_sold_out"
+          : needColor && activeColor === null ? "pick_color"
+            : opts && !combo ? "pick_size"
+              : availability === "sold_out" ? "sold_out"
+                : "buy";
   // the same sold-out choice in the published page and in the owner's preview (where nothing can be sent)
-  const exactSoldOutSelection = !!opts && !!combo && !!activeColor && !!size && combo.availability === "sold_out" && (!live || data.purchasable !== false);
-  const availabilitySubscribed = availabilityOverride ?? (variant ? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === variant.id) ?? false) : false);
+  const exactSoldOutSelection = !!opts && !!combo && availability === "sold_out" && (!live || data.purchasable !== false);
+  const availabilitySubscribed = availabilityOverride ?? (chosen ? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === chosen.id) ?? false) : false);
   // «صحة بطاقة المنتج v1» - the ONE price rule (as the store's card):
   //  - before an exact version is chosen: the product's price over its
   //    versions IN STOCK - one price (with its old price / percentage), or a
@@ -535,10 +575,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   //  - an exact SOLD-OUT version chosen: its own price only, with «نفدت
   //    الكمية» and the restock alert - no discount, no buying.
   const effectiveOf = (v: OfferVariantDto) => Number.parseFloat(v.sale_price ?? v.base_price);
-  const inStockVariants = data.variants.filter((v) => (v.fulfilment?.availability ?? v.availability) !== "sold_out");
-  const exactChosen = opts
-    ? combo !== null && (color !== null || opts.colors.length <= 1) && (size !== null || !opts.combinations.some((c) => c.size_code))
-    : selected !== null || data.variants.length === 1;
+  const exactChosen = opts ? combo !== null : selected !== null || data.variants.length === 1;
   const chosenSoldOut = exactChosen && availability === "sold_out";
   const lowestInStock = inStockVariants.length
     ? inStockVariants.reduce((a, b) => (effectiveOf(b) < effectiveOf(a) ? b : a))
@@ -609,11 +646,24 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     if (!opts) return;
     setColor(code);
     resetGallery();
+    // the size stays only if it exists in the new colour; otherwise it is asked again
     const nextSize = size && opts.combinations.some((x) => comboColor(x) === code && x.size_code === size) ? size : null;
     if (nextSize !== size) setSize(null);
     rememberOption(code, nextSize);
     setAdded(false);
     setAvailabilityOverride(null);
+    setCartError(null);
+    setPickPrompt((p) => (p === "color" ? null : p));
+  }
+  /** «دقة صفحة المنتج قبل السلة»: the buy button before the choice is complete
+   *  moves the focus to the missing choice and says so right beside it. */
+  function askForChoice(which: "color" | "size") {
+    setPickPrompt(which);
+    const group = which === "color" ? colorGroupRef.current : sizeGroupRef.current;
+    group?.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    const target = group?.querySelector<HTMLButtonElement>("[role=radio][aria-checked=true]:not(:disabled)")
+      ?? group?.querySelector<HTMLButtonElement>("[role=radio]:not(:disabled)");
+    target?.focus({ preventScroll: true });
   }
   /** Radio-group keys: arrows move and choose (left/right follow the reading direction), Home/End jump. */
   function onColorKey(event: React.KeyboardEvent<HTMLDivElement>) {
@@ -644,9 +694,25 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     !!opts?.combinations.some((c) => c.size_code === code && (activeColor === null || comboColor(c) === activeColor) && c.availability !== "sold_out");
   const zones = data.delivery_zones ?? [];
   const shownZone = ctx?.zone ?? null;
+  // «دقة صفحة المنتج قبل السلة»: before an in-stock version is chosen, only the
+  // facts that do not depend on the version - the zone's fee (or every zone's),
+  // and the minimum order when every in-stock version agrees on it.
+  const storeDeliveryText = (() => {
+    if (data.purchasable === false) return t("pdp.not_purchasable");
+    if (zones.length === 0) return t("pdp.no_delivery");
+    if (!shownZone) return zones.map((z) => `${t(`zone.${z.region}`)}: ${z.fee === 0 ? t("pdp.free") : fmt(t("pdp.fee"), { fee: z.fee })}`).join(" · ");
+    const zone = zones.find((z) => z.region === shownZone);
+    if (!zone) return fmt(t("pdp.not_in_zone"), { zone: t(`zone.${shownZone}`) });
+    return zone.fee === 0 ? t("pdp.free_delivery") : fmt(t("pdp.delivery_fee"), { fee: zone.fee });
+  })();
+  const storeMinimumOrder = (() => {
+    const values = new Set(inStockVariants.map((v) => (v.fulfilment?.delivery.status === "AVAILABLE" ? v.fulfilment.delivery.minimum_order_value : undefined)));
+    const [only] = [...values];
+    return values.size === 1 && typeof only === "number" ? only : null;
+  })();
   const deliveryText = (() => {
     const d = facts?.delivery;
-    if (!d) return null;
+    if (!d) return storeDeliveryText;
     switch (d.status) {
       case "AVAILABLE":
         return d.fee === 0 ? t("pdp.free_delivery") : fmt(t("pdp.delivery_fee"), { fee: d.fee ?? 0 });
@@ -777,8 +843,9 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
               </span>
             </div>
 
-            {card.data && canonicalId && (
-              <Link href={`/compare/${canonicalId}`} className="pdp-stores-banner">
+            {/* «دقة صفحة المنتج قبل السلة»: ONE way to the comparison, only when 2+ stores sell it */}
+            {card.data && canonicalId && card.data.store_count >= 2 && (
+              <Link href={`/compare/${canonicalId}`} className="pdp-stores-banner" data-testid="pdp-compare">
                 <span className="pdp-stores-badge">{fmt(t("pdp.sold_in"), { stores: storeCountLabel(lang, card.data.store_count) })}</span>
                 <span>{t("pdp.compare_stores")}</span>
                 <span aria-hidden="true">‹</span>
@@ -798,7 +865,8 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                         (its colour circle when it has none). Choosing one runs the same
                         colour change as before - variant, size, stock and cart logic are
                         untouched. A radio group: arrow keys move and choose (RTL-aware). */}
-                    <div className="pdp-color-thumbs" role="radiogroup" aria-label={t("pdp.color")} onKeyDown={onColorKey}>
+                    <div className="pdp-color-thumbs" role="radiogroup" aria-label={t("pdp.color")} onKeyDown={onColorKey}
+                      ref={colorGroupRef} aria-describedby={pickPrompt === "color" && activeColor === null ? "pdp-pick-color-msg" : undefined}>
                       {opts.colors.map((c, i) => {
                         const key = colorKey(c);
                         // Product colours: the seller's fabric swatch or HEX as a circle;
@@ -818,32 +886,40 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                         );
                       })}
                     </div>
+                    {pickPrompt === "color" && activeColor === null && (
+                      <p className="pdp-pick-msg" id="pdp-pick-color-msg" role="alert" data-testid="pdp-pick-color-msg">{t("pdp.pick_color_first")}</p>
+                    )}
                   </div>
                 )}
                 {opts.sizes.length > 0 && (
                   <div className="pdp-option">
                     <div className="pdp-option-head">
                       <strong>{t("pdp.size")}</strong>
-                      {size && <span>{(() => { const s = opts.sizes.find((x) => x.code === size); return s ? sizeName(s.code, s.label, lang) : null; })()}</span>}
+                      {activeSize && <span>{(() => { const s = opts.sizes.find((x) => x.code === activeSize); return s ? sizeName(s.code, s.label, lang) : null; })()}</span>}
                       {data.size_guide_available && (
                         <button type="button" className="pdp-size-guide-link" onClick={() => setSizeGuide({ focusNotes: false })} aria-haspopup="dialog">
                           {data.size_guide_kind === "OFFER" ? sgText.ownTitle : sgText.open}
                         </button>
                       )}
                     </div>
-                    <div className="pdp-sizes" role="radiogroup" aria-label={t("pdp.size")}>
+                    <div className="pdp-sizes" role="radiogroup" aria-label={t("pdp.size")}
+                      ref={sizeGroupRef} aria-describedby={pickPrompt === "size" && activeSize === null ? "pdp-pick-size-msg" : undefined}>
                       {opts.sizes.map((s) => {
                         const exists = sizeExistsForColor(s.code);
                         const available = sizeAvailableForColor(s.code);
                         return (
-                          <button key={s.code} type="button" role="radio" aria-checked={size === s.code} disabled={!exists}
-                            className={`pdp-size${size === s.code ? " active" : ""}${exists && !available ? " is-sold-out" : ""}`}
-                            onClick={() => { setSize(s.code); rememberOption(activeColor, s.code); resetGallery(); setCartError(null); setAdded(false); setAvailabilityOverride(null); }}>
+                          // choosing a size never changes the colour (the colour stays the shopper's own choice)
+                          <button key={s.code} type="button" role="radio" aria-checked={activeSize === s.code} disabled={!exists}
+                            className={`pdp-size${activeSize === s.code ? " active" : ""}${exists && !available ? " is-sold-out" : ""}`}
+                            onClick={() => { setSize(s.code); rememberOption(color, s.code); resetGallery(); setCartError(null); setAdded(false); setAvailabilityOverride(null); setPickPrompt((p) => (p === "size" ? null : p)); }}>
                             {sizeName(s.code, s.label, lang)}
                           </button>
                         );
                       })}
                     </div>
+                    {pickPrompt === "size" && activeSize === null && (
+                      <p className="pdp-pick-msg" id="pdp-pick-size-msg" role="alert" data-testid="pdp-pick-size-msg">{t("pdp.pick_size_first")}</p>
+                    )}
                     {data.model && (
                       <p className="pdp-model" data-testid="pdp-model">
                         {t("pdp.model").replace("{h}", String(data.model.height_cm)).replace("{size}", sizeName(data.model.size_code, data.model.size_label, lang) ?? data.model.size_label)}
@@ -881,8 +957,27 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
             )}
 
             <div className="pdp-cart-row">
-              <button type="button" className="pdp-cart" disabled={!live || adding || soldOut} onClick={addToCart} title={live ? undefined : t("pdp.preview_disabled")} data-testid="pdp-cart">
-                {!live ? t("pdp.preview_disabled") : soldOut ? t("pdp.unavailable") : adding ? t("pdp.adding") : token || !hydrated ? t("pdp.add_to_cart") : t("pdp.sign_in_to_buy")}
+              {/* «دقة صفحة المنتج قبل السلة»: one state - ask for the missing choice
+                  (focus moves there), buy, or say why not (sold out ≠ not purchasable). */}
+              <button type="button" className={`pdp-cart${buyState === "pick_color" || buyState === "pick_size" ? " is-pick" : ""}`}
+                disabled={adding || buyState === "preview" || buyState === "not_purchasable" || buyState === "all_sold_out" || buyState === "sold_out"}
+                onClick={() => {
+                  if (buyState === "pick_color") return askForChoice("color");
+                  if (buyState === "pick_size") {
+                    // an impossible colour × size (e.g. from an old link) is asked again
+                    if (activeSize !== null) setSize(null);
+                    return askForChoice("size");
+                  }
+                  if (buyState === "buy") void addToCart();
+                }}
+                title={live ? undefined : t("pdp.preview_disabled")} data-testid="pdp-cart" data-state={buyState}>
+                {buyState === "preview" ? t("pdp.preview_disabled")
+                  : buyState === "not_purchasable" ? t("pdp.btn_not_purchasable")
+                    : buyState === "all_sold_out" || buyState === "sold_out" ? t("shop.sold_out_card")
+                      : buyState === "pick_color" ? t("pdp.btn_pick_color")
+                        : buyState === "pick_size" ? t("pdp.btn_pick_size")
+                          : adding ? t("pdp.adding")
+                            : token || !hydrated ? t("pdp.add_to_cart") : t("pdp.sign_in_to_buy")}
               </button>
               {canonicalId && (
                 <button type="button" className={`pdp-heart${productFavorited ? " on" : ""}`} aria-pressed={productFavorited}
@@ -893,7 +988,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 </button>
               )}
             </div>
-            {opts && (!activeColor || !size) && (
+            {opts && !combo && !allSoldOut && buyState !== "not_purchasable" && (
               <p className="pdp-availability-hint" role="status">{t("pdp.availability_pick_option")}</p>
             )}
             {exactSoldOutSelection && (
@@ -908,16 +1003,19 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                   onClick={toggleAvailabilitySubscription}
                   data-testid="pdp-availability-request"
                 >
-                  {availabilityBusy ? t("pdp.availability_saving") : availabilitySubscribed ? t("pdp.availability_cancel") : fmt(t("pdp.availability_request"), { color: colorName ?? "", size: sizeName(size, opts.sizes.find((entry) => entry.code === size)?.label ?? size, lang) ?? size })}
+                  {availabilityBusy ? t("pdp.availability_saving") : availabilitySubscribed ? t("pdp.availability_cancel") : (() => {
+                    const sizeText = activeSize ? (sizeName(activeSize, opts.sizes.find((entry) => entry.code === activeSize)?.label ?? activeSize, lang) ?? activeSize) : null;
+                    // a product with colours only or sizes only names the one it has
+                    return colorName && sizeText
+                      ? fmt(t("pdp.availability_request"), { color: colorName, size: sizeText })
+                      : fmt(t("pdp.availability_request_one"), { option: colorName ?? sizeText ?? "" });
+                  })()}
                 </button>
               </div>
             )}
             {favorites.favoriteError && <ErrorBanner message={favorites.favoriteError} />}
 
             <div className="pdp-extra-actions">
-              {variant.canonical_product_id && (
-                <Link href={`/compare/${variant.canonical_product_id}`} className="pdp-secondary">{t("pdp.compare")}</Link>
-              )}
               {live && whatsappHref && (
                 <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="pdp-whatsapp">
                   <WhatsAppIcon /> {t("pdp.ask_whatsapp")}
@@ -932,7 +1030,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                   {live && <ZonePicker className="pdp-zone" value={zoneChoice} onChange={setZoneChoice} defaultZone={ctx?.default_zone ?? null} lang={lang} />}
                 </div>
                 {deliveryText && (
-                  <span className={facts?.delivery.status === "AVAILABLE" && facts.delivery.fee === 0 ? "pdp-green" : ""}>{deliveryText}</span>
+                  <span className={(facts ? facts.delivery.status === "AVAILABLE" && facts.delivery.fee === 0 : !!shownZone && zones.some((z) => z.region === shownZone && z.fee === 0)) ? "pdp-green" : ""}>{deliveryText}</span>
                 )}
                 {earliestSlot && (
                   <span className="pdp-delivery-promise">
@@ -944,8 +1042,16 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                     <small>{estimateNote(lang)}</small>
                   </span>
                 )}
-                {facts?.delivery.status === "AVAILABLE" && facts.delivery.minimum_order_value !== null && (
-                  <span>{fmt(t("pdp.min_order"), { amount: facts.delivery.minimum_order_value })}</span>
+                {facts ? (
+                  facts.delivery.status === "AVAILABLE" && facts.delivery.minimum_order_value !== null && (
+                    <span>{fmt(t("pdp.min_order"), { amount: facts.delivery.minimum_order_value })}</span>
+                  )
+                ) : (
+                  storeMinimumOrder !== null && data.purchasable !== false && <span>{fmt(t("pdp.min_order"), { amount: storeMinimumOrder })}</span>
+                )}
+                {/* the earliest slot and the pickup branches belong to ONE version - asked for until it is chosen */}
+                {opts && !combo && !allSoldOut && data.purchasable !== false && (
+                  <span className="pdp-pick-hint" data-testid="pdp-pick-for-delivery">{t("pdp.pick_for_delivery")}</span>
                 )}
                 {token && ctx && !ctx.default_zone && (
                   <Link href="/account/addresses" className="pdp-link-inline">{t("pdp.add_address")}</Link>
@@ -963,19 +1069,23 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                   </span>
                 </div>
               )}
-              <div className="pdp-service-row">
-                <strong>{returns
-                  ? (() => {
-                      const key = `pdp.ret.${returns.mode}`;
-                      const mode = t(key) === key ? t("pdp.ret.generic") : t(key);
-                      return returns.window_days ? fmt(t("pdp.within_days"), { mode, n: returns.window_days }) : mode;
-                    })()
-                  : t("pdp.no_returns")}</strong>
-              </div>
-              <div className="pdp-service-row">
-                <strong>{t("pdp.safe")}</strong>
-                <span className="pdp-checks"><span>{t("pdp.safe_pay")}</span></span>
-              </div>
+              {/* the returns line only from the store's real data: a quiet placeholder
+                  while it loads, nothing at all if it could not be read */}
+              {info.data ? (
+                <div className="pdp-service-row">
+                  <strong>{returns
+                    ? (() => {
+                        const key = `pdp.ret.${returns.mode}`;
+                        const mode = t(key) === key ? t("pdp.ret.generic") : t(key);
+                        return returns.window_days ? fmt(t("pdp.within_days"), { mode, n: returns.window_days }) : mode;
+                      })()
+                    : t("pdp.no_returns")}</strong>
+                </div>
+              ) : !info.error && (
+                <div className="pdp-service-row" aria-busy="true" data-testid="pdp-returns-loading">
+                  <span className="pdp-skeleton-line" aria-hidden="true" />
+                </div>
+              )}
             </div>
 
             <div className="pdp-sections">

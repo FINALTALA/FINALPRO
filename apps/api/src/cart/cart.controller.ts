@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
@@ -100,6 +101,45 @@ export class CartController {
       where: { userId: user.id },
     });
     return profile.id;
+  }
+
+  /**
+   * «دقة صفحة المنتج قبل السلة»: refuses an add whose version is sold out
+   * now (409 VARIANT_SOLD_OUT) or whose resulting line quantity no single
+   * sellable branch can fill (409 QUANTITY_NOT_AVAILABLE; details carry the
+   * most this line can hold, capped at CART_LINE_LIMIT, and what is already
+   * in the cart). Read-only - reserve / confirm keep the real lock.
+   */
+  private async assertAddable(
+    vendorId: string,
+    offerVariantId: string,
+    lineQuantity: number,
+    inCart: number,
+  ): Promise<void> {
+    const facts = (
+      await this.fulfilment.availableByVariant([
+        { id: offerVariantId, vendorId },
+      ])
+    ).get(offerVariantId);
+    const oneBranch = facts?.purchasable ? facts.maxSingleBranch : 0;
+    if (oneBranch <= 0) {
+      throw new ConflictException({
+        code: 'VARIANT_SOLD_OUT',
+        message: 'This version is sold out',
+      });
+    }
+    if (lineQuantity > oneBranch) {
+      throw new ConflictException({
+        code: 'QUANTITY_NOT_AVAILABLE',
+        message: 'The requested quantity is not available',
+        details: [
+          {
+            max_quantity: Math.min(oneBranch, CART_LINE_LIMIT),
+            in_cart: inCart,
+          },
+        ],
+      });
+    }
   }
 
   private itemInclude() {
@@ -314,6 +354,18 @@ export class CartController {
         dto.offer_variant_id,
         (existing?.quantity ?? 0) + dto.quantity,
         existing?.id ?? null,
+      );
+      // «دقة صفحة المنتج قبل السلة»: an extra check at add time (NOT a
+      // replacement for reserve / confirm, which still re-check and lock):
+      // the chosen version must be in stock now, in the quantity the line
+      // would then hold, in ONE sellable branch (checkout never splits a
+      // line) - the same live figure (holds subtracted) the cart reads.
+      // The answer never reveals stock above the public line limit.
+      await this.assertAddable(
+        dto.vendor_id,
+        dto.offer_variant_id,
+        (existing?.quantity ?? 0) + dto.quantity,
+        existing?.quantity ?? 0,
       );
       const item = await tx.cartItem.upsert({
         where: {

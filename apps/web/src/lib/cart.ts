@@ -83,6 +83,24 @@ export function cartQuantityErrorMessage(code: string, details: unknown[] = [], 
       ? "The quantity you asked for isn't available at this branch - change the quantity or choose another branch."
       : "الكمية المطلوبة غير متاحة في هذا الفرع - عدّلي الكمية أو اختاري فرعاً آخر.";
   }
+  // «دقة صفحة المنتج قبل السلة»: the add-to-cart stock check (POST /cart/items).
+  if (code === "VARIANT_SOLD_OUT") {
+    return en
+      ? "This colour and size has just sold out - it wasn't added to your cart. You can ask to be told when it's back."
+      : "نفدت كمية هذا اللون والمقاس للتو - لم يُضف إلى السلة. يمكنك طلب تنبيه عند عودته.";
+  }
+  if (code === "QUANTITY_NOT_AVAILABLE") {
+    const d = details[0] as { max_quantity?: unknown; in_cart?: unknown } | undefined;
+    const inCart = typeof d?.in_cart === "number" ? d.in_cart : 0;
+    if (inCart > 0) {
+      return en
+        ? `You already have ${inCart} in your cart - that's all that's available of this colour and size now.`
+        : `لديكِ ${inCart} من هذا اللون والمقاس في السلة، وهذا كل المتاح منه الآن.`;
+    }
+    return en
+      ? "This quantity isn't available of this colour and size now - it wasn't added to your cart."
+      : "هذه الكمية غير متاحة من هذا اللون والمقاس الآن - لم تُضف إلى السلة.";
+  }
   return null;
 }
 
