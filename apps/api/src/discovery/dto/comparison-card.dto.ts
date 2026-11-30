@@ -5,6 +5,10 @@ import { ComparisonCard } from '../comparison.service';
 // can never drift apart in field naming.
 export function comparisonCardDto(card: ComparisonCard) {
   return {
+    // «توحيد بطاقات المنتجات»: a listing mixes canonical cards and one
+    // store's unlinked product cards (STORE_OFFER, key `offer:<id>`).
+    card_kind: 'CANONICAL' as const,
+    card_id: card.canonicalProductId,
     canonical_product_id: card.canonicalProductId,
     canonical_name_ar: card.canonicalNameAr,
     canonical_name_en: card.canonicalNameEn,

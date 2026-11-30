@@ -462,6 +462,8 @@ export class StoreTaxonomyPublicController {
         availability: o.card.availability,
         image_url: o.card.image_url,
         favorite_variant_id: o.card.favorite_variant_id,
+        color_codes: o.card.color_codes,
+        size_codes: o.card.size_codes,
       }));
     return items.length < MIN_PAIRINGS_SHOWN ? empty : { items };
   }

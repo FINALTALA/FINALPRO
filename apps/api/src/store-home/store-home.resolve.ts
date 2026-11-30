@@ -56,6 +56,9 @@ export type ProductCard = {
   image_url: string | null;
   favorite_variant_id: string | null;
   created_at: string;
+  /** «توحيد بطاقات المنتجات»: in-stock colour / size codes. */
+  color_codes: string[];
+  size_codes: string[];
 };
 
 type Img = { url: string; width: number | null; height: number | null };
@@ -221,6 +224,8 @@ function card(e: StoreCatalogEntry): ProductCard {
     image_url: c.image_url,
     favorite_variant_id: c.favorite_variant_id,
     created_at: c.created_at,
+    color_codes: c.color_codes,
+    size_codes: c.size_codes,
   };
 }
 

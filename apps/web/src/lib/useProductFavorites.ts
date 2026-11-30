@@ -131,7 +131,8 @@ export function useProductFavorites(returnPath: string) {
       return;
     }
     const id = card.canonical_product_id;
-    if (favoritesLoading || favoritePendingIds.has(id)) return;
+    // «توحيد بطاقات المنتجات»: a store's unlinked product has no product favourite
+    if (!id || favoritesLoading || favoritePendingIds.has(id)) return;
     setFavoriteError(null);
     setFavoritePendingIds((previous) => new Set(previous).add(id));
     try {

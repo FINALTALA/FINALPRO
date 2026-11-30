@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ElementType, Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import Reveal from "@/components/Reveal";
 import { ExpandIcon, HeartIcon, StarIcon, WhatsAppIcon } from "@/components/Icons";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import ProductReviews from "@/components/ProductReviews";
 import SizeGuideModal from "@/components/SizeGuideModal";
 import OfferPairingsSection from "@/components/OfferPairingsSection";
@@ -758,7 +758,10 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
       : null;
   const returns = info.data?.returns && info.data.returns.mode !== "NO_RETURN" ? info.data.returns : null;
   const productFavorited = canonicalId ? favorites.favoriteIds.has(canonicalId) : false;
-  const similarItems = (similar.data?.items ?? []).filter((c) => c.canonical_product_id !== canonicalId).slice(0, 10);
+  // never this very product - its canonical card, or (an unlinked product) its own store card
+  const similarItems = (similar.data?.items ?? [])
+    .filter((c) => (c.canonical_product_id ? c.canonical_product_id !== canonicalId : c.cheapest_offer.offer_id !== offerId))
+    .slice(0, 10);
   const descriptionBits = [
     categoryName,
     seasonName(taxonomy.data, opts?.season, lang),
@@ -1195,7 +1198,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
           <section className="pdp-similar" aria-labelledby="pdp-similar-title">
             <h2 id="pdp-similar-title">{t("pdp.similar")}</h2>
             <div className="pdp-similar-grid">
-              {similarItems.map((c) => <ProductCard key={c.canonical_product_id} card={c} />)}
+              {similarItems.map((c) => <ProductCard key={cardKey(c)} card={c} />)}
             </div>
           </section>
         )}

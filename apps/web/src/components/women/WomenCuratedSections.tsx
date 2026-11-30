@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { EmptyState, SkeletonGrid } from "@/components/States";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
 import { ComparisonCardDto } from "@/lib/types";
 
@@ -35,7 +35,7 @@ export default function WomenCuratedSections({
           {hasData && !loading && discountedCards.length > 0 && (
             <div className="women-curated-product-grid">
               {discountedCards.slice(0, 2).map((card) => (
-                <ProductCard key={card.canonical_product_id} card={card} editorial />
+                <ProductCard key={cardKey(card)} card={card} editorial />
               ))}
             </div>
           )}
@@ -61,7 +61,7 @@ export default function WomenCuratedSections({
           {hasData && !loading && latestCards.length > 0 && (
             <div className="women-curated-product-grid">
               {latestCards.slice(0, 2).map((card) => (
-                <ProductCard key={card.canonical_product_id} card={card} editorial />
+                <ProductCard key={cardKey(card)} card={card} editorial />
               ))}
             </div>
           )}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import { collectionDescription, collectionTitle, PublicCollection } from "@/lib/publicCollections";
 import type { ComparisonCardDto } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
@@ -57,12 +57,12 @@ export default function CollectionShowcase({
             <div className="product-grid collection-showcase-grid">
               {c.products.map((card) => (
                 <ProductCard
-                  key={card.canonical_product_id}
+                  key={cardKey(card)}
                   card={card}
                   presentation={presentation}
                   editorial={presentation === "default"}
-                  favorited={favoriteIds?.has(card.canonical_product_id) ?? false}
-                  favoritePending={favoritesLoading || (favoritePendingIds?.has(card.canonical_product_id) ?? false)}
+                  favorited={favoriteIds?.has(card.canonical_product_id ?? "") ?? false}
+                  favoritePending={favoritesLoading || (favoritePendingIds?.has(card.canonical_product_id ?? "") ?? false)}
                   onToggleFavorite={onToggleFavorite}
                 />
               ))}

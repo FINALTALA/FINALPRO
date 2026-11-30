@@ -1,0 +1,274 @@
+/* «توحيد بطاقات المنتجات»: the one product card's own styles (the women
+   listing card, which became the shared card). Every rule is scoped to the
+   card root [data-card="unified"], so it looks the same in every list it is
+   placed in (home, discovery, store page, «نسّقي معه», the profile...): the
+   grid around it decides only its size. The values are the women page's. */
+
+.product-card.women-product-card[data-card] {
+  --upc-wine: var(--women-wine, #7a3d4f);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: #1F1A1A;
+  transform: none;
+}
+.product-card.women-product-card[data-card]:hover {
+  box-shadow: none;
+  transform: none;
+}
+
+/* the photo */
+.product-card.women-product-card[data-card] .women-product-card-media {
+  position: relative;
+  display: block;
+  aspect-ratio: 7 / 8;
+  overflow: hidden;
+  border: 0;
+  border-radius: 10px;
+  background: #EFE9E3;
+  box-shadow: none;
+}
+.product-card.women-product-card[data-card] .women-product-card-media::after { content: none; }
+.product-card.women-product-card[data-card] .women-product-card-image {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+}
+.product-card.women-product-card[data-card] .women-product-card-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  object-fit: cover;
+  object-position: top center;
+  opacity: 1;
+  filter: none;
+  transition: transform .35s ease;
+}
+.product-card.women-product-card[data-card]:hover .women-product-card-image img { transform: scale(1.025); }
+.product-card.women-product-card[data-card] .product-card-noimage {
+  display: grid;
+  height: 100%;
+  place-items: center;
+}
+.product-card.women-product-card[data-card].is-sold-out .women-product-card-image img,
+.product-card.women-product-card[data-card].is-sold-out .product-card-noimage {
+  opacity: .55;
+  filter: grayscale(.6);
+}
+
+/* the overlays: stores (top-left), look mark, heart (top-right), discount / sold out (bottom-left), colours (bottom-right) */
+.product-card.women-product-card[data-card] .women-product-card-stores {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  left: 8px;
+  display: flex;
+  align-items: center;
+  padding: 2px 3px 2px 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
+  direction: ltr;
+  text-decoration: none;
+}
+.product-card.women-product-card[data-card] .women-product-card-store-count {
+  position: relative;
+  z-index: 1;
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #151213;
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+}
+.product-card.women-product-card[data-card] .women-product-card-stores .store-logo-button {
+  width: 22px;
+  height: 22px;
+  margin-left: -5px;
+  border: 1.5px solid #fff;
+  box-shadow: none;
+}
+.product-card.women-product-card[data-card] .women-product-card-stores .store-logo-button:first-child,
+.product-card.women-product-card[data-card] .women-product-card-stores .women-product-card-store-count + .store-logo-button { margin-left: 3px; }
+.product-card.women-product-card[data-card] .women-product-card-stores .store-logo-button:first-child { margin-left: 0; }
+.product-card.women-product-card[data-card] .women-product-card-ai {
+  position: absolute;
+  z-index: 2;
+  top: 40px;
+  left: 8px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
+  color: #1F1A1A;
+}
+.product-card.women-product-card[data-card] .women-product-card-ai svg { width: 14px; height: 14px; }
+.product-card.women-product-card[data-card] .women-product-card-favorite {
+  position: absolute;
+  z-index: 3;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .94);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .1);
+  color: #1F1A1A;
+  cursor: pointer;
+  transition: color .18s ease, transform .18s ease, background-color .18s ease;
+}
+.product-card.women-product-card[data-card] .women-product-card-favorite:hover { transform: scale(1.06); color: var(--upc-wine); }
+.product-card.women-product-card[data-card] .women-product-card-favorite:disabled { cursor: wait; opacity: .65; }
+.product-card.women-product-card[data-card] .women-product-card-favorite svg { width: 16px; height: 16px; fill: transparent; stroke: currentColor; stroke-width: 1.7; }
+.product-card.women-product-card[data-card] .women-product-card-favorite.is-favorited { background: var(--upc-wine); color: #fff; }
+.product-card.women-product-card[data-card] .women-product-card-favorite.is-favorited svg { fill: currentColor; }
+.product-card.women-product-card[data-card] .women-product-card-discount {
+  position: absolute;
+  z-index: 2;
+  bottom: 9px;
+  left: 8px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(21, 18, 19, .82);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.product-card.women-product-card[data-card] .women-product-card-swatches {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 9px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(30, 26, 26, .42);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+.product-card.women-product-card[data-card] .women-product-card-swatch { display: block; width: 16px; height: 16px; flex: 0 0 auto; border: 1.5px solid #fff; border-radius: 50%; }
+.product-card.women-product-card[data-card] .women-product-card-swatch-label {
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  overflow: hidden;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .9);
+  color: #403736;
+  font-size: 6px;
+  line-height: 1;
+}
+.product-card.women-product-card[data-card] .women-product-card-swatch-more { padding: 1px 0 2px; color: #fff; font-size: 9px; font-weight: 700; line-height: 1; }
+
+/* the text: name, price row (price, low stock, rating), actions row (sizes, reel, compare) */
+.product-card.women-product-card[data-card] .women-product-card-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 2px 0;
+  border: 0;
+  background: transparent;
+}
+.product-card.women-product-card[data-card] .women-product-card-name {
+  display: block;
+  overflow: hidden;
+  color: #1F1A1A;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-card.women-product-card[data-card] a.women-product-card-name:hover { color: var(--upc-wine); }
+.product-card.women-product-card[data-card] .women-product-card-price-row,
+.product-card.women-product-card[data-card] .women-product-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  direction: ltr;
+}
+.product-card.women-product-card[data-card] .women-product-card-price {
+  overflow: hidden;
+  color: #151213;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-card.women-product-card[data-card] .women-product-card-old-price {
+  margin-inline-start: 6px;
+  color: #8a7d77;
+  font-size: 11px;
+  font-weight: 600;
+}
+.product-card.women-product-card[data-card] .women-product-card-rating { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; color: #2B2526; font-size: 11px; font-weight: 600; }
+.product-card.women-product-card[data-card] .women-product-card-rating svg { width: 12px; height: 12px; fill: #F2A93B; }
+.product-card.women-product-card[data-card] .women-product-card-rating-count { color: #8C8482; font-weight: 500; }
+.product-card.women-product-card[data-card] .women-product-card-sizes {
+  min-width: 0;
+  overflow: hidden;
+  color: #9A9390;
+  font-size: 10px;
+  letter-spacing: .3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-card.women-product-card[data-card] .women-product-card-reel {
+  display: inline-flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #2B2526;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.product-card.women-product-card[data-card] .women-product-card-reel span {
+  overflow: hidden;
+  text-decoration: underline;
+  text-decoration-color: rgba(43, 37, 38, .28);
+  text-underline-offset: 3px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-card.women-product-card[data-card] .women-product-card-reel svg { width: 10px; height: 10px; flex: 0 0 auto; fill: currentColor; }
+.product-card.women-product-card[data-card] .women-product-card-reel:hover { color: var(--upc-wine); }
+.product-card.women-product-card[data-card] .women-product-card-name:focus-visible,
+.product-card.women-product-card[data-card] .women-product-card-image:focus-visible,
+.product-card.women-product-card[data-card] .women-product-card-reel:focus-visible { outline: 2px solid #2B2526; outline-offset: 2px; border-radius: 4px; }

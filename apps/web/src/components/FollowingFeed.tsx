@@ -3,7 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { BackIcon, SearchIcon, SparkleIcon, StarIcon, TagIcon } from "@/components/Icons";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import { ApiError, apiFetch } from "@/lib/api";
 import {
   NO_DRAWER,
@@ -326,11 +326,11 @@ export default function FollowingFeed({ storesKey }: { storesKey: string }) {
         <div className={`following-feed-grid${current ? "" : " is-stale"}`} aria-busy={!current}>
           {(current ? items : feed!.items).map((card) => (
             <ProductCard
-              key={card.canonical_product_id}
+              key={cardKey(card)}
               card={card}
               presentation="women"
-              favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-              favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
+              favorited={favorites.favoriteIds.has(card.canonical_product_id ?? "")}
+              favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id ?? "")}
               onToggleFavorite={favorites.onToggleFavorite}
             />
           ))}

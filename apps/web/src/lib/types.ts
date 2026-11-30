@@ -27,7 +27,13 @@ export interface BestsellerMark {
 export interface ComparisonCardDto {
   /** PD-5.3: present on discovery listings only; null = no mark. */
   bestseller?: BestsellerMark | null;
-  canonical_product_id: string;
+  /** «توحيد بطاقات المنتجات»: CANONICAL (one or several stores) or STORE_OFFER -
+   *  one store's product not linked to a canonical product (absent from an older API). */
+  card_kind?: "CANONICAL" | "STORE_OFFER";
+  /** The card's key in a listing: the canonical id, or `offer:<offerId>`. */
+  card_id?: string;
+  /** null for a STORE_OFFER card (no canonical product, no comparison). */
+  canonical_product_id: string | null;
   canonical_name_ar: string;
   canonical_name_en: string;
   lowest_price: string;

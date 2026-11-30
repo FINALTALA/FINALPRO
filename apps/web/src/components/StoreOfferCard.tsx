@@ -1,17 +1,15 @@
 "use client";
 
-import Link from "next/link";
-import { HeartIcon } from "@/components/Icons";
-import SafeImage from "@/components/SafeImage";
 import type { Availability } from "@/lib/types";
 import { useLang } from "@/lib/useLang";
-import { registerTranslations, translate } from "@/lib/i18n";
-import { pickText } from "@/lib/localized";
-import { availabilityLabel, fmt, priceRangeLabel } from "@/lib/shopText";
+import { translate } from "@/lib/i18n";
+import { useTaxonomy } from "@/lib/taxonomy";
+import { pickText, sizeName } from "@/lib/localized";
+import { fmt, priceRangeLabel } from "@/lib/shopText";
+import { cardColors } from "@/components/ProductCard";
+import UnifiedProductCard from "@/components/product-card/UnifiedProductCard";
 
-registerTranslations({ ar: { "shop.sold_out_badge": "نفد" }, en: { "shop.sold_out_badge": "Sold out" } });
-
-/** The store's own product card fields (store page catalogue, «نسّقي معه»). */
+/** The store's own product card fields (store page catalogue, its home blocks, «نسّقي معه»). */
 export interface StoreOfferCardDto {
   id: string;
   title_ar: string;
@@ -24,13 +22,18 @@ export interface StoreOfferCardDto {
   favorite_variant_id: string | null;
   original_price: string | null;
   discount_percent: number | null;
+  /** «توحيد بطاقات المنتجات»: the colours / sizes in stock (absent from an older API). */
+  color_codes?: string[];
+  size_codes?: string[];
 }
 
 /**
- * The store-offer card: links to that store's own product page. Shared by
- * the store page and the product page's «نسّقي معه» (PD-5.4), so both
- * show the same card and navigate the same way. The heart shows only
- * where favourites are wired (`onToggleFavorite`).
+ * A store's own product card, inside that store (its page, its home blocks,
+ * the product page's «نسّقي معه»): «توحيد بطاقات المنتجات» - the same card
+ * as every shopping list (UnifiedProductCard), opening this store's own
+ * product page. The discount keeps the existing store rule: one price - its
+ * percentage and old price; a range - the plain «خصم» mark. The heart shows
+ * only where favourites are wired (`onToggleFavorite`).
  */
 export default function StoreOfferCard<T extends StoreOfferCardDto>({
   slug,
@@ -50,70 +53,28 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
 }) {
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
-  const title = pickText(lang, offer.title_en, offer.title_ar);
+  const taxonomy = useTaxonomy().data;
   const soldOut = offer.availability === "sold_out";
-  // One price or a range (in-stock variants only). A range never carries a
-  // percentage or an old price - they belong to one version only; it shows
-  // the plain «خصم» mark when its lowest in-stock price is discounted.
   const isRange = !!offer.max_price && !!offer.min_price && Number.parseFloat(offer.max_price) > Number.parseFloat(offer.min_price);
   const discounted = !soldOut && offer.discount_percent !== null;
   return (
-    <div className={`product-card${soldOut ? " is-sold-out" : ""}`}>
-      <Link href={`/store/${slug}/products/${offer.id}`} className="store-card-link">
-        <div className="product-card-media">
-          {offer.image_url ? (
-            <SafeImage src={offer.image_url} alt={title} loading="lazy" />
-          ) : (
-            <span className="product-card-noimage">{t("shop.no_image")}</span>
-          )}
-          {soldOut ? (
-            <span className="store-soldout-badge">{t("shop.sold_out_badge")}</span>
-          ) : discounted && (
-            isRange ? (
-              <span className="store-discount-badge" data-testid="store-card-discount">{t("shop.discount")}</span>
-            ) : (
-              <span className="store-discount-badge" dir="ltr" data-testid="store-card-discount">-{offer.discount_percent}%</span>
-            )
-          )}
-        </div>
-        <div className="product-card-body">
-          <div className="product-card-name">{title}</div>
-          {offer.min_price && !soldOut && (
-            <div className="product-card-price">
-              {priceRangeLabel(lang, offer.min_price, offer.max_price)}
-              {offer.original_price && !isRange && (
-                <s className="store-price-old" aria-label={fmt(t("shop.was"), { price: offer.original_price })}>
-                  {priceRangeLabel(lang, offer.original_price)}
-                </s>
-              )}
-            </div>
-          )}
-          {!soldOut && (
-            <span className={`availability-badge availability-${offer.availability}`}>
-              {availabilityLabel(lang, offer.availability)}
-            </span>
-          )}
-        </div>
-      </Link>
-      {reelAction && (
-        <button type="button" className="srl-watch" onClick={reelAction.onOpen} data-testid="store-card-reel">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
-          {reelAction.label}
-        </button>
-      )}
-      {offer.favorite_variant_id && onToggleFavorite && (
-        <button
-          type="button"
-          className={`store-heart${favorited ? " on" : ""}`}
-          disabled={busy}
-          aria-pressed={favorited}
-          aria-label={favorited ? t("shop.fav_remove") : t("shop.fav_add")}
-          onClick={() => onToggleFavorite(offer)}
-        >
-          <HeartIcon />
-        </button>
-      )}
-    </div>
+    <UnifiedProductCard
+      view={{
+        dataId: offer.id,
+        name: pickText(lang, offer.title_en, offer.title_ar),
+        imageUrl: offer.image_url,
+        href: `/store/${slug}/products/${offer.id}`,
+        priceText: offer.min_price && !soldOut ? priceRangeLabel(lang, offer.min_price, offer.max_price) : null,
+        oldPriceText: offer.original_price && !isRange && !soldOut ? priceRangeLabel(lang, offer.original_price) : null,
+        availability: offer.availability,
+        discountLabel: discounted ? (isRange ? t("shop.discount") : `-${offer.discount_percent}%`) : null,
+        discountTitle: offer.original_price && !isRange ? fmt(t("shop.was"), { price: offer.original_price }) : undefined,
+        colors: cardColors({ color_codes: offer.color_codes ?? [], colors: [] }, taxonomy, lang),
+        sizes: (offer.size_codes ?? []).map((code) =>
+          sizeName(code, taxonomy?.sizes.find((s) => s.code === code)?.label ?? code, lang) ?? code),
+      }}
+      favorite={offer.favorite_variant_id && onToggleFavorite ? { on: favorited, pending: busy, toggle: () => onToggleFavorite(offer) } : null}
+      reelAction={reelAction}
+    />
   );
 }
-

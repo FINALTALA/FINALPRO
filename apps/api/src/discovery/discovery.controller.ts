@@ -26,6 +26,7 @@ import {
   textMatch,
 } from './discovery-filters';
 import { comparisonCardDto } from './dto/comparison-card.dto';
+import { StoreOfferCardsService } from './store-offer-cards.service';
 
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
@@ -77,6 +78,7 @@ export class DiscoveryController {
     private readonly taxonomy: TaxonomyService,
     private readonly browse: DiscoveryBrowseService,
     private readonly fulfilment: FulfilmentEligibilityService,
+    private readonly offerCards: StoreOfferCardsService,
   ) {}
 
   @Get('all')
@@ -127,6 +129,21 @@ export class DiscoveryController {
         vendorFilter,
       ),
     );
+    // «توحيد بطاقات المنتجات»: the same filters for the stores' products NOT
+    // linked to a canonical product - listed as one store's card each.
+    const unlinkedWhere = async (c: typeof codes) =>
+      this.offerCards.where(
+        vendorFilter,
+        await taxonomyOfferFilter(
+          this.prisma,
+          this.fulfilment,
+          c,
+          vendorFilter,
+          'unlinked',
+        ),
+        q,
+      );
+    const offerWhere = await unlinkedWhere(codes);
 
     // Browse mode (the women/men/kids listings): opt-in via any of these
     // params. Server-side price/availability filtering, sort, cursor
@@ -176,6 +193,10 @@ export class DiscoveryController {
         const t = await this.taxonomy.get();
         facets = {
           whereWithoutCategory: productWhere(offerFilter),
+          unlinkedWithoutCategory: await unlinkedWhere({
+            ...codes,
+            categories: new Set<string>(),
+          }),
           offerWhereWithoutCategory: {
             AND: [{ vendor: vendorFilter }, offerFilter],
           },
@@ -191,6 +212,7 @@ export class DiscoveryController {
 
       return this.browse.browse({
         where,
+        offerWhere,
         facets,
         queryKey: JSON.stringify([
           segment,
@@ -222,6 +244,14 @@ export class DiscoveryController {
       });
     }
 
+    // With unlinked store products to show: one newest-first list of both.
+    const mixed = await this.browse.classicPage(
+      where,
+      offerWhere,
+      page,
+      pageSize,
+    );
+    if (mixed) return mixed;
     const { total, cards } = await this.comparison.listCards(
       where,
       page,

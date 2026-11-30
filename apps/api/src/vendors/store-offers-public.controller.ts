@@ -65,6 +65,8 @@ export interface OfferSummaryRow {
     canonicalVariantId: string | null;
     branchStocks: { branchId: string; quantity: number }[];
     media: { url: string; kind: string }[];
+    colorCode?: string | null;
+    sizeCode?: string | null;
   })[];
 }
 
@@ -156,6 +158,21 @@ export function offerSummaryDto(
     // ordered by the owner, not by date) by "newest" client-side.
     created_at: offer.createdAt.toISOString(),
     favorite_variant_id: favoritable?.v.id ?? null,
+    // «توحيد بطاقات المنتجات»: the colours / sizes on the card - versions in stock now only
+    color_codes: [
+      ...new Set(
+        inStockIndexes
+          .map((i) => offer.variants[i].colorCode)
+          .filter((c): c is string => !!c),
+      ),
+    ],
+    size_codes: [
+      ...new Set(
+        inStockIndexes
+          .map((i) => offer.variants[i].sizeCode)
+          .filter((c): c is string => !!c),
+      ),
+    ],
   };
 }
 

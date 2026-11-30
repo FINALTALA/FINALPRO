@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
 import { EmptyState, SkeletonGrid } from "@/components/States";
 import type { ComparisonCardDto } from "@/lib/types";
@@ -378,11 +378,11 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
               <Reveal className="women-product-grid">
                 {items.map((card) => (
                   <MemoProductCard
-                    key={card.canonical_product_id}
+                    key={cardKey(card)}
                     card={card}
                     presentation="women"
-                    favorited={favoriteIds.has(card.canonical_product_id)}
-                    favoritePending={favoritesLoading || favoritePendingIds.has(card.canonical_product_id)}
+                    favorited={favoriteIds.has(card.canonical_product_id ?? "")}
+                    favoritePending={favoritesLoading || favoritePendingIds.has(card.canonical_product_id ?? "")}
                     onToggleFavorite={onToggleFavorite}
                   />
                 ))}

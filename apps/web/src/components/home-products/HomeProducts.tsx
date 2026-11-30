@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Cormorant_Garamond, Inter, Noto_Naskh_Arabic } from "next/font/google";
 import type { CSSProperties, ReactNode } from "react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import { apiFetch } from "@/lib/api";
 import { registerTranslations } from "@/lib/i18n";
 import type { ComparisonCardDto } from "@/lib/types";
@@ -337,15 +337,15 @@ export default function HomeProducts() {
   const cardFor = (card: ComparisonCardDto) => {
     // «شاهديه بالريل» ONLY for a product in a published store reel matching the
     // current filter - it swaps the panel's reel (no dialog, no other reel source)
-    const storeReel = reelOfProduct.get(card.canonical_product_id);
+    const storeReel = reelOfProduct.get(card.canonical_product_id ?? "");
     const action = storeReel ? { label: t("srl.watch"), onOpen: () => showReel(storeReel) } : undefined;
     return (
-      <div key={card.canonical_product_id} className={styles.item}>
+      <div key={cardKey(card)} className={styles.item}>
         <ProductCard
           card={card}
           presentation="women"
-          favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-          favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
+          favorited={favorites.favoriteIds.has(card.canonical_product_id ?? "")}
+          favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id ?? "")}
           onToggleFavorite={favorites.onToggleFavorite}
           reelAction={action}
         />
@@ -395,7 +395,7 @@ export default function HomeProducts() {
     body = <p className={styles.note} aria-live="polite">{t("hp.loading")}</p>;
   } else {
     body = catalogVisible.length ? (
-      <ul className={styles.grid} data-view={shopGrid ? "shop" : undefined}>{catalogVisible.map((c) => <li key={c.canonical_product_id}>{cardFor(c)}</li>)}</ul>
+      <ul className={styles.grid} data-view={shopGrid ? "shop" : undefined}>{catalogVisible.map((c) => <li key={cardKey(c)}>{cardFor(c)}</li>)}</ul>
     ) : (
       <p className={styles.note}>{t("hp.empty")}</p>
     );

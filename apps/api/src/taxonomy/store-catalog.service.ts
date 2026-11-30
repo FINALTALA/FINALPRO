@@ -147,6 +147,17 @@ export class StoreCatalogService {
               .find((u) => u !== null) ?? null,
           created_at: o.createdAt.toISOString(),
           favorite_variant_id: favoritable?.v.id ?? null,
+          // «توحيد بطاقات المنتجات»: the colours / sizes on the card - versions in stock now only
+          color_codes: [
+            ...new Set(
+              inStock.map((x) => x.v.colorCode).filter((c): c is string => !!c),
+            ),
+          ],
+          size_codes: [
+            ...new Set(
+              inStock.map((x) => x.v.sizeCode).filter((c): c is string => !!c),
+            ),
+          ],
           classified,
           audiences: catalog.audiences,
           categories: catalog.categories,

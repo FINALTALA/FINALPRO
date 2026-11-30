@@ -18,7 +18,9 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { ComparisonService, eligibleProductWhere } from './comparison.service';
 import { comparisonCardDto } from './dto/comparison-card.dto';
+import { DiscoveryBrowseService } from './discovery-browse.service';
 import { FollowingFeedService } from './following-feed.service';
+import { StoreOfferCardsService } from './store-offer-cards.service';
 
 const BROWSE_PARAMS = [
   'department',
@@ -66,6 +68,8 @@ export class FollowingController {
     private readonly prisma: PrismaService,
     private readonly comparison: ComparisonService,
     private readonly feedService: FollowingFeedService,
+    private readonly browse: DiscoveryBrowseService,
+    private readonly offerCards: StoreOfferCardsService,
   ) {}
 
   @Get()
@@ -123,6 +127,27 @@ export class FollowingController {
     // public, global comparison.
     const followedStores = { followers: { some: { userId: user.id } } };
     const where = eligibleProductWhere(followedStores);
+    // «توحيد بطاقات المنتجات»: the followed stores' products NOT linked to a
+    // canonical product join the list (one store's card each, newest first).
+    const vendorIds = (
+      await this.prisma.storeFollow.findMany({
+        where: {
+          userId: user.id,
+          vendor: { storefrontPublished: true, status: 'ACTIVE' },
+        },
+        select: { vendorId: true },
+      })
+    ).map((f) => f.vendorId);
+    const mixed = vendorIds.length
+      ? await this.browse.classicPage(
+          where,
+          await this.offerCards.where({ id: { in: vendorIds } }, {}, null),
+          page,
+          pageSize,
+          { vendorFilter: followedStores, vendorIds },
+        )
+      : null;
+    if (mixed) return mixed;
     const { total, cards } = await this.comparison.listCards(
       where,
       page,

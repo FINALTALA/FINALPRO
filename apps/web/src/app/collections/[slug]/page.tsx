@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import { EmptyState, ErrorBanner } from "@/components/States";
 import ZonePicker, { type FulfilmentContext, type ZoneChoice } from "@/components/ZonePicker";
 import { collectionDescription, collectionTitle, PublicCollection } from "@/lib/publicCollections";
@@ -83,7 +83,7 @@ export default function CollectionPage() {
             ) : (
               <div className="product-grid collection-page-grid" aria-busy={collection.loading}>
                 {c.products.map((card) => (
-                  <ProductCard key={card.canonical_product_id} card={card} />
+                  <ProductCard key={cardKey(card)} card={card} />
                 ))}
               </div>
             )}

@@ -17,6 +17,7 @@ import { ComparisonService } from './comparison.service';
 import { DiscoveryController } from './discovery.controller';
 import { DiscoveryBrowseService } from './discovery-browse.service';
 import { FollowingController } from './following.controller';
+import { StoreOfferCardsService } from './store-offer-cards.service';
 
 @Module({
   imports: [AuthModule, ReviewsModule, TaxonomyModule],
@@ -34,6 +35,7 @@ import { FollowingController } from './following.controller';
     DiscoveryBrowseService,
     FollowingFeedService,
     StoreComparisonService,
+    StoreOfferCardsService,
   ],
   // PD-5b.2: platform collections show the same card as discovery.
   exports: [ComparisonService],

@@ -5,6 +5,10 @@ import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibili
 import { PrismaService } from '../prisma/prisma.service';
 import { ComparisonCard, ComparisonService } from './comparison.service';
 import { comparisonCardDto } from './dto/comparison-card.dto';
+import {
+  isOfferKey,
+  StoreOfferCardsService,
+} from './store-offer-cards.service';
 
 export type BrowseSort =
   | 'newest'
@@ -27,6 +31,9 @@ export const BROWSE_FILTERS: BrowseFilter[] = ['trend', 'discounts'];
 export interface BrowseParams {
   /** Every filter applied (eligibility, segment, q, taxonomy). */
   where: Prisma.CanonicalProductWhereInput;
+  /** «توحيد بطاقات المنتجات»: the same filters for the stores' products
+   *  NOT linked to a canonical product (one store's card each). */
+  offerWhere?: Prisma.VendorOfferWhereInput;
   /**
    * The same filters WITHOUT the category one, plus the confirmed
    * offer-variant condition those other filters put on one offer - what
@@ -36,6 +43,8 @@ export interface BrowseParams {
   facets?: {
     whereWithoutCategory: Prisma.CanonicalProductWhereInput;
     offerWhereWithoutCategory: Prisma.OfferVariantWhereInput;
+    /** The unlinked products' where without the category filter. */
+    unlinkedWithoutCategory?: Prisma.VendorOfferWhereInput;
     /** Only these codes are counted (the page's audience categories). */
     categoryCodes: string[];
   };
@@ -100,7 +109,96 @@ export class DiscoveryBrowseService {
     private readonly comparison: ComparisonService,
     private readonly fulfilment: FulfilmentEligibilityService,
     private readonly salesRank: SalesRankReadService,
+    private readonly offerCards: StoreOfferCardsService,
   ) {}
+
+  /** Canonical facts + the unlinked products' facts, one list. */
+  private async allFacts(
+    where: Prisma.CanonicalProductWhereInput,
+    offerWhere: Prisma.VendorOfferWhereInput | undefined,
+  ): Promise<ProductFacts[]> {
+    const [canonical, offers] = await Promise.all([
+      this.ids(where).then((ids) => this.factsFor(ids)),
+      offerWhere
+        ? this.offerCards.keys(offerWhere).then((k) => this.offerCards.facts(k))
+        : Promise.resolve([]),
+    ]);
+    return [...canonical, ...offers];
+  }
+
+  /**
+   * The cards of a page of listing keys, in that order: canonical cards
+   * (with their Bestseller mark) and unlinked store cards.
+   */
+  async cardsFor(
+    pageIds: string[],
+    marks: Map<string, { mark: unknown }> = new Map(),
+    /** Only these stores' offers build the canonical cards (the following feed). */
+    vendorFilter: Prisma.VendorWhereInput = {},
+  ) {
+    const canonicalIds = pageIds.filter((id) => !isOfferKey(id));
+    const offerKeys = pageIds.filter(isOfferKey);
+    const [cards, offerCards] = await Promise.all([
+      canonicalIds.length
+        ? this.comparison
+            .listCards(
+              { id: { in: canonicalIds } },
+              1,
+              canonicalIds.length,
+              vendorFilter,
+            )
+            .then((r) => r.cards)
+        : Promise.resolve([] as ComparisonCard[]),
+      this.offerCards.cards(offerKeys),
+    ]);
+    const byId = new Map(cards.map((card) => [card.canonicalProductId, card]));
+    return pageIds
+      .map((id) => {
+        if (isOfferKey(id)) return offerCards.get(id) ?? null;
+        const card = byId.get(id);
+        return card
+          ? {
+              ...comparisonCardDto(card),
+              // PD-5.3: the scope of a Bestseller mark, or null - nothing else.
+              bestseller: marks.get(id)?.mark ?? null,
+            }
+          : null;
+      })
+      .filter((card) => card !== null);
+  }
+
+  /**
+   * The classic page/page_size listing (newest first) WITH the unlinked
+   * products - null when there are none, so the caller keeps its exact
+   * canonical-only path.
+   */
+  async classicPage(
+    where: Prisma.CanonicalProductWhereInput,
+    offerWhere: Prisma.VendorOfferWhereInput,
+    page: number,
+    pageSize: number,
+    /** The following feed: only these stores' offers build the canonical cards and facts. */
+    scope?: { vendorFilter: Prisma.VendorWhereInput; vendorIds: string[] },
+  ) {
+    const offerKeys = await this.offerCards.keys(offerWhere);
+    if (offerKeys.length === 0) return null;
+    const facts = [
+      ...(await this.factsFor(await this.ids(where), scope?.vendorIds)),
+      ...(await this.offerCards.facts(offerKeys)),
+    ];
+    const ordered = facts
+      .map((f) => ({ f, key: sortKey(f, 'newest', null) }))
+      .sort((a, b) => compareKeys(a.key, b.key));
+    const pageIds = ordered
+      .slice((page - 1) * pageSize, page * pageSize)
+      .map((row) => row.f.id);
+    return {
+      page,
+      page_size: pageSize,
+      total: facts.length,
+      items: await this.cardsFor(pageIds, new Map(), scope?.vendorFilter),
+    };
+  }
 
   async browse(params: BrowseParams) {
     // PD-5.3: the Bestseller mark and sort exist only while the flag is on.
@@ -111,18 +209,26 @@ export class DiscoveryBrowseService {
       ? decodeCursor(params.cursor, params.queryKey)
       : null;
 
-    // The facet base set: every filter except the category one.
-    const baseIds = await this.ids(
-      params.facets?.whereWithoutCategory ?? params.where,
-    );
+    // The facet base set: every filter except the category one - the
+    // canonical products and the unlinked store products together.
     const baseFacts = this.applyFactFilters(
-      await this.factsFor(baseIds),
+      await this.allFacts(
+        params.facets?.whereWithoutCategory ?? params.where,
+        params.offerWhere
+          ? (params.facets?.unlinkedWithoutCategory ?? params.offerWhere)
+          : undefined,
+      ),
       params,
     );
 
     let matching = baseFacts;
     if (params.facets) {
-      const inCategory = new Set(await this.ids(params.where));
+      const inCategory = new Set([
+        ...(await this.ids(params.where)),
+        ...(params.offerWhere
+          ? await this.offerCards.keys(params.offerWhere)
+          : []),
+      ]);
       matching = baseFacts.filter((f) => inCategory.has(f.id));
     }
 
@@ -132,7 +238,7 @@ export class DiscoveryBrowseService {
     const ordinal = new Map<string, number>();
     if (params.sort === 'bestseller') {
       const marks = await this.salesRank.canonicalOrder(
-        matching.map((f) => f.id),
+        matching.filter((f) => !isOfferKey(f.id)).map((f) => f.id),
         params.bestsellerScope,
       );
       matching
@@ -158,27 +264,13 @@ export class DiscoveryBrowseService {
     const hasMore = remaining.length > page.length;
 
     const pageIds = page.map((row) => row.f.id);
-    const cards: ComparisonCard[] = pageIds.length
-      ? (
-          await this.comparison.listCards(
-            { id: { in: pageIds } },
-            1,
-            pageIds.length,
-          )
-        ).cards
-      : [];
-    const byId = new Map(cards.map((card) => [card.canonicalProductId, card]));
     const marks = bestsellerEnabled
-      ? await this.salesRank.canonicalOrder(pageIds, params.bestsellerScope)
+      ? await this.salesRank.canonicalOrder(
+          pageIds.filter((id) => !isOfferKey(id)),
+          params.bestsellerScope,
+        )
       : new Map<string, { mark: unknown }>();
-    const items = pageIds
-      .map((id) => byId.get(id))
-      .filter((card): card is ComparisonCard => card !== undefined)
-      .map((card) => ({
-        ...comparisonCardDto(card),
-        // PD-5.3: the scope of a Bestseller mark, or null - nothing else.
-        bestseller: marks.get(card.canonicalProductId)?.mark ?? null,
-      }));
+    const items = await this.cardsFor(pageIds, marks);
 
     const last = page[page.length - 1];
     return {
@@ -235,6 +327,13 @@ export class DiscoveryBrowseService {
     const counts: Record<string, number> = Object.fromEntries(
       facets.categoryCodes.map((code) => [code, 0]),
     );
+    // «توحيد بطاقات المنتجات»: an unlinked store product counts under its own categories.
+    const offerCounts = await this.offerCards.categoryCounts(
+      productIds.filter(isOfferKey),
+      facets.categoryCodes,
+    );
+    for (const [code, n] of offerCounts) counts[code] = (counts[code] ?? 0) + n;
+    productIds = productIds.filter((id) => !isOfferKey(id));
     if (productIds.length === 0) return counts;
     const rows = await this.prisma.offerVariant.findMany({
       where: {
@@ -270,7 +369,7 @@ export class DiscoveryBrowseService {
         productsByCode.set(categoryCode, set);
       }
     }
-    for (const [code, set] of productsByCode) counts[code] = set.size;
+    for (const [code, set] of productsByCode) counts[code] += set.size;
     return counts;
   }
 

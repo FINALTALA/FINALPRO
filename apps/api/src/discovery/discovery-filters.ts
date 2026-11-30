@@ -113,6 +113,9 @@ export async function taxonomyOfferFilter(
   fulfilment: FulfilmentEligibilityService,
   f: TaxonomyFilterCodes,
   vendorFilter: Prisma.VendorWhereInput,
+  /** «توحيد بطاقات المنتجات»: 'unlinked' = the versions of products NOT
+   *  linked to a canonical product (their own store card); default 'linked'. */
+  scope: 'linked' | 'unlinked' = 'linked',
 ): Promise<Prisma.OfferVariantWhereInput> {
   const has = (x: Set<string>) => x.size > 0;
   if (![f.audiences, f.categories, f.seasons, f.colors, f.sizes].some(has)) {
@@ -148,7 +151,7 @@ export async function taxonomyOfferFilter(
         offer,
         {
           isCombination: true,
-          canonicalVariantId: { not: null },
+          canonicalVariantId: scope === 'linked' ? { not: null } : null,
           vendorOffer: { status: 'ACTIVE' },
           vendor: {
             AND: [

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
 import SafeImage from "@/components/SafeImage";
 import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
@@ -159,7 +159,7 @@ function DiscoveryInner() {
           <>
             <Reveal className="product-grid">
               {products.data.items.map((card) => (
-                <ProductCard key={card.canonical_product_id} card={card} />
+                <ProductCard key={cardKey(card)} card={card} />
               ))}
             </Reveal>
 

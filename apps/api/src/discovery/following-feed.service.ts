@@ -12,11 +12,7 @@ import {
   TaxonomyFilterCodes,
   TaxonomyService,
 } from '../taxonomy/taxonomy.service';
-import {
-  ComparisonCard,
-  ComparisonService,
-  eligibleProductWhere,
-} from './comparison.service';
+import { ComparisonService, eligibleProductWhere } from './comparison.service';
 import {
   DiscoveryBrowseService,
   ProductFacts,
@@ -26,6 +22,11 @@ import {
   encodeCursor,
 } from './discovery-browse.service';
 import {
+  isOfferKey,
+  offerIdOf,
+  StoreOfferCardsService,
+} from './store-offer-cards.service';
+import {
   clampInt,
   parseBoolean,
   parsePrice,
@@ -33,7 +34,6 @@ import {
   taxonomyOfferFilter,
   textMatch,
 } from './discovery-filters';
-import { comparisonCardDto } from './dto/comparison-card.dto';
 
 export const FEED_COLLECTIONS = ['ALL', 'TRENDING', 'NEW', 'DISCOUNT'] as const;
 export type FeedCollection = (typeof FEED_COLLECTIONS)[number];
@@ -94,6 +94,7 @@ export class FollowingFeedService {
     private readonly browse: DiscoveryBrowseService,
     private readonly taxonomy: TaxonomyService,
     private readonly fulfilment: FulfilmentEligibilityService,
+    private readonly offerCards: StoreOfferCardsService,
   ) {}
 
   async feed(userId: string, query: Record<string, string | undefined>) {
@@ -242,14 +243,35 @@ export class FollowingFeedService {
         ],
       };
     };
+    // «توحيد بطاقات المنتجات»: the followed stores' products NOT linked to a
+    // canonical product, under the same filters - one store's card each.
+    const unlinkedWhere = async (c: TaxonomyFilterCodes, withDrawer: boolean) =>
+      this.offerCards.where(
+        vendorFilter,
+        await taxonomyOfferFilter(
+          this.prisma,
+          this.fulfilment,
+          c,
+          vendorFilter,
+          'unlinked',
+        ),
+        q,
+        withDrawer && brandIds.length ? { brandId: { in: brandIds } } : {},
+      );
     const facts = async (
       where: Prisma.CanonicalProductWhereInput,
       drawer: boolean,
+      c: TaxonomyFilterCodes,
     ) => {
-      const all = await this.browse.factsFor(
-        await this.browse.ids(where),
-        vendorIds,
-      );
+      const all = [
+        ...(await this.browse.factsFor(
+          await this.browse.ids(where),
+          vendorIds,
+        )),
+        ...(await this.offerCards.facts(
+          await this.offerCards.keys(await unlinkedWhere(c, drawer)),
+        )),
+      ];
       return drawer
         ? all.filter(
             (f) =>
@@ -273,17 +295,29 @@ export class FollowingFeedService {
       sizes: none,
     };
     const [full, noCategory, noDepartment, scope] = await Promise.all([
-      productWhere(codes, true).then((w) => facts(w, true)),
+      productWhere(codes, true).then((w) => facts(w, true, codes)),
       department
-        ? productWhere(noCategoryCodes, true).then((w) => facts(w, true))
+        ? productWhere(noCategoryCodes, true).then((w) =>
+            facts(w, true, noCategoryCodes),
+          )
         : Promise.resolve([] as ProductFacts[]),
-      productWhere(noDepartmentCodes, true).then((w) => facts(w, true)),
-      productWhere(scopeOnlyCodes, false).then((w) => facts(w, false)),
+      productWhere(noDepartmentCodes, true).then((w) =>
+        facts(w, true, noDepartmentCodes),
+      ),
+      productWhere(scopeOnlyCodes, false).then((w) =>
+        facts(w, false, scopeOnlyCodes),
+      ),
     ]);
 
     const now = Date.now();
     const trend = await this.trendScores(
-      [...new Set([...noDepartment, ...full].map((f) => f.id))],
+      [
+        ...new Set(
+          [...noDepartment, ...full]
+            .map((f) => f.id)
+            .filter((id) => !isOfferKey(id)),
+        ),
+      ],
       vendorIds,
       new Date(now),
     );
@@ -319,17 +353,7 @@ export class FollowingFeedService {
     const page = remaining.slice(0, pageSize);
     const pageIds = page.map((row) => row.f.id);
     // The card itself is built from the followed stores' offers only.
-    const cards: ComparisonCard[] = pageIds.length
-      ? (
-          await this.comparison.listCards(
-            { id: { in: pageIds } },
-            1,
-            pageIds.length,
-            vendorFilter,
-          )
-        ).cards
-      : [];
-    const byId = new Map(cards.map((card) => [card.canonicalProductId, card]));
+    const items = await this.browse.cardsFor(pageIds, new Map(), vendorFilter);
     const last = page[page.length - 1];
 
     const collectionCounts = Object.fromEntries(
@@ -342,10 +366,7 @@ export class FollowingFeedService {
     return {
       ...head,
       total: matching.length,
-      items: pageIds
-        .map((id) => byId.get(id))
-        .filter((card): card is ComparisonCard => card !== undefined)
-        .map(comparisonCardDto),
+      items,
       next_cursor:
         remaining.length > page.length && last
           ? encodeCursor({ q: queryKey, k: last.key })
@@ -419,6 +440,18 @@ export class FollowingFeedService {
       },
     });
     const byAudience = new Map<ProductAudience, Set<string>>();
+    const offerKeys = ids.filter(isOfferKey);
+    if (offerKeys.length) {
+      const audiences = await this.prisma.vendorOfferAudience.findMany({
+        where: { vendorOfferId: { in: offerKeys.map(offerIdOf) } },
+        select: { vendorOfferId: true, audience: true },
+      });
+      for (const a of audiences) {
+        const set = byAudience.get(a.audience) ?? new Set<string>();
+        set.add(`offer:${a.vendorOfferId}`);
+        byAudience.set(a.audience, set);
+      }
+    }
     for (const row of rows) {
       const id = row.canonicalVariant?.canonicalProductId;
       if (!id) continue;
@@ -484,7 +517,8 @@ export class FollowingFeedService {
       scopeCodes,
       vendorFilter,
     );
-    const [variants, products] = await Promise.all([
+    const offerIds = ids.filter(isOfferKey).map(offerIdOf);
+    const [variants, products, offerVariants, offerBrands] = await Promise.all([
       this.prisma.offerVariant.findMany({
         where: {
           AND: [
@@ -513,11 +547,32 @@ export class FollowingFeedService {
         where: { id: { in: ids } },
         select: { brand: { select: { id: true, name: true } } },
       }),
+      offerIds.length
+        ? this.prisma.offerVariant.findMany({
+            where: { vendorOfferId: { in: offerIds } },
+            select: {
+              isCombination: true,
+              colorCode: true,
+              sizeCode: true,
+              branchStocks: { select: { quantity: true } },
+              vendorOffer: { select: { season: true } },
+            },
+          })
+        : Promise.resolve([]),
+      offerIds.length
+        ? this.prisma.vendorOffer.findMany({
+            where: {
+              id: { in: offerIds },
+              brand: { isNoBrandSentinel: false },
+            },
+            select: { brand: { select: { id: true, name: true } } },
+          })
+        : Promise.resolve([]),
     ]);
     const colors = new Set<string>();
     const sizes = new Set<string>();
     const seasons = new Set<string>();
-    for (const v of variants) {
+    for (const v of [...variants, ...offerVariants]) {
       if (v.vendorOffer.season) seasons.add(v.vendorOffer.season);
       if (!v.isCombination || !v.branchStocks.some((s) => s.quantity > 0))
         continue;
@@ -525,6 +580,8 @@ export class FollowingFeedService {
       if (v.sizeCode) sizes.add(v.sizeCode);
     }
     const brands = new Map(products.map((p) => [p.brand.id, p.brand.name]));
+    for (const o of offerBrands)
+      if (o.brand) brands.set(o.brand.id, o.brand.name);
     const prices = scope.map((f) => f.sortPrice);
     return {
       colors: t.colors

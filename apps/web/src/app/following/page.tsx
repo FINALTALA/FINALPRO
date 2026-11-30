@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import ProductCard from "@/components/ProductCard";
+import ProductCard, { cardKey } from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
 import SafeImage from "@/components/SafeImage";
 import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
@@ -108,7 +108,7 @@ export default function FollowingPage() {
             {feed.data && feed.data.items.length > 0 && (
               <Reveal className="product-grid">
                 {feed.data.items.map((card) => (
-                  <ProductCard key={card.canonical_product_id} card={card} />
+                  <ProductCard key={cardKey(card)} card={card} />
                 ))}
               </Reveal>
             )}
