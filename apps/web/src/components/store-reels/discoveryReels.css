@@ -105,6 +105,9 @@
 .drl-round:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .drl-sound { position: absolute; inset-block-start: 10px; inset-inline-end: 10px; }
 .drl-nav { position: absolute; inset-inline-end: 10px; inset-block-end: 12px; display: flex; flex-direction: column; gap: 8px; }
+/* «الحفظ وأحببته»: ❤️ reactions + 🔖 save under the reel */
+.drl-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-block: 10px 4px; }
+.drl-actions .sst-react { margin: 0; }
 
 /* the reel's own product list */
 .drl-products { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }

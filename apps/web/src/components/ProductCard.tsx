@@ -42,9 +42,6 @@ interface ProductCardProps {
   card: ComparisonCardDto;
   editorial?: boolean;
   presentation?: "default" | "women";
-  favorited?: boolean;
-  favoritePending?: boolean;
-  onToggleFavorite?: (card: ComparisonCardDto) => void;
   /**
    * Where opening the card leads. "compare" (default, every public list):
    * the product's comparison, where the shopper picks a store's offer.
@@ -71,9 +68,6 @@ export default function ProductCard({
   card,
   editorial = false,
   presentation = "default",
-  favorited = false,
-  favoritePending = false,
-  onToggleFavorite,
   navigationMode = "compare",
   href,
   overlay,
@@ -154,19 +148,7 @@ export default function ProductCard({
             </svg>
           </span>
 
-          {onToggleFavorite && <button
-            className={`women-product-card-favorite${favorited ? " is-favorited" : ""}`}
-            type="button"
-            aria-label={favorited ? t("shop.fav_remove") : t("shop.fav_add")}
-            aria-pressed={favorited}
-            disabled={favoritePending}
-            onClick={() => onToggleFavorite(card)}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M20.8 4.7a5.5 5.5 0 0 0-7.8 0L12 5.8l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.4 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z" />
-            </svg>
-          </button>}
-
+          {/* «الحفظ وأحببته»: no heart / save on a card - a product is saved from its own page */}
           {soldOut ? (
             <span className="product-card-soldout" data-testid="product-card-soldout">{t("shop.sold_out_card")}</span>
           ) : discounted && (

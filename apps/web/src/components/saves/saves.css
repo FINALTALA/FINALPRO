@@ -1,0 +1,41 @@
+/* «الحفظ وأحببته»: the 🔖 save button (product page, reel viewer) and the
+   «المحفوظات» page (saved products / saved reels). */
+.save-wrap { display: inline-flex; flex-direction: column; align-items: center; gap: 4px; }
+.save-btn { display: inline-grid; place-items: center; border: 1px solid rgba(72, 30, 36, .18); background: #fffdf9; color: #2b1d20; cursor: pointer; text-decoration: none; }
+.save-btn svg { width: 22px; height: 22px; }
+.save-btn.is-saved svg path { fill: currentColor; }
+.save-btn:focus-visible { outline: 2px solid #64283b; outline-offset: 2px; }
+.save-btn:disabled { cursor: default; opacity: .7; }
+/* the product page: a round button like its other actions */
+.save-btn.is-page { width: 58px; height: 58px; flex: 0 0 auto; padding: 0; border-radius: 50%; box-shadow: 0 6px 14px rgba(72, 30, 36, .08); }
+.save-btn.is-page.is-saved { border-color: #64283b; background: #64283b; color: #fffaf5; }
+/* the reel viewer: a pill beside the reactions */
+.save-btn.is-reel { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px; border-radius: 999px; font: inherit; font-size: .86rem; font-weight: 700; }
+.save-btn.is-reel svg { width: 18px; height: 18px; }
+.save-btn.is-reel.is-saved { border-color: #64283b; color: #64283b; }
+.save-err { color: #9b2c2c; font-size: .78rem; font-weight: 700; }
+
+/* «المحفوظات» */
+.saves-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 18px; }
+.saves-tab { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border: 1px solid rgba(100, 40, 59, .3); border-radius: 999px; background: transparent; color: #3f3236; font: inherit; font-weight: 750; cursor: pointer; }
+.saves-tab small { color: #6b5f5a; font-weight: 700; }
+.saves-tab[aria-selected="true"] { border-color: #64283b; background: #64283b; color: #fff; }
+.saves-tab[aria-selected="true"] small { color: #f3dfe3; }
+.saves-tab:focus-visible { outline: 2px solid #64283b; outline-offset: 2px; }
+.saves-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: 18px 14px; }
+.saved-item { position: relative; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.saved-item-media { position: relative; display: block; aspect-ratio: 7 / 8; overflow: hidden; border-radius: 10px; background: #efe9e3; }
+.saved-item-media.is-reel { aspect-ratio: 9 / 16; background: #1c1a19; }
+.saved-item-media img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.saved-item.is-sold-out .saved-item-media img { opacity: .55; filter: grayscale(.6); }
+.saved-item-badge { position: absolute; inset-block-end: 9px; inset-inline-start: 8px; padding: 3px 10px; border-radius: 999px; background: rgba(28, 20, 22, .82); color: #fff; font-size: 10px; font-weight: 700; }
+.saved-item-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 2rem; text-shadow: 0 2px 10px rgba(0, 0, 0, .5); }
+.saved-item-name { overflow: hidden; color: #1f1a1a; font-size: 13px; font-weight: 650; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.saved-item-name:hover { color: #64283b; }
+.saved-item-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 8px; color: #6b5f5a; font-size: 12px; }
+.saved-item-meta b { color: #151213; font-size: 14px; font-weight: 800; }
+.saved-item-remove { position: absolute; z-index: 2; inset-block-start: 8px; inset-inline-end: 8px; display: grid; width: 32px; height: 32px; place-items: center; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, .94); color: #64283b; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); cursor: pointer; }
+.saved-item-remove svg { width: 17px; height: 17px; }
+.saved-item-remove svg path { fill: currentColor; }
+.saved-item-remove:focus-visible { outline: 2px solid #64283b; outline-offset: 2px; }
+.saves-note { margin: 0 0 14px; color: #6b5f5a; font-size: .88rem; font-weight: 600; }

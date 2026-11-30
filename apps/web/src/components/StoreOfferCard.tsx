@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { HeartIcon } from "@/components/Icons";
 import SafeImage from "@/components/SafeImage";
 import type { Availability } from "@/lib/types";
 import { useLang } from "@/lib/useLang";
@@ -29,22 +28,16 @@ export interface StoreOfferCardDto {
 /**
  * The store-offer card: links to that store's own product page. Shared by
  * the store page and the product page's «نسّقي معه» (PD-5.4), so both
- * show the same card and navigate the same way. The heart shows only
- * where favourites are wired (`onToggleFavorite`).
+ * show the same card and navigate the same way. «الحفظ وأحببته»: no heart /
+ * save on the card - a product is saved from its own page.
  */
 export default function StoreOfferCard<T extends StoreOfferCardDto>({
   slug,
   offer,
-  favorited = false,
-  busy = false,
-  onToggleFavorite,
   reelAction,
 }: {
   slug: string;
   offer: T;
-  favorited?: boolean;
-  busy?: boolean;
-  onToggleFavorite?: (offer: T) => void;
   /** «ريلز المتجر»: only when this product is in a public reel. */
   reelAction?: { label: string; onOpen: () => void };
 }) {
@@ -99,18 +92,6 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
         <button type="button" className="srl-watch" onClick={reelAction.onOpen} data-testid="store-card-reel">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>
           {reelAction.label}
-        </button>
-      )}
-      {offer.favorite_variant_id && onToggleFavorite && (
-        <button
-          type="button"
-          className={`store-heart${favorited ? " on" : ""}`}
-          disabled={busy}
-          aria-pressed={favorited}
-          aria-label={favorited ? t("shop.fav_remove") : t("shop.fav_add")}
-          onClick={() => onToggleFavorite(offer)}
-        >
-          <HeartIcon />
         </button>
       )}
     </div>

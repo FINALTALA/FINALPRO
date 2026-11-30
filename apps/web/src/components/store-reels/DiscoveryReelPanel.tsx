@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import SafeImage from "@/components/SafeImage";
+import SaveButton from "@/components/saves/SaveButton";
+import ReactionBar from "@/components/store-stories/ReactionBar";
+import { homeReelHref } from "@/lib/saves";
 import { pickText } from "@/lib/localized";
 import { availabilityLabel, priceRangeLabel } from "@/lib/shopText";
 import { recordReelView, type DiscoveryReel } from "@/lib/storeMedia";
@@ -17,6 +20,10 @@ const VIEW_AFTER_MS = 2000;
  * reel with its store, its products (name, price, availability) and
  * «عرض المنتج». ▼ another one, ▲ back (useReelDeck). Plays muted and loops;
  * a view counts after 2 s of playing (no name kept).
+ * «الحفظ وأحببته»: under the reel, ❤️ «أحببته» (the reactions - her interest
+ * only) and 🔖 «حفظ» (watch it again later) - the store viewer's own two
+ * actions and API; a visitor signs in and comes back to the HOME page on THIS
+ * reel (/?reel=<id>).
  */
 export default function DiscoveryReelPanel({
   reel,
@@ -99,6 +106,10 @@ export default function DiscoveryReelPanel({
             <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" stroke="currentColor" strokeWidth="2" fill="none" strokeLinecap="round" /></svg>
           </button>
         </div>
+      </div>
+      <div className="drl-actions" key={reel.id}>
+        <ReactionBar kind="reel" id={reel.id} signInNext={homeReelHref(reel.id)} />
+        <SaveButton kind="reel" id={reel.id} signInNext={homeReelHref(reel.id)} variant="reel" />
       </div>
       <ul className="drl-products" aria-label={t("srl.products_title")}>
         {reel.products.map((p) => {

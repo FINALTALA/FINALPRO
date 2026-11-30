@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { Cormorant_Garamond, Inter, Noto_Naskh_Arabic } from "next/font/google";
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import ProductCard from "@/components/ProductCard";
 import { apiFetch } from "@/lib/api";
 import { registerTranslations } from "@/lib/i18n";
 import type { ComparisonCardDto } from "@/lib/types";
 import { useLang, useT } from "@/lib/useLang";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { CURATED_PIECES, type CuratedPiece } from "./curatedPieces";
 import { FOLLOWING_DEMO_PIECES } from "./followingDemo";
@@ -116,6 +115,9 @@ const usesShopGrid = (d: Discovery) => d === "following";
 const noopSubscribe = () => () => {};
 const readDemoParam = () => new URLSearchParams(window.location.search).get("yourvia") === "demo";
 const useDemoPreview = () => useSyncExternalStore(noopSubscribe, readDemoParam, () => false);
+/** «الحفظ وأحببته»: /?reel=<id> - the discovery reel panel starts on that reel (back from sign-in). */
+const readReelParam = () => new URLSearchParams(window.location.search).get("reel");
+const useReelParam = () => useSyncExternalStore(noopSubscribe, readReelParam, () => null);
 
 /** The API's per-request ceiling (discovery and following controllers). */
 const MAX_PAGE_SIZE = 50;
@@ -210,7 +212,6 @@ export default function HomeProducts() {
   const lang = useLang();
   const t = useT();
   const token = useSessionToken();
-  const favorites = useProductFavorites("/");
   // The tab the visitor picked; until then the preview link (/?yourvia=demo)
   // opens on "Following", every other visit on «الكل» (real products).
   const demoPreview = useDemoPreview();
@@ -247,7 +248,15 @@ export default function HomeProducts() {
   // (>= 4 columns) the reel takes two columns at the start side and the
   // products the rest; smaller screens put it above the products.
   const homeReels = useDiscoveryReels(needsSignIn || unsupported ? null : discoveryReelsQuery(discovery, scope), token);
-  const deck = useReelDeck(homeReels);
+  // /?reel=<id>: start on that reel when it is in the current set (else the usual start)
+  const reelParam = useReelParam();
+  const deck = useReelDeck(homeReels, reelParam);
+  const reelParamShown = useRef(false);
+  useEffect(() => {
+    if (reelParamShown.current || !reelParam || !homeReels.some((r) => r.id === reelParam)) return;
+    reelParamShown.current = true;
+    document.getElementById("home-reel-panel")?.scrollIntoView({ block: "center", behavior: "auto" });
+  }, [reelParam, homeReels]);
   // >= 1280px: the reel beside exactly three product columns; smaller: above
   const wideDiscovery = useWideDiscovery();
   const reelSide = homeReels.length > 0 && wideDiscovery;
@@ -344,9 +353,6 @@ export default function HomeProducts() {
         <ProductCard
           card={card}
           presentation="women"
-          favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-          favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
-          onToggleFavorite={favorites.onToggleFavorite}
           reelAction={action}
         />
       </div>

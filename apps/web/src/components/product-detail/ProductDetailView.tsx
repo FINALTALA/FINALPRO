@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ElementType, Fragment, ReactNode, useEffect, useRef, useState } from "react";
 import Reveal from "@/components/Reveal";
-import { ExpandIcon, HeartIcon, StarIcon, WhatsAppIcon } from "@/components/Icons";
+import { ExpandIcon, StarIcon, WhatsAppIcon } from "@/components/Icons";
+import SaveButton from "@/components/saves/SaveButton";
 import ProductCard from "@/components/ProductCard";
 import ProductReviews from "@/components/ProductReviews";
 import SizeGuideModal from "@/components/SizeGuideModal";
@@ -23,7 +24,6 @@ import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
 import { Availability, type ComparisonCardDto } from "@/lib/types";
 import { clearSession } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useHydrated, useSessionToken } from "@/lib/useSession";
 import { useFetch } from "@/lib/useFetch";
 import { productWhatsappMessage, whatsappChatUrl } from "@/lib/whatsapp";
@@ -332,7 +332,6 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const opts = optionsData?.classified ? optionsData : null;
   const canonicalId = data?.variants.find((v) => v.canonical_product_id)?.canonical_product_id ?? null;
   const card = useFetch<{ store_count: number }>(canonicalId ? `/canonical-products/${canonicalId}/comparison-card` : null);
-  const favorites = useProductFavorites(pathname);
 
   // Similar products: the same department + category, from every store.
   const audience = opts?.audiences[0] ?? null;
@@ -757,7 +756,6 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
       ? facts.delivery.earliest_slot
       : null;
   const returns = info.data?.returns && info.data.returns.mode !== "NO_RETURN" ? info.data.returns : null;
-  const productFavorited = canonicalId ? favorites.favoriteIds.has(canonicalId) : false;
   const similarItems = (similar.data?.items ?? []).filter((c) => c.canonical_product_id !== canonicalId).slice(0, 10);
   const descriptionBits = [
     categoryName,
@@ -1000,13 +998,12 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                           : adding ? t("pdp.adding")
                             : token || !hydrated ? t("pdp.add_to_cart") : t("pdp.sign_in_to_buy")}
               </button>
-              {canonicalId && (
-                <button type="button" className={`pdp-heart${productFavorited ? " on" : ""}`} aria-pressed={productFavorited}
-                  aria-label={productFavorited ? t("shop.fav_remove") : t("shop.fav_add")}
-                  disabled={favorites.favoritesLoading || favorites.favoritePendingIds.has(canonicalId)}
-                  onClick={() => favorites.onToggleFavorite({ canonical_product_id: canonicalId })}>
-                  <HeartIcon />
-                </button>
+              {/* «الحفظ وأحببته»: 🔖 «حفظ» this store's product (linked or not) - the
+                  product page is the ONLY place a product is saved; a visitor signs in
+                  and comes back to this very page (its colour / size kept) */}
+              {source.mode === "live" && (
+                <SaveButton kind="offer" id={source.offerId}
+                  signInNext={`${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`} />
               )}
             </div>
             {opts && !combo && !allSoldOut && buyState !== "not_purchasable" && (
@@ -1034,7 +1031,6 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 </button>
               </div>
             )}
-            {favorites.favoriteError && <ErrorBanner message={favorites.favoriteError} />}
 
             <div className="pdp-extra-actions">
               {live && whatsappHref && (

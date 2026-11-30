@@ -29,6 +29,8 @@ import StoreReelViewer from "@/components/store-reels/StoreReelViewer";
 import ReactionBar from "@/components/store-stories/ReactionBar";
 import ReactionTotalsView from "@/components/store-stories/ReactionTotalsView";
 import ReportButton from "@/components/store-stories/ReportButton";
+import SaveButton from "@/components/saves/SaveButton";
+import { reelHref } from "@/lib/saves";
 import StoryAddDialog from "@/components/store-stories/StoryAddDialog";
 import StoryViewer from "@/components/store-stories/StoryViewer";
 import {
@@ -181,11 +183,6 @@ interface ReviewsDto {
   aggregate: { average: number | null; count: number };
 }
 
-interface FavoriteDto {
-  id: string;
-  offer_variant_id: string | null;
-}
-
 type SortKey = "newest" | "price_asc" | "price_desc" | "bestseller";
 
 // The main departments (the store's types); which ones a store offers and
@@ -245,17 +242,6 @@ const MANAGEMENT_TILE_DETAILS: Record<string, { icon: ManagementTileIconName; ba
   performance: { icon: "chart", badge: "store.tile.13.badge", footer: "store.tile.13.footer" },
 };
 const tileKey = (href: string) => href.split("/").slice(3).join("/");
-
-// offer variant id -> favorite id (the id DELETE /favorites/:id needs).
-const NO_FAVORITES: ReadonlyMap<string, string> = new Map();
-
-function favoritesByVariant(rows: FavoriteDto[]): Map<string, string> {
-  return new Map(
-    rows
-      .filter((f) => f.offer_variant_id !== null)
-      .map((f) => [f.offer_variant_id as string, f.id]),
-  );
-}
 
 function formatCount(n: number): string {
   return n.toLocaleString("en-US");
@@ -365,8 +351,6 @@ export default function StorefrontPage() {
   // else) never keeps showing the previous account's follow/hearts.
   const [followOverrideState, setFollowOverrideState] = useState<{ token: string; following: boolean } | null>(null);
   const [followBusy, setFollowBusy] = useState(false);
-  const [favoritesState, setFavoritesState] = useState<{ token: string; byVariant: Map<string, string> } | null>(null);
-  const [favoriteBusy, setFavoriteBusy] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [applied, setApplied] = useState<StoreFilters>(NO_FILTERS);
@@ -727,11 +711,6 @@ export default function StorefrontPage() {
   }
 
   const followOverride = followOverrideState?.token === token ? followOverrideState.following : null;
-  const favorites = favoritesState?.token === token ? favoritesState.byVariant : NO_FAVORITES;
-
-  const loadFavorites = useCallback(async (forToken: string) => {
-    setFavoritesState({ token: forToken, byVariant: favoritesByVariant(await apiFetch<FavoriteDto[]>("/favorites")) });
-  }, []);
 
   /** A token the server rejects: clear it and sign in again. */
   function sessionExpired(err: unknown): boolean {
@@ -740,21 +719,6 @@ export default function StorefrontPage() {
     router.push(loginRedirectHref());
     return true;
   }
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-    apiFetch<FavoriteDto[]>("/favorites")
-      .then((rows) => {
-        if (!cancelled) setFavoritesState({ token, byVariant: favoritesByVariant(rows) });
-      })
-      .catch(() => {
-        // Non-fatal: hearts simply start empty.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
 
   // The category bar sticks to the top only once its own spot has
   // scrolled past the top of the viewport.
@@ -851,15 +815,32 @@ export default function StorefrontPage() {
   const [reelAt, setReelAt] = useState<number | null>(null);
   const [reelsView, setReelsView] = useState(false);
   const ownerReels = reelsView && ownerVendorId !== null;
+  // «الحفظ وأحببته»: ?reel=<id> opens that reel (back from sign-in, or from
+  // «الريلز المحفوظة») - only a reel in this store's public list; otherwise nothing.
+  const reelParam = searchParams.get("reel");
   useEffect(() => {
     let live = true;
     fetchPublicReels(params.slug)
-      .then((r) => live && setPublicReels(r.items))
+      .then((r) => {
+        if (!live) return;
+        setPublicReels(r.items);
+        const at = reelParam ? r.items.findIndex((x) => x.id === reelParam) : -1;
+        if (at >= 0) setReelAt(at);
+      })
       .catch(() => live && setPublicReels([]));
     return () => {
       live = false;
     };
-  }, [params.slug]);
+  }, [params.slug, reelParam]);
+  /** Closing the viewer also drops ?reel= from the address (a reload does not reopen it). */
+  function closeReel() {
+    setReelAt(null);
+    if (typeof window !== "undefined" && new URL(window.location.href).searchParams.has("reel")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("reel");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }
   // «قصص المتجر» (2026-11-26): the active stories light the logo's ring; the
   // owner's «+» on its edge adds one; her viewer shows totals, never names.
   const [publicStories, setPublicStories] = useState<PublicStory[]>([]);
@@ -994,36 +975,6 @@ export default function StorefrontPage() {
       setActionError({ api: err, key: "store.err.follow" });
     } finally {
       setFollowBusy(false);
-    }
-  }
-
-  async function toggleFavorite(offer: OfferSummaryDto) {
-    const variantId = offer.favorite_variant_id;
-    if (!variantId) return;
-    if (!token) {
-      router.push(loginRedirectHref());
-      return;
-    }
-    setFavoriteBusy(variantId);
-    setActionError(null);
-    try {
-      const existing = favorites.get(variantId);
-      if (existing) {
-        await apiFetch(`/favorites/${existing}`, { method: "DELETE" });
-      } else {
-        await apiFetch("/favorites", {
-          method: "POST",
-          body: { target_type: "OFFER", offer_variant_id: variantId },
-        });
-      }
-      // The add response carries no id, so re-read the list - it is
-      // also what keeps every heart in sync with the account.
-      await loadFavorites(token);
-    } catch (err) {
-      if (sessionExpired(err)) return;
-      setActionError({ api: err, key: "store.err.favorite" });
-    } finally {
-      setFavoriteBusy(null);
     }
   }
 
@@ -1952,11 +1903,14 @@ export default function StorefrontPage() {
               reels={publicReels.map((r) => ({ id: r.id, src: r.video_url, poster: r.poster_url, width: r.width, height: r.height, products: r.products }))}
               startIndex={reelAt}
               slug={params.slug}
-              onClose={() => setReelAt(null)}
+              onClose={closeReel}
               onViewed={(r) => void recordReelView(params.slug, r.id)}
               extra={(r) => (
                 <div className="srl-shopper-extra">
-                  <ReactionBar kind="reel" id={r.id} signInNext={`/store/${params.slug}`} />
+                  {/* ❤️ «أحببته» (her interest - the existing reactions) and 🔖 «حفظ» (watch it
+                      again later): two separate actions; a visitor signs in and comes back to THIS reel */}
+                  <ReactionBar kind="reel" id={r.id} signInNext={reelHref(params.slug, r.id)} />
+                  <SaveButton kind="reel" id={r.id} signInNext={reelHref(params.slug, r.id)} variant="reel" />
                   <ReportButton kind="reel" id={r.id} />
                 </div>
               )}
@@ -2047,9 +2001,6 @@ export default function StorefrontPage() {
                       key={o.id}
                       slug={params.slug}
                       offer={o}
-                      favorited={o.favorite_variant_id !== null && favorites.has(o.favorite_variant_id)}
-                      busy={favoriteBusy !== null && favoriteBusy === o.favorite_variant_id}
-                      onToggleFavorite={toggleFavorite}
                       reelAction={
                         !ownerVendorId && reelIndexByOffer.has(o.id)
                           ? { label: t("srl.watch"), onOpen: () => setReelAt(reelIndexByOffer.get(o.id) ?? 0) }

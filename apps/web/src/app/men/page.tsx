@@ -11,7 +11,6 @@ import { useTaxonomy } from "@/lib/taxonomy";
 import { useListingFilters } from "@/lib/useListingFilters";
 import homeStyles from "@/app/home-via.module.css";
 import { useCallback, useMemo, useState } from "react";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useLang } from "@/lib/useLang";
 import { translate } from "@/lib/i18n";
 import "@/lib/sectionText";
@@ -26,8 +25,6 @@ export default function MenPage() {
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { favoriteIds, favoritePendingIds, favoritesLoading, favoriteLoadError, favoriteError, onToggleFavorite } =
-    useProductFavorites("/men");
   const listing = useAudienceListing("MEN", filters, restoreScrollY);
   const categoryGrid = useMemo(
     () => listingCategories("MEN", taxonomy.data, listing.categoryCounts, lang),
@@ -62,19 +59,15 @@ export default function MenPage() {
       </div>
 
       <div className="men-floor-extension"><div className="men-content">
-        {(favoriteLoadError || favoriteError) && (
-          <ErrorBanner message={favoriteError ?? favoriteLoadError ?? t("fav.load_failed")} />
-        )}
         <WomenCategorySection categories={categoryGrid} selectedCategory={filters.category} onSelectCategory={chooseCategory} />
         {/* PD-5b.4: one live collection for men (none -> nothing). */}
-        <CollectionShowcase placement="AUDIENCE" audience="MEN" presentation="women" favoriteIds={favoriteIds} favoritePendingIds={favoritePendingIds} favoritesLoading={favoritesLoading} onToggleFavorite={onToggleFavorite} />
+        <CollectionShowcase placement="AUDIENCE" audience="MEN" presentation="women" />
         {taxonomy.status === "error" && <ErrorBanner message={taxonomy.error} />}
         <div id="men-products"><WomenDiscoverySection
           items={listing.items} total={listing.total} status={listing.status} hasMore={listing.hasMore} error={listing.error} audience="MEN"
           onLoadMore={listing.loadMore} onRetry={listing.retry} bestsellerEnabled={listing.bestsellerEnabled} allCount={listing.allCount} categories={categoryGrid}
           filters={filters} setFilters={setFilters} filterOptions={filterOptions}
           sidebarOpen={sidebarOpen} setSidebarOpen={setSidebarOpen}
-          favoriteIds={favoriteIds} favoritePendingIds={favoritePendingIds} favoritesLoading={favoritesLoading} onToggleFavorite={onToggleFavorite}
         /></div>
       </div><Footer /></div>
     </div>

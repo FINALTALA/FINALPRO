@@ -10,7 +10,6 @@ import { listingCategories, listingFilterOptions } from "@/lib/listingCategories
 import { useTaxonomy } from "@/lib/taxonomy";
 import { useListingFilters } from "@/lib/useListingFilters";
 import { useMemo, useState } from "react";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useLang } from "@/lib/useLang";
 import { translate } from "@/lib/i18n";
 import "@/lib/sectionText";
@@ -28,8 +27,6 @@ export default function WomenPage() {
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { favoriteIds, favoritePendingIds, favoritesLoading, favoriteLoadError, favoriteError, onToggleFavorite } =
-    useProductFavorites("/women");
 
   const listing = useAudienceListing("WOMEN", filters, restoreScrollY);
   const { categoryCounts } = listing;
@@ -121,12 +118,9 @@ export default function WomenPage() {
           }}
         />
         {/* PD-5b.4: one live collection for women (none -> nothing). */}
-        <CollectionShowcase placement="AUDIENCE" audience="WOMEN" presentation="women" favoriteIds={favoriteIds} favoritePendingIds={favoritePendingIds} favoritesLoading={favoritesLoading} onToggleFavorite={onToggleFavorite} />
+        <CollectionShowcase placement="AUDIENCE" audience="WOMEN" presentation="women" />
 
         {taxonomy.status === "error" && <ErrorBanner message={taxonomy.error} />}
-        {(favoriteLoadError || favoriteError) && (
-          <ErrorBanner message={favoriteError ?? favoriteLoadError ?? t("fav.load_failed")} />
-        )}
         <WomenDiscoverySection
           items={listing.items}
           total={listing.total}
@@ -143,10 +137,6 @@ export default function WomenPage() {
           filterOptions={filterOptions}
           sidebarOpen={sidebarOpen}
           setSidebarOpen={setSidebarOpen}
-          favoriteIds={favoriteIds}
-          favoritePendingIds={favoritePendingIds}
-          favoritesLoading={favoritesLoading}
-          onToggleFavorite={onToggleFavorite}
         />
       </div>
       <Footer />
