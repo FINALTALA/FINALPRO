@@ -146,9 +146,10 @@
   border-radius: 0;
   background: #f6f2ec;
 }
+/* the photo fills its frame edge to edge (no side gaps); a little top/bottom crop is fine */
 .hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .women-product-card-image img {
-  object-fit: contain;
-  object-position: center;
+  object-fit: cover;
+  object-position: top center;
 }
 .hp-discovery-cards > ul > li > :not([data-fit]) > .women-product-card .product-card-body {
   flex: 1 1 auto;
