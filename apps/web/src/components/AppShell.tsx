@@ -187,6 +187,18 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isWomenPage = pathname === "/women";
   const isKidsPage = pathname === "/kids";
   const isMenPage = pathname === "/men";
+  // The public shopping canvas (--shop-bg, globals.css): every shopping page
+  // except the homepage, the /women /men /kids designs and the dark
+  // notifications page; never a workspace (store, branch, platform), a sign-in
+  // or print page, or an embedded frame.
+  const isShopCanvas =
+    !isHomePage && !isWomenPage && !isMenPage && !isKidsPage && !isNotificationsPage &&
+    !isManagementEmbed && !isAccountEmbed && !AUTH_PAGE_PATHS.has(pathname) && !pathname.startsWith("/print/") &&
+    !pathname.startsWith("/workspaces") && !isEmployeeWorkspacePage &&
+    (isStorePage || workspaceOfPage(pathname) === null);
+  useEffect(() => {
+    document.documentElement.classList.toggle("shop-canvas", isShopCanvas);
+  }, [isShopCanvas]);
   const router = useRouter();
   const tFrame = useT();
   // Inside the store's management frame: the frame's header shows each screen's title and «رجوع» (lib/manageFrame.ts).
@@ -951,7 +963,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       </header>
       )}
 
-      <main className={`app-main${usesViaHeader ? " home-main" : ""}${isWomenPage ? " women-main" : ""}${isKidsPage ? " kids-main" : ""}${isMenPage ? " men-main" : ""}${isAccountPage ? " account-main" : ""}${usesTrendChrome ? " trend-main" : ""}`}>{pageContent}</main>
+      <main className={`app-main${usesViaHeader ? " home-main" : ""}${isWomenPage ? " women-main" : ""}${isKidsPage ? " kids-main" : ""}${isMenPage ? " men-main" : ""}${isAccountPage ? " account-main" : ""}${usesTrendChrome ? " trend-main" : ""}${isShopCanvas ? " shop-canvas" : ""}`}>{pageContent}</main>
 
       <nav className={`bottom-nav${usesViaHeader ? " home-bottom-nav" : ""}`} aria-label={t("appshell.nav.bottom_aria")}>
         {tabs.map((tab) => {

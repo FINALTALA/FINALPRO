@@ -4,6 +4,10 @@
    so no existing screen loses its styling. */
 :root {
   --color-bg: #f6f1e8;
+  /* The public shopping canvas: taken from the trend page's «Look of the
+     Week» section (components/trend/trend-look.css, .tl), which now reads it
+     from here. Applied by AppShell (html.shop-canvas) - see the end of this file. */
+  --shop-bg: #F7F7F5;
   --color-surface: #fffdf9;
   --color-surface-2: #efe8db;
   --color-border: #e2d9c8;
@@ -10499,3 +10503,17 @@ html[data-embed="management"] .sst-title { display: none; }
   animation: store-shimmer 1.4s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) { .pdp-skeleton-line { animation: none; } }
+
+/* The public shopping canvas (2026-11-30): ONE background for the shopping
+   pages - the shared --shop-bg token. AppShell sets .shop-canvas on <html>
+   (so the page, overscroll and the area under short content all match) and on
+   <main>. The few shopping pages that painted their own page canvas get the
+   same colour; nothing else (cards, buttons, text) changes. Not set on: the
+   homepage, /women /men /kids, /notifications, the sign-in pages, embeds and
+   every workspace (store, branch, platform). */
+html.shop-canvas,
+html.shop-canvas body,
+.app-main.shop-canvas,
+.shop-canvas .compare-page,
+.shop-canvas .cart-page,
+.shop-canvas .shopping-profile { background: var(--shop-bg); }
