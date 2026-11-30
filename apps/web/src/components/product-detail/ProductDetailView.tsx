@@ -281,6 +281,13 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   // without a synchronously state-setting effect.
   const [color, setColor] = useState<string | null>(() => searchParams.get("color"));
   const [size, setSize] = useState<string | null>(() => searchParams.get("size"));
+  // «تجربة المقارنة بين المتاجر»: the choice the comparison opened this page
+  // with (never replaced by another one when it is gone - the page says so).
+  const [compareChoice] = useState<{ color: string | null; size: string | null } | null>(() =>
+    searchParams.get("from") === "compare" && (searchParams.get("color") || searchParams.get("size"))
+      ? { color: searchParams.get("color"), size: searchParams.get("size") }
+      : null,
+  );
   // The shown image of the current variant's gallery; every colour/size/
   // variant change starts again at its first image.
   const [gallery, setGallery] = useState<{ variantId: string | null; index: number }>({ variantId: null, index: 0 });
@@ -351,8 +358,12 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   // (`combo`) only once every needed choice is made.
   const needColor = !!opts && opts.colors.length > 0;
   const needSize = !!opts && opts.sizes.length > 0;
-  const activeColor = needColor ? (color ?? (opts!.colors.length === 1 ? colorKey(opts!.colors[0]) : null)) : null;
-  const activeSize = needSize ? (size ?? (opts!.sizes.length === 1 ? opts!.sizes[0].code : null)) : null;
+  // A colour / size from the address that this product does not have (any
+  // more) is no choice at all - asked for again, never guessed.
+  const colorKnown = !!color && !!opts?.colors.some((c) => colorKey(c) === color);
+  const sizeKnown = !!size && !!opts?.sizes.some((s) => s.code === size);
+  const activeColor = needColor ? (colorKnown ? color : (opts!.colors.length === 1 ? colorKey(opts!.colors[0]) : null)) : null;
+  const activeSize = needSize ? (sizeKnown ? size : (opts!.sizes.length === 1 ? opts!.sizes[0].code : null)) : null;
   const choiceComplete = (!needColor || activeColor !== null) && (!needSize || activeSize !== null);
   const combo = opts && choiceComplete
     ? (opts.combinations.find((c) => (!needColor || comboColor(c) === activeColor) && (!needSize || c.size_code === activeSize)) ?? null)
@@ -564,6 +575,15 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 : "buy";
   // the same sold-out choice in the published page and in the owner's preview (where nothing can be sent)
   const exactSoldOutSelection = !!opts && !!combo && availability === "sold_out" && (!live || data.purchasable !== false);
+  // «تجربة المقارنة بين المتاجر»: while the shopper still holds the choice the
+  // comparison passed, and it is gone (unknown here, or that version sold out).
+  const compareChoiceGone =
+    !!opts && !!compareChoice && color === compareChoice.color && size === compareChoice.size &&
+    ((!!compareChoice.color && !colorKnown) || (!!compareChoice.size && !sizeKnown) ||
+      (!!combo && availability === "sold_out") ||
+      (!!compareChoice.color && sizeKnown && !combo) ||
+      (!!compareChoice.color && !compareChoice.size && colorKnown &&
+        !opts.combinations.some((c) => comboColor(c) === compareChoice.color && c.availability !== "sold_out")));
   const availabilitySubscribed = availabilityOverride ?? (chosen ? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === chosen.id) ?? false) : false);
   // «صحة بطاقة المنتج v1» - the ONE price rule (as the store's card):
   //  - before an exact version is chosen: the product's price over its
@@ -853,6 +873,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
             )}
 
             {notice && <div className="notice-banner" role="status">{t(notice)}</div>}
+            {compareChoiceGone && <div className="notice-banner pdp-compare-gone" role="status" data-testid="pdp-compare-choice-gone">{t("pdp.compare_choice_gone")}</div>}
 
             {opts ? (
               <>

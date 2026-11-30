@@ -31,6 +31,8 @@ export interface ProductReviewQuery {
   fit?: ReviewFit;
   /** A store's public slug: only reviews of items bought there. */
   store?: string;
+  /** 'store' (with `store`): the summary counts that store's buyers only. */
+  summary_scope?: 'product' | 'store';
 }
 
 const isInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v);
@@ -113,7 +115,12 @@ export class ReviewReadsService {
         select: PUBLIC_REVIEW_SELECT,
       }),
       this.prisma.review.count({ where: filtered }),
-      this.summary(canonicalProductId),
+      this.summary(
+        canonicalProductId,
+        q.summary_scope === 'store' && storeVendorId !== undefined
+          ? (storeVendorId ?? '')
+          : undefined,
+      ),
       this.filterOptions(canonicalProductId),
     ]);
     const page = rows.slice(0, limit);
@@ -174,13 +181,23 @@ export class ReviewReadsService {
     };
   }
 
-  private async summary(canonicalProductId: string) {
+  /** `storeVendorId` given: only the reviews of buyers from that store
+   *  ('' = an unknown store slug - nothing, an honest empty summary). */
+  private async summary(canonicalProductId: string, storeVendorId?: string) {
     const visible: Prisma.ReviewWhereInput = {
       canonicalProductId,
       targetType: 'PRODUCT',
       deletedAt: null,
       moderationStatus: 'VISIBLE',
+      ...(storeVendorId !== undefined
+        ? { sourceBranchOrderItem: { vendorId: storeVendorId } }
+        : {}),
     };
+    const storeSql =
+      storeVendorId !== undefined
+        ? Prisma.sql`AND EXISTS (SELECT 1 FROM branch_order_items i
+            WHERE i.id = r."sourceBranchOrderItemId" AND i."vendorId" = ${storeVendorId})`
+        : Prisma.empty;
     const [byRating, byFit, withMedia, tags] = await Promise.all([
       this.prisma.review.groupBy({
         by: ['rating'],
@@ -201,6 +218,7 @@ export class ReviewReadsService {
         WHERE r."canonicalProductId" = ${canonicalProductId}
           AND r."targetType" = 'PRODUCT' AND r."deletedAt" IS NULL
           AND r."moderationStatus" = 'VISIBLE'
+          ${storeSql}
         GROUP BY t
         HAVING count(*) >= ${MIN_SIGNALS_TO_SUMMARISE}
         ORDER BY count(*) DESC, t
@@ -280,7 +298,7 @@ export class ReviewReadsService {
         WHERE r."canonicalProductId" = ${canonicalProductId}
           AND r."targetType" = 'PRODUCT' AND r."deletedAt" IS NULL
           AND r."moderationStatus" <> 'HIDDEN'
-          AND v."storefrontPublished" = true
+          AND v."storefrontPublished" = true AND v.status = 'ACTIVE'
         GROUP BY v.id
         ORDER BY count(*) DESC, 2
       `,

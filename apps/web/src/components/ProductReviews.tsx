@@ -38,6 +38,9 @@ registerTranslations({
     "rv.deleted": "حُذف تقييمك.",
     "rv.title": "تقييمات العملاء",
     "rv.subtitle": "تقييمات موثّقة من مشترين استلموا هذا المنتج فعلاً من متاجر المنصة.",
+    "rv.store_title": "تقييمات مشتري متجر {name}",
+    "rv.store_subtitle": "تقييم المنتج من المشترين الذين استلموه من هذا المتجر فقط.",
+    "rv.store_none": "لا توجد تقييمات لهذا المنتج من مشتري هذا المتجر بعد",
     "rv.loading": "جارٍ تحميل التقييمات",
     "rv.none": "لا توجد تقييمات لهذا المنتج بعد",
     "rv.none_hint": "تظهر هنا تقييمات المشترين بعد استلامهم المنتج. إن اشتريتِه، قيّميه من «طلباتي».",
@@ -101,6 +104,9 @@ registerTranslations({
     "rv.deleted": "Your review was deleted.",
     "rv.title": "Customer reviews",
     "rv.subtitle": "Verified reviews from buyers who actually received this product from the platform's stores.",
+    "rv.store_title": "Reviews from {name}'s buyers",
+    "rv.store_subtitle": "This product rated by buyers who received it from this store only.",
+    "rv.store_none": "No reviews of this product from this store's buyers yet",
     "rv.loading": "Loading reviews",
     "rv.none": "No reviews for this product yet",
     "rv.none_hint": "Buyers' reviews appear here once they receive the product. If you bought it, review it from «My orders».",
@@ -189,11 +195,18 @@ export function ReviewStars({ value, size = "md" }: { value: number; size?: "sm"
 export default function ProductReviews({
   canonicalId,
   storeSlug,
+  scopeStore = null,
   onAggregate,
 }: {
   canonicalId: string;
   /** The store whose page this is - for "من هذا المتجر فقط". */
-  storeSlug: string;
+  storeSlug?: string;
+  /**
+   * «تجربة المقارنة بين المتاجر»: the comparison's chosen store - the summary
+   * AND the list are that store's buyers' reviews only («تقييمات مشتري متجر
+   * X»). Still the product's own reviews; null = every store.
+   */
+  scopeStore?: { slug: string; name: string } | null;
   onAggregate?: (aggregate: ReviewsPageDto["aggregate"]) => void;
 }) {
   const lang = useLang();
@@ -216,20 +229,21 @@ export default function ProductReviews({
   const [editing, setEditing] = useState<string | null>(null);
   const [reporting, setReporting] = useState<string | null>(null);
   const [busyVote, setBusyVote] = useState<string | null>(null);
+  const scopedSlug = scopeStore?.slug ?? null;
 
   const load = useCallback(
     async (f: ReviewFilters, cursor: string | null) => {
       const res = await apiFetch<ReviewsPageDto>(
-        `/canonical-products/${canonicalId}/reviews?${reviewsQuery(f, cursor, PAGE_SIZE)}`,
+        `/canonical-products/${canonicalId}/reviews?${reviewsQuery(scopedSlug ? { ...f, store: scopedSlug } : f, cursor, PAGE_SIZE)}${scopedSlug ? "&summary_scope=store" : ""}`,
       );
       return res;
     },
-    [canonicalId],
+    [canonicalId, scopedSlug],
   );
 
   // First page on every filter change (and when the session changes,
   // since a signed-in viewer gets their own vote/edit flags).
-  const key = `${token ?? ""}|${reviewsQuery(filters, null, PAGE_SIZE)}`;
+  const key = `${token ?? ""}|${scopedSlug ?? ""}|${reviewsQuery(filters, null, PAGE_SIZE)}`;
   const loading = loadedKey !== key;
   useEffect(() => {
     let cancelled = false;
@@ -299,14 +313,14 @@ export default function ProductReviews({
   const aggregate = page?.aggregate ?? null;
   const filterCount = activeReviewFilterCount(filters);
   const opts = summary?.filter_options;
-  const sellsHere = opts?.stores.some((s) => s.slug === storeSlug) ?? false;
+  const sellsHere = !scopedSlug && !!storeSlug && (opts?.stores.some((s) => s.slug === storeSlug) ?? false);
   const nothingAtAll = !loading && page !== null && page.total === 0 && filterCount === 0;
 
   return (
     <section className="rv-section" id="reviews" aria-labelledby="rv-title">
       <div className="rv-section-head">
-        <h2 id="rv-title">{t("rv.title")} {page && page.total > 0 && filterCount === 0 && <span>({page.total})</span>}</h2>
-        <p>{t("rv.subtitle")}</p>
+        <h2 id="rv-title">{scopeStore ? fmt(t("rv.store_title"), { name: scopeStore.name }) : t("rv.title")} {page && page.total > 0 && filterCount === 0 && <span>({page.total})</span>}</h2>
+        <p>{t(scopeStore ? "rv.store_subtitle" : "rv.subtitle")}</p>
       </div>
 
       {error && <p className="rv-error" role="alert">{msgText(error)}</p>}
@@ -316,7 +330,7 @@ export default function ProductReviews({
         <div className="rv-skeleton" aria-busy="true" aria-label={t("rv.loading")}><span /><span /><span /></div>
       ) : nothingAtAll ? (
         <div className="rv-empty">
-          <strong>{t("rv.none")}</strong>
+          <strong>{t(scopeStore ? "rv.store_none" : "rv.none")}</strong>
           <p>{t("rv.none_hint")}</p>
         </div>
       ) : page && summary && aggregate ? (

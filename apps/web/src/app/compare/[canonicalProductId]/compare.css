@@ -1,0 +1,201 @@
+/* «تجربة المقارنة بين المتاجر للمتسوقة» - /compare/:canonicalProductId only.
+   Every rule is scoped under .cmpx. Store cards sit on the reading-start side
+   (right in RTL), the product details on the reading-end side (left in RTL);
+   logical properties only, so English mirrors by itself. No sideways page
+   scroll: the store chooser wraps, never scrolls the page. */
+
+.cmpx {
+  --cmpx-wine: #64283b;
+  --cmpx-deep: #2d0000;
+  --cmpx-ink: #182741;
+  --cmpx-text: #3f3236;
+  --cmpx-muted: #6b5f5a;
+  --cmpx-line: rgba(100, 40, 59, .14);
+  --cmpx-card: rgba(255, 253, 250, .92);
+  --cmpx-ok: #2f6b4f;
+  --cmpx-ok-bg: #e9f4ee;
+  --cmpx-pickup: #7a5410;
+  --cmpx-pickup-bg: #fbf1dc;
+  --cmpx-no: #9a3b3b;
+  --cmpx-no-bg: #f9e8e6;
+  --cmpx-info-bg: #f3eeea;
+}
+.cmpx .wide-shell { max-width: min(96vw, 1640px); overflow-x: clip; }
+.cmpx-muted { color: var(--cmpx-muted); font-weight: 600; }
+
+/* ---- top ---- */
+.cmpx-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 20px; margin-bottom: 14px; }
+.cmpx-top .page-title { margin: 0 0 4px; color: var(--cmpx-ink); font-size: clamp(1.6rem, 2.6vw, 2.6rem); letter-spacing: -.02em; }
+.cmpx-counts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; color: var(--cmpx-text); font-weight: 750; }
+
+/* ---- store chooser (a filter: «كل المتاجر» + each store) ---- */
+.cmpx-chooser { display: flex; flex-wrap: wrap; gap: 10px 8px; margin: 6px 0 14px; padding: 0; }
+.cmpx-circle { position: relative; display: grid; justify-items: center; gap: 5px; width: 78px; padding: 4px 2px; border: 0; background: none; color: var(--cmpx-text); font: inherit; cursor: pointer; }
+.cmpx-circle-logo { display: grid; width: 58px; height: 58px; place-items: center; overflow: hidden; border: 2px solid transparent; border-radius: 50%; background: #f4ece6; box-shadow: 0 0 0 1px var(--cmpx-line); color: var(--cmpx-wine); font-size: 1.2rem; font-weight: 800; transition: border-color .15s, box-shadow .15s; }
+.cmpx-circle-logo img { width: 100%; height: 100%; object-fit: cover; }
+.cmpx-circle-name { display: -webkit-box; max-width: 100%; overflow: hidden; font-size: .76rem; font-weight: 700; line-height: 1.25; text-align: center; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.cmpx-circle.is-on .cmpx-circle-logo { border-color: var(--cmpx-wine); box-shadow: 0 0 0 3px rgba(100, 40, 59, .16); }
+.cmpx-circle.is-on .cmpx-circle-name { color: var(--cmpx-wine); }
+.cmpx-circle.is-all .cmpx-circle-logo { background: linear-gradient(135deg, #f7efe8, #efe0d6); }
+.cmpx-circle.is-out .cmpx-circle-logo { filter: grayscale(.85); opacity: .6; }
+.cmpx-circle-tag { position: absolute; inset-block-start: 0; inset-inline-end: 4px; padding: 1px 6px; border-radius: 999px; background: #efe6e2; color: var(--cmpx-no); font-size: .66rem; font-weight: 800; }
+.cmpx-circle:focus-visible { outline: none; }
+.cmpx-circle:focus-visible .cmpx-circle-logo { outline: 2px solid var(--cmpx-wine); outline-offset: 2px; }
+
+/* ---- toolbar ---- */
+.cmpx-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 16px; }
+.cmpx-toggle { min-height: 40px; padding: 0 16px; border: 1px solid rgba(100, 40, 59, .35); border-radius: 999px; background: rgba(255, 253, 251, .7); color: var(--cmpx-wine); font: inherit; font-weight: 750; cursor: pointer; }
+.cmpx-toggle.is-on { background: var(--cmpx-wine); color: #fff; }
+.cmpx-toggle:focus-visible { outline: 2px solid var(--cmpx-wine); outline-offset: 2px; }
+
+/* ---- layout: stores | details ---- */
+/* desktop: the header + stores on the reading-start side (right in RTL), the
+   gallery + details on the other side from the very top (left in RTL) */
+.cmpx-layout { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); grid-template-rows: auto 1fr; grid-template-areas: "head detail" "stores detail"; gap: 0 18px; align-items: start; }
+.cmpx-head { grid-area: head; min-width: 0; }
+.cmpx-layout.is-stale .cmpx-stores { opacity: .6; transition: opacity .15s; }
+.cmpx-stores { grid-area: stores; display: grid; gap: 16px; min-width: 0; }
+.cmpx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+/* ---- store card (compact) ---- */
+.cmpx-card { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px 14px 12px; border: 1px solid var(--cmpx-line); border-radius: 16px; background: var(--cmpx-card); box-shadow: 0 6px 18px rgba(81, 48, 36, .06); }
+.cmpx-card.is-best { border-color: rgba(100, 40, 59, .45); }
+.cmpx-card.is-on { box-shadow: 0 0 0 2px var(--cmpx-wine), 0 8px 20px rgba(81, 48, 36, .1); }
+.cmpx-card.is-out { background: rgba(250, 247, 244, .9); }
+.cmpx-rank { position: absolute; inset-block-start: -9px; inset-inline-end: 12px; padding: 2px 10px; border-radius: 999px; background: var(--cmpx-wine); color: #fff; font-size: .72rem; font-weight: 800; }
+/* the store name / logo: its own link to the store page, above the card's link */
+.cmpx-card-store { position: relative; z-index: 1; display: block; align-self: flex-start; max-width: 100%; color: inherit; text-decoration: none; }
+.cmpx-card-store:hover b { color: var(--cmpx-wine); text-decoration: underline; }
+.cmpx-card-store:focus-visible { outline: 2px solid var(--cmpx-wine); outline-offset: 3px; border-radius: 10px; }
+/* «عرض المنتج»: the whole card is its click area (one link, one destination) */
+.cmpx-card { cursor: pointer; }
+.cmpx-card-open::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
+.cmpx-card:hover { border-color: rgba(100, 40, 59, .4); }
+.cmpx-store-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.cmpx-store-name > span:last-child { display: grid; min-width: 0; }
+.cmpx-store-name b { overflow: hidden; color: var(--cmpx-ink); font-size: .98rem; text-overflow: ellipsis; white-space: nowrap; }
+.cmpx-logo { display: grid; flex: 0 0 40px; width: 40px; height: 40px; place-items: center; overflow: hidden; border-radius: 50%; background: #f4ece6; box-shadow: 0 0 0 1px var(--cmpx-line); color: var(--cmpx-wine); font-weight: 800; }
+.cmpx-logo img { width: 100%; height: 100%; object-fit: cover; }
+.cmpx-verified { color: var(--cmpx-ok); font-size: .74rem; font-weight: 750; }
+.cmpx-card-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.cmpx-price { color: var(--cmpx-deep); font-size: 1.15rem; font-weight: 850; }
+.cmpx-reach { display: inline-block; justify-self: start; margin: 0; padding: 3px 10px; border-radius: 999px; font-size: .8rem; font-weight: 750; line-height: 1.5; }
+.cmpx-card .cmpx-reach { align-self: flex-start; }
+.cmpx-reach.is-ok { background: var(--cmpx-ok-bg); color: var(--cmpx-ok); }
+.cmpx-reach.is-pickup { background: var(--cmpx-pickup-bg); color: var(--cmpx-pickup); }
+.cmpx-reach.is-no { background: var(--cmpx-no-bg); color: var(--cmpx-no); }
+.cmpx-reach.is-info { background: var(--cmpx-info-bg); color: var(--cmpx-text); border-radius: 10px; }
+.cmpx-card-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.cmpx-dot { display: inline-block; flex: 0 0 auto; width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14); }
+.cmpx-card-colors small { color: var(--cmpx-muted); font-weight: 700; }
+.cmpx-card-sizes { margin: 0; color: var(--cmpx-text); font-size: .82rem; font-weight: 700; overflow-wrap: anywhere; }
+.cmpx-card-facts { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; color: var(--cmpx-text); font-size: .8rem; line-height: 1.55; }
+.cmpx-card-facts li { overflow-wrap: anywhere; }
+.cmpx-warn { color: var(--cmpx-no) !important; font-weight: 750; }
+.cmpx-store-rating-label { color: var(--cmpx-muted); font-weight: 700; }
+.cmpx-store-rating-value { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; }
+.cmpx-store-rating-value svg, .cmpx-product-rating svg { width: 14px; height: 14px; color: #e9ae36; }
+.cmpx-card-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 4px; }
+.cmpx-open-small { display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 0 14px; font-size: .86rem; }
+.cmpx-open-small svg, .cmpx-open svg { width: 16px; height: 16px; }
+.cmpx-state-line { margin: 0; color: var(--cmpx-no); font-weight: 800; }
+
+/* ---- sold-out / not taking orders: folded, after the available ones ---- */
+.cmpx-unavailable { border-block-start: 1px dashed rgba(100, 40, 59, .3); }
+.cmpx-unavailable > summary { padding: 12px 0; color: var(--cmpx-text); font-weight: 800; cursor: pointer; }
+.cmpx-unavailable > summary:focus-visible { outline: 2px solid var(--cmpx-wine); outline-offset: 2px; border-radius: 14px; }
+.cmpx-unavailable > .cmpx-grid { padding: 4px 0 14px; }
+
+/* ---- details (reading-end side) ---- */
+.cmpx-detail { grid-area: detail; display: grid; gap: 14px; align-content: start; min-width: 0; }
+.cmpx-back-all { justify-self: start; padding: 4px 12px; border: 1px solid var(--cmpx-line); border-radius: 999px; background: #fff; color: var(--cmpx-wine); font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; }
+.cmpx-detail-head { display: grid; gap: 4px; }
+.cmpx-detail-head h2 { margin: 0; color: var(--cmpx-ink); font-size: 1.2rem; font-weight: 800; line-height: 1.3; }
+.cmpx-detail-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 0; margin: 0; color: var(--cmpx-text); font-size: .9rem; font-weight: 650; }
+/* one quiet line: price · available at N · rating */
+.cmpx-detail-summary > * + *::before { content: "·"; margin-inline: 8px; color: var(--cmpx-muted); font-weight: 400; }
+.cmpx-detail-summary .cmpx-price { font-size: 1.05rem; }
+.cmpx-detail-head .cmpx-price-row { gap: 4px 8px; }
+.cmpx-detail-head .cmpx-price-row .cmpx-price { font-size: 1.05rem; }
+.cmpx-detail-head .cmpx-store-name { gap: 6px; }
+.cmpx-detail-head .cmpx-logo { flex-basis: 24px; width: 24px; height: 24px; font-size: .7rem; }
+.cmpx-detail-head .cmpx-store-name b { font-size: .88rem; }
+.cmpx-detail-head .cmpx-store-rating { font-size: .84rem; }
+.cmpx-detail-head p { margin: 0; }
+.cmpx-product-rating { display: inline-flex; align-items: center; gap: 3px; color: var(--cmpx-text); font-weight: 650; text-decoration: none; }
+.cmpx-block { display: grid; gap: 8px; }
+.cmpx-block h3 { margin: 0; color: var(--cmpx-ink); font-size: .95rem; }
+.cmpx-block > p { margin: 0; font-size: .8rem; }
+.cmpx-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmpx-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px 11px; border: 1px solid var(--cmpx-line); border-radius: 999px; background: #fff; color: var(--cmpx-text); font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; }
+.cmpx-chip small { color: var(--cmpx-muted); font-weight: 650; }
+.cmpx-chip.is-on { border-color: var(--cmpx-wine); background: #f7ecef; color: var(--cmpx-wine); }
+.cmpx-chip:focus-visible, .cmpx-swatch:focus-visible, .cmpx-size:focus-visible, .cmpx-thumbs button:focus-visible, .cmpx-back-all:focus-visible { outline: 2px solid var(--cmpx-wine); outline-offset: 2px; }
+
+/* the gallery, as the product page: part of the details column itself (no
+   box of its own) - a large 3:4 photo and a narrow vertical thumbnail rail
+   beside it, scrolling inside the photo's height. The large photo's caption
+   names its store; each thumbnail carries the store's tiny logo mark. */
+.cmpx-gallery-label { margin: 0 0 -4px; color: var(--cmpx-muted); font-size: .76rem; font-weight: 700; }
+.cmpx-gallery { display: flex; align-items: flex-start; justify-content: flex-start; gap: 10px; }
+.cmpx-main { order: 2; display: grid; gap: 10px; align-content: start; flex: 1 1 auto; min-width: 0; max-width: calc(100vh * .75); }
+.cmpx-figure { display: grid; gap: 6px; min-width: 0; margin: 0; }
+/* under the photo, exactly its width: a compact, quiet stack (no box) */
+.cmpx-under { display: grid; gap: 12px; min-width: 0; }
+.cmpx-under .cmpx-block { gap: 6px; }
+.cmpx-under .cmpx-block h3 { font-size: .86rem; font-weight: 750; }
+.cmpx-main-image { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 4px; background: rgba(100, 40, 59, .06); }
+.cmpx-main-image img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.cmpx-main-image.is-dim img { filter: grayscale(.6); opacity: .7; }
+.cmpx-photo-from { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; color: var(--cmpx-text); font-size: .84rem; font-weight: 750; }
+.cmpx-img-arrow { position: absolute; inset-block-start: 50%; display: grid; width: 34px; height: 34px; place-items: center; border: 0; border-radius: 50%; background: rgba(255, 253, 249, .85); color: var(--cmpx-wine); font-size: 1.3rem; cursor: pointer; transform: translateY(-50%); }
+.cmpx-img-arrow.is-prev { inset-inline-start: 8px; }
+.cmpx-img-arrow.is-next { inset-inline-end: 8px; }
+/* the thumbnail rail: 46px, at the far left of the photo, in the page flow */
+.cmpx-thumbs { order: 1; display: flex; flex: 0 0 46px; flex-direction: column; gap: 6px; }
+.cmpx-thumbs button { position: relative; flex: 0 0 auto; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; padding: 0; border: 1px solid transparent; border-radius: 3px; background: rgba(100, 40, 59, .06); cursor: pointer; opacity: .78; }
+.cmpx-thumbs button img { width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.cmpx-thumbs button.is-on { border-color: var(--cmpx-wine); opacity: 1; }
+.cmpx-thumbs button:hover { opacity: 1; }
+.cmpx-thumb-store { position: absolute; inset-block-end: 3px; inset-inline-start: 3px; display: grid; width: 16px; height: 16px; place-items: center; overflow: hidden; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .12); color: var(--cmpx-wine); font-size: .58rem; font-weight: 800; line-height: 1; }
+.cmpx-thumb-store img { width: 100%; height: 100%; object-fit: cover; }
+.cmpx-photo-store { padding: 2px 10px; border: 1px solid var(--cmpx-line); border-radius: 999px; background: none; color: var(--cmpx-wine); font: inherit; font-size: .76rem; font-weight: 700; cursor: pointer; }
+.cmpx-photo-store:hover { border-color: var(--cmpx-wine); }
+.cmpx-photo-store:focus-visible { outline: 2px solid var(--cmpx-wine); outline-offset: 2px; }
+.cmpx-lacks-color { margin: 0; padding: 8px 12px; border-radius: 10px; background: var(--cmpx-pickup-bg); color: var(--cmpx-pickup); font-size: .86rem; font-weight: 750; }
+
+/* one store: its colours, sizes */
+.cmpx-price-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.cmpx-swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmpx-swatch { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 3px 11px 3px 5px; border: 1px solid var(--cmpx-line); border-radius: 999px; background: #fff; color: var(--cmpx-text); font: inherit; font-size: .82rem; font-weight: 750; cursor: pointer; }
+.cmpx-swatch i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14); }
+.cmpx-swatch.is-on { border-color: var(--cmpx-wine); box-shadow: 0 0 0 1px var(--cmpx-wine); }
+.cmpx-sizes { display: flex; flex-wrap: wrap; gap: 6px; }
+.cmpx-size { min-width: 44px; min-height: 38px; padding: 0 10px; border: 1px solid var(--cmpx-line); border-radius: 10px; background: #fff; color: var(--cmpx-text); font: inherit; font-weight: 800; cursor: pointer; }
+.cmpx-size.is-on { border-color: var(--cmpx-wine); background: var(--cmpx-wine); color: #fff; }
+.cmpx-facts { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--cmpx-text); font-size: .86rem; line-height: 1.55; }
+.cmpx-facts .cmpx-reach { justify-self: start; }
+.cmpx-open { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+
+.cmpx-reviews { margin-top: 32px; }
+
+/* ---- narrower screens: one column, the details first (above the cards) ---- */
+@media (max-width: 900px) {
+  .cmpx-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "head" "detail" "stores"; gap: 16px; }
+  .cmpx-detail { scroll-margin-top: 80px; }
+}
+@media (max-width: 520px) {
+  .cmpx .wide-shell { max-width: 100%; }
+  .cmpx-circle { width: 68px; }
+  .cmpx-circle-logo { width: 50px; height: 50px; }
+  .cmpx-grid { grid-template-columns: minmax(0, 1fr); }
+  .cmpx-gallery { flex-direction: column; align-items: stretch; }
+  .cmpx-main { order: 1; }
+  .cmpx-thumbs { order: 2; flex: none; flex-direction: row; flex-wrap: wrap; }
+  .cmpx-thumbs button { width: 44px; }
+  .cmpx-main { max-width: 100%; }
+  .cmpx-toolbar { align-items: stretch; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmpx-circle-logo, .cmpx-layout.is-stale .cmpx-stores { transition: none; }
+}

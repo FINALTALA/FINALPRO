@@ -17,6 +17,7 @@ registerTranslations({
     "pdp.pick_size_first": "اختاري المقاس أولاً",
     // «دقة صفحة المنتج قبل السلة»: the buy button and the choice prompts
     "pdp.pick_color_first": "اختاري اللون أولاً",
+    "pdp.compare_choice_gone": "الاختيار الذي فتحتِه من المقارنة لم يعد متوفراً لدى هذا المتجر. لم نختر بديلاً عنكِ: اختاري لوناً أو مقاساً آخر، أو اطلبي تنبيهاً عند توفره.",
     "pdp.btn_pick_color": "اختاري اللون",
     "pdp.btn_pick_size": "اختاري المقاس",
     "pdp.btn_not_purchasable": "غير متاح للشراء حالياً",
@@ -125,6 +126,7 @@ registerTranslations({
     "pdp.option_n": "Option {n}",
     "pdp.pick_size_first": "Choose a size first",
     "pdp.pick_color_first": "Choose a colour first",
+    "pdp.compare_choice_gone": "The choice you opened from the comparison is no longer available at this store. Nothing else was chosen for you: pick another colour or size, or ask to be notified when it is back.",
     "pdp.btn_pick_color": "Choose a colour",
     "pdp.btn_pick_size": "Choose a size",
     "pdp.btn_not_purchasable": "Not available to buy right now",

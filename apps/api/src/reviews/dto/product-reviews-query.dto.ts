@@ -41,4 +41,14 @@ export class ProductReviewsQueryDto {
   @IsOptional()
   @Matches(/^[a-z0-9-]{1,120}$/, { message: 'store must be a store slug' })
   store?: string;
+
+  /**
+   * «تجربة المقارنة بين المتاجر»: `store` = the summary (average,
+   * distribution, fit, tags, with-media count) counts only the reviews of
+   * buyers from `store` too, not only the list. Without it the summary stays
+   * the whole product's (the product page's behaviour, unchanged).
+   */
+  @IsOptional()
+  @IsIn(['product', 'store'])
+  summary_scope?: 'product' | 'store';
 }
