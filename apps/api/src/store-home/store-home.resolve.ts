@@ -48,6 +48,8 @@ export type ProductCard = {
   title_ar: string;
   title_en: string;
   min_price: string | null;
+  /** «صحة بطاقة المنتج v1»: the dearest variant in stock («₪X – ₪Y»). */
+  max_price: string | null;
   original_price: string | null;
   discount_percent: number | null;
   availability: string;
@@ -212,6 +214,7 @@ function card(e: StoreCatalogEntry): ProductCard {
     title_ar: c.title_ar,
     title_en: c.title_en,
     min_price: c.min_price,
+    max_price: c.max_price,
     original_price: c.original_price,
     discount_percent: c.discount_percent,
     availability: c.availability,

@@ -11,7 +11,7 @@ import { useLang } from "@/lib/useLang";
 import { translate, type Lang } from "@/lib/i18n";
 import { useTaxonomy, type TaxonomyDto } from "@/lib/taxonomy";
 import { colorName, pickText } from "@/lib/localized";
-import { availabilityLabel, fmt, storeCountLabel } from "@/lib/shopText";
+import { availabilityLabel, compareStoresLabel, fmt, priceRangeLabel, storeCountLabel } from "@/lib/shopText";
 
 const MAX_OPTION_PILLS = 4;
 
@@ -86,19 +86,27 @@ export default function ProductCard({
   const name = pickText(lang, card.canonical_name_en, card.canonical_name_ar);
   const colors = cardColors(card, taxonomy, lang);
   const compareHref = `/compare/${card.canonical_product_id}`;
-  // The image, the name and the cart icon all open the same place; the
-  // heart and the small store logos keep their own behaviour.
+  // «صحة بطاقة المنتج v1»: no card adds to the cart. Several stores -> a
+  // text action «قارني N متاجر» to the comparison; ONE store -> the image
+  // and the name open that store's product page directly.
+  const multiStore = card.store_count > 1;
+  const soldOut = !unavailableLabel && card.lowest_price_availability === "sold_out";
+  const lowStock = !unavailableLabel && card.lowest_price_availability === "low_stock";
+  // the «خصم» mark only when the shown offer itself is discounted, never on a sold-out card
+  const discounted = !soldOut && card.lowest_price_discounted === true;
+  // «₪X» or «₪X – ₪Y» over the IN-STOCK offers of every store; none when sold out
+  const priceText = card.lowest_price && !soldOut ? priceRangeLabel(lang, card.lowest_price, card.highest_price) : null;
+  // The image and the name open the same place; the heart, the compare
+  // action and the small store logos keep their own behaviour.
   const openHref =
     href ??
-    (navigationMode === "offer"
+    (navigationMode === "offer" || (card.store_count === 1 && card.cheapest_offer.offer_id)
       ? `/store/${card.cheapest_offer.vendor_slug}/products/${card.cheapest_offer.offer_id}`
       : compareHref);
   const options = [...colors.map((c) => c.label), ...card.sizes];
   const category = card.category_name ? pickText(lang, card.category_name_en, card.category_name) : null;
   const meta = [card.brand_name, category].filter(Boolean).join(" · ");
   const visibleStores = card.store_logos.slice(0, 3);
-  // "420.00" -> "420"; keeps real decimals ("99.50").
-  const displayPrice = String(Number.parseFloat(card.lowest_price) || card.lowest_price);
   const discountStores = card.discounted_store_count ?? 1;
   const discountTitle = fmt(t("shop.discount_at"), {
     n: discountStores,
@@ -114,7 +122,7 @@ export default function ProductCard({
 
   if (presentation === "women") {
     return (
-      <article className="product-card women-product-card" data-testid="product-card" data-product-id={card.canonical_product_id}>
+      <article className={`product-card women-product-card${soldOut ? " is-sold-out" : ""}`} data-testid="product-card" data-product-id={card.canonical_product_id}>
         <div className="product-card-media women-product-card-media">
           {linkOrSpan(
             "women-product-card-image",
@@ -159,7 +167,9 @@ export default function ProductCard({
             </svg>
           </button>}
 
-          {card.has_discount && (
+          {soldOut ? (
+            <span className="product-card-soldout" data-testid="product-card-soldout">{t("shop.sold_out_card")}</span>
+          ) : discounted && (
             <span className="women-product-card-discount" title={discountTitle}>
               {t("shop.discount")}
             </span>
@@ -194,7 +204,12 @@ export default function ProductCard({
         <div className="product-card-body women-product-card-body">
           {linkOrSpan("product-card-name women-product-card-name", name)}
           <div className="women-product-card-price-row">
-            {card.lowest_price ? <span className="product-card-price women-product-card-price">₪ {displayPrice}</span> : <span />}
+            {priceText ? (
+              <span className="product-card-price women-product-card-price">
+                {priceText}
+                {lowStock && <small className="product-card-lowstock">{t("shop.availability.low_stock")}</small>}
+              </span>
+            ) : <span />}
             <span
               className="women-product-card-rating"
               aria-label={typeof card.rating !== "number" ? t("shop.no_rating") : fmt(t("shop.rating_of"), { r: card.rating.toFixed(1) })}
@@ -230,20 +245,11 @@ export default function ProductCard({
             )}
             {unavailableLabel ? (
               <span className="women-product-card-unavailable">{unavailableLabel}</span>
-            ) : (
-              <Link
-                href={openHref}
-                className="women-product-card-cart"
-                aria-label={t("shop.pick_size_add")}
-                title={t("shop.pick_size_add")}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M3 4h2.5l2 11h10l2-8H6.5" />
-                  <circle cx="9.5" cy="19" r="1.4" />
-                  <circle cx="16.5" cy="19" r="1.4" />
-                </svg>
+            ) : multiStore && !href ? (
+              <Link href={compareHref} className="product-card-compare" data-testid="product-card-compare">
+                {compareStoresLabel(lang, card.store_count)}
               </Link>
-            )}
+            ) : null}
           </div>
         </div>
       </article>
@@ -251,7 +257,7 @@ export default function ProductCard({
   }
 
   return (
-    <article className="product-card" data-testid="product-card" data-product-id={card.canonical_product_id}>
+    <article className={`product-card${soldOut ? " is-sold-out" : ""}`} data-testid="product-card" data-product-id={card.canonical_product_id}>
       <Link href={openHref} className="product-card-media" aria-label={name}>
         {card.image_url ? (
           <SafeImage src={card.image_url} alt={name} loading="lazy" />
@@ -259,11 +265,12 @@ export default function ProductCard({
           <span className="product-card-noimage">{t("shop.no_image")}</span>
         )}
         {card.bestseller && <BestsellerBadge mark={card.bestseller} />}
+        {soldOut && <span className="product-card-soldout" data-testid="product-card-soldout">{t("shop.sold_out_card")}</span>}
       </Link>
 
       <div className="product-card-body">
         {meta && <div className="product-card-meta">{meta}</div>}
-        {card.has_discount && <span className="product-card-discount-badge">{discountTitle}</span>}
+        {discounted && <span className="product-card-discount-badge">{discountTitle}</span>}
         <Link href={openHref} className="product-card-name" style={{ textDecoration: "none", color: "inherit" }}>
           {name}
         </Link>
@@ -281,12 +288,9 @@ export default function ProductCard({
           </div>
         )}
 
-        <div className="product-card-price">
-          <small>{t("shop.starts_from")}</small>
-          {card.lowest_price} ₪
-        </div>
+        {priceText && <div className="product-card-price">{priceText}</div>}
         <span className={`availability-badge availability-${card.lowest_price_availability}`}>
-          {availabilityLabel(lang, card.lowest_price_availability)}
+          {soldOut ? t("shop.sold_out_card") : availabilityLabel(lang, card.lowest_price_availability)}
         </span>
 
         {editorial && options.length > 0 && <div className="home-product-options" aria-label={t("shop.colors_and_sizes_available")}>
@@ -318,14 +322,14 @@ export default function ProductCard({
         </div>
       </div>
 
-      <div className="product-card-actions">
-        <Link
-          href={compareHref}
-          className="button button-block button-secondary"
-        >
-          {t("shop.compare_prices")}
-        </Link>
-      </div>
+      {/* «صحة بطاقة المنتج v1»: the compare action only when several stores sell it. */}
+      {multiStore && (
+        <div className="product-card-actions">
+          <Link href={compareHref} className="button button-block button-secondary" data-testid="product-card-compare">
+            {compareStoresLabel(lang, card.store_count)}
+          </Link>
+        </div>
+      )}
     </article>
   );
 }

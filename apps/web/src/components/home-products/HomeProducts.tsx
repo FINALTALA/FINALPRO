@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Cormorant_Garamond, Inter, Noto_Naskh_Arabic } from "next/font/google";
 import type { CSSProperties, ReactNode } from "react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import ProductCard from "@/components/ProductCard";
 import { apiFetch } from "@/lib/api";
 import { registerTranslations } from "@/lib/i18n";
@@ -33,7 +33,7 @@ registerTranslations({
     "hp.title": "قطع تستاهل الاكتشاف",
     "hp.subtitle": "من محلات مختلفة، كلها بمكان واحد.",
     "hp.filters": "تصفية القطع",
-    "hp.d.discover": "اكتشف", "hp.d.all": "الكل", "hp.d.for-you": "قد يعجبك", "hp.d.following": "أتابعه",
+    "hp.d.all": "الكل", "hp.d.for-you": "قد يعجبك", "hp.d.following": "أتابعه",
     "hp.d.new": "وصل حديثاً", "hp.d.trending": "الأكثر رواجاً", "hp.d.offers": "العروض",
     "hp.s.women": "نساء", "hp.s.men": "رجال", "hp.s.kids": "أطفال",
     "hp.s.accessories": "إكسسوارات", "hp.s.shoes": "أحذية", "hp.s.bags": "حقائب",
@@ -42,7 +42,6 @@ registerTranslations({
     "hp.empty": "لا توجد قطع تطابق هذا الاختيار حالياً.",
     "hp.error": "تعذّر تحميل القطع.",
     "hp.retry": "إعادة المحاولة",
-    "hp.unavailable": "غير متوفر حالياً",
     "hp.forYouFallback": "لا توجد توصيات شخصية بعد - نعرض لك الأكثر رواجاً.",
     "hp.followingSignIn": "سجّل الدخول لرؤية قطع المتاجر التي تتابعها.",
     "hp.followingSignInCta": "تسجيل الدخول",
@@ -55,7 +54,7 @@ registerTranslations({
     "hp.title": "Pieces Worth Discovering",
     "hp.subtitle": "From different stores, all in one place.",
     "hp.filters": "Filter pieces",
-    "hp.d.discover": "Discover", "hp.d.all": "All", "hp.d.for-you": "For You", "hp.d.following": "Following",
+    "hp.d.all": "All", "hp.d.for-you": "For You", "hp.d.following": "Following",
     "hp.d.new": "New Arrivals", "hp.d.trending": "Trending", "hp.d.offers": "Offers",
     "hp.s.women": "Women", "hp.s.men": "Men", "hp.s.kids": "Kids",
     "hp.s.accessories": "Accessories", "hp.s.shoes": "Shoes", "hp.s.bags": "Bags",
@@ -64,7 +63,6 @@ registerTranslations({
     "hp.empty": "No pieces match this selection right now.",
     "hp.error": "Couldn't load the pieces.",
     "hp.retry": "Retry",
-    "hp.unavailable": "Not available yet",
     "hp.forYouFallback": "No personal recommendations yet - showing what's trending.",
     "hp.followingSignIn": "Sign in to see pieces from the stores you follow.",
     "hp.followingSignInCta": "Sign in",
@@ -77,7 +75,9 @@ registerTranslations({
 
 /** Discovery (what to show) and scope (whose / what kind) are two
  *  independent choices on one bar: e.g. Offers + Women. Add options here. */
-const DISCOVERY = ["discover", "all", "for-you", "following", "new", "trending", "offers"] as const;
+// «صحة بطاقة المنتج v1»: the old «اكتشف» tab (static photos shown as product
+// cards, no real product behind them) is gone; «الكل» - real products - opens first.
+const DISCOVERY = ["all", "for-you", "following", "new", "trending", "offers"] as const;
 // One definition with the store reels' query (lib/homeDiscoveryScope.ts).
 const SCOPES = HOME_SCOPES;
 type Discovery = (typeof DISCOVERY)[number];
@@ -94,7 +94,7 @@ const COLUMN_TIERS = [
   { min: 600, cols: 3 },
   { min: 0, cols: 2 },
 ] as const;
-/** Discover and Following - one shopping grid: smaller cards, six per row
+/** Following - the shopping grid: smaller cards, six per row
  *  from 1400px (as .grid[data-view="shop"] in home-products.module.css). */
 const SHOP_COLUMN_TIERS = [
   { min: 1400, cols: 6 },
@@ -109,7 +109,7 @@ const rowsPerBatch = (cols: number) => (cols === 2 ? 3 : 2);
 const GUEST_FOLLOWING_DEMO = false;
 
 /** The tabs that use the shopping grid above. */
-const usesShopGrid = (d: Discovery) => d === "discover" || d === "following";
+const usesShopGrid = (d: Discovery) => d === "following";
 
 /** The demo preview of the Following tab: /?yourvia=demo (no sign-in needed;
  *  shows the labelled demo feed, never an account's data). */
@@ -206,29 +206,23 @@ function curatedCard(p: CuratedPiece, name: string): ComparisonCardDto {
   };
 }
 
-function matchesScope(p: CuratedPiece, scope: Scope | null): boolean {
-  if (!scope) return true;
-  if (scope === "women" || scope === "men" || scope === "kids") return p.audience === scope;
-  return p.category === scope;
-}
-
 export default function HomeProducts() {
   const lang = useLang();
   const t = useT();
   const token = useSessionToken();
   const favorites = useProductFavorites("/");
   // The tab the visitor picked; until then the preview link (/?yourvia=demo)
-  // opens on "Following", every other visit on "Discover".
+  // opens on "Following", every other visit on «الكل» (real products).
   const demoPreview = useDemoPreview();
   const [pickedDiscovery, setDiscovery] = useState<Discovery | null>(null);
-  const discovery: Discovery = pickedDiscovery ?? (demoPreview ? "following" : "discover");
+  const discovery: Discovery = pickedDiscovery ?? (demoPreview ? "following" : "all");
   const [scope, setScope] = useState<Scope | null>(null);
   const defaultCols = useColumns(DEFAULT_COLUMNS);
   const shopCols = useColumns(SHOP_COLUMNS);
   const shopGrid = usesShopGrid(discovery);
   const cols = shopGrid ? shopCols : defaultCols;
   const batch = cols * rowsPerBatch(cols);
-  // Curated pieces revealed so far; null = the first batch for the current tier.
+  // Demo pieces revealed so far; null = the first batch for the current tier.
   const [shown, setShown] = useState<number | null>(null);
   // Real products behind curated pieces that have a canonical id.
   const [mapped, setMapped] = useState<Record<string, ComparisonCardDto | null>>({});
@@ -239,15 +233,14 @@ export default function HomeProducts() {
   const [errorKey, setErrorKey] = useState<string | null>(null);
 
   const key = `${discovery}|${scope ?? ""}`;
-  const isCurated = discovery === "discover";
   // "Following" shows the labelled demo feed (followingDemo.ts) in the demo
   // preview (/?yourvia=demo) and, for now (GUEST_FOLLOWING_DEMO), to anyone
   // signed out - instead of the sign-in prompt. Signed in: the real feed.
   const demoFollowing = discovery === "following" && (demoPreview || (GUEST_FOLLOWING_DEMO && !token));
   const isDemoFeed = demoFollowing && !scope;
-  const firstPath = isCurated || demoFollowing ? null : catalogPath(discovery, scope, batch, {});
+  const firstPath = demoFollowing ? null : catalogPath(discovery, scope, batch, {});
   const needsSignIn = discovery === "following" && !token && !demoFollowing;
-  const unsupported = !isCurated && !isDemoFeed && !needsSignIn && firstPath === null;
+  const unsupported = !isDemoFeed && !needsSignIn && firstPath === null;
 
   // «ريلز المتجر» (2026-11-26): the store reels matching these SAME filters
   // (empty while store_reels_stories_enabled is off). On a desktop grid
@@ -286,7 +279,7 @@ export default function HomeProducts() {
   // so switching back never re-requests); a retry clears the error.
   const hasPage = Boolean(catalog[key]);
   useEffect(() => {
-    if (isCurated || needsSignIn || !firstPath || hasPage || errorKey === key) return;
+    if (needsSignIn || !firstPath || hasPage || errorKey === key) return;
     let cancelled = false;
     apiFetch<CatalogPage>(firstPath, { auth: discovery === "following" })
       .then((res) => !cancelled && setCatalog((c) => ({ ...c, [key]: merge(undefined, res, batch) })))
@@ -294,12 +287,9 @@ export default function HomeProducts() {
     return () => {
       cancelled = true;
     };
-  }, [key, firstPath, isCurated, needsSignIn, hasPage, errorKey, discovery, batch]);
+  }, [key, firstPath, needsSignIn, hasPage, errorKey, discovery, batch]);
 
-  const curated = useMemo(() => CURATED_PIECES.filter((p) => matchesScope(p, scope)), [scope]);
   const curatedLimit = shown ?? batch;
-  const curatedMore = curated.length > curatedLimit;
-  const curatedVisible = curated.slice(0, completeRows(Math.min(curatedLimit, curated.length), gridCols, curatedMore));
   const loaded = catalog[key];
   const catalogVisible = loaded ? loaded.items.slice(0, completeRows(loaded.items.length, gridCols, loaded.more)) : [];
   // The Following demo feed (newest first), revealed like Discover.
@@ -307,7 +297,7 @@ export default function HomeProducts() {
   const demoVisible = isDemoFeed
     ? FOLLOWING_DEMO_PIECES.slice(0, completeRows(Math.min(curatedLimit, FOLLOWING_DEMO_PIECES.length), gridCols, demoMore))
     : [];
-  const hasMore = isCurated ? curatedMore : isDemoFeed ? demoMore : Boolean(loaded?.more);
+  const hasMore = isDemoFeed ? demoMore : Boolean(loaded?.more);
 
   function pick(next: { discovery?: Discovery; scope?: Scope | null }) {
     if (next.discovery !== undefined) setDiscovery(next.discovery);
@@ -318,7 +308,6 @@ export default function HomeProducts() {
 
   /** The next batch: complete rows for the current column count, appended. */
   async function more() {
-    if (isCurated) return setShown(curatedVisible.length + batch);
     if (isDemoFeed) return setShown(demoVisible.length + batch);
     if (!loaded || loadingKey === key) return;
     const k = key;
@@ -364,7 +353,7 @@ export default function HomeProducts() {
     );
   };
 
-  /** A demo piece, the same in Discover and Following: its real product once
+  /** A piece of the labelled Following demo feed (/?yourvia=demo only): its real product once
    *  mapped (with «شاهديه بالريل» only through a matching store reel), else
    *  shown whole on its own background, without a reel action. */
   const pieceItem = (p: CuratedPiece, unavailableLabel: string) => {
@@ -395,14 +384,6 @@ export default function HomeProducts() {
     );
   } else if (unsupported) {
     body = <p className={styles.note}>{t("hp.followingNoScope")}</p>;
-  } else if (isCurated) {
-    body = curatedVisible.length ? (
-      <ul className={styles.grid} data-view="shop">
-        {curatedVisible.map((p) => <li key={p.id}>{pieceItem(p, t("hp.unavailable"))}</li>)}
-      </ul>
-    ) : (
-      <p className={styles.note}>{t("hp.empty")}</p>
-    );
   } else if (errorKey === key && !loaded) {
     body = (
       <p className={styles.note}>

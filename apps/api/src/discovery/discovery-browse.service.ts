@@ -63,6 +63,10 @@ export interface ProductFacts {
   sortPrice: number;
   storeCount: number;
   discountedStoreCount: number;
+  /** «صحة بطاقة المنتج v1»: the card's own «خصم» rule - the offer the card
+   *  prices (cheapest in stock, same tie-break as ComparisonService) is
+   *  itself discounted. The home «العروض» tab lists exactly these. */
+  lowestDiscounted: boolean;
   /** Eligible offers with live stock (branch stock minus live holds). */
   availableOfferCount: number;
 }
@@ -213,7 +217,7 @@ export class DiscoveryBrowseService {
         (params.minPrice === null || f.sortPrice >= params.minPrice) &&
         (params.maxPrice === null || f.sortPrice <= params.maxPrice) &&
         (!params.availableOnly || f.availableOfferCount > 0) &&
-        (params.filter !== 'discounts' || f.discountedStoreCount > 0) &&
+        (params.filter !== 'discounts' || f.lowestDiscounted) &&
         (params.filter !== 'trend' || f.storeCount > 1),
     );
   }
@@ -292,6 +296,7 @@ export class DiscoveryBrowseService {
         product_id: string;
         vendor_id: string;
         offer_created_at: Date;
+        vendor_created_at: Date;
         base_price: number;
         price: number;
       }[]
@@ -300,6 +305,7 @@ export class DiscoveryBrowseService {
              cpv."canonicalProductId" AS product_id,
              ov."vendorId" AS vendor_id,
              vo."createdAt" AS offer_created_at,
+             v."createdAt" AS vendor_created_at,
              ov."basePrice"::float8 AS base_price,
              (CASE
                WHEN ov."discountPercent" IS NOT NULL
@@ -336,6 +342,16 @@ export class DiscoveryBrowseService {
         (o) => (available.get(o.variant_id)?.total ?? 0) > 0,
       );
       const prices = (inStock.length ? inStock : offers).map((o) => o.price);
+      // the offer the card shows: cheapest in stock, then the longer-
+      // established store, then the variant id (ComparisonService order)
+      const shown = inStock
+        .slice()
+        .sort(
+          (a, b) =>
+            a.price - b.price ||
+            a.vendor_created_at.getTime() - b.vendor_created_at.getTime() ||
+            (a.variant_id < b.variant_id ? -1 : 1),
+        )[0];
       return {
         id,
         addedAt: Math.max(...offers.map((o) => o.offer_created_at.getTime())),
@@ -345,6 +361,7 @@ export class DiscoveryBrowseService {
         discountedStoreCount: new Set(
           inStock.filter((o) => o.price < o.base_price).map((o) => o.vendor_id),
         ).size,
+        lowestDiscounted: shown !== undefined && shown.price < shown.base_price,
         availableOfferCount: inStock.length,
       };
     });

@@ -57,11 +57,21 @@ export class StoreCatalogService {
         price: computeEffectivePrice(v, now),
         available: availability.get(v.id)?.total ?? 0,
       }));
-      const cheapest = variants.length
-        ? variants.reduce((a, b) => (b.price < a.price ? b : a))
+      const cheapestOf = (list: typeof variants) =>
+        list.length ? list.reduce((a, b) => (b.price < a.price ? b : a)) : null;
+      // «صحة بطاقة المنتج v1»: the card's price / old price / discount come
+      // ONLY from variants that can be bought now - never from a sold-out
+      // one; a fully sold-out product shows no price at all («نفد»).
+      const inStock = variants.filter((x) => x.available > 0);
+      const shown = cheapestOf(inStock);
+      // the top of the card's «₪X – ₪Y» range: the dearest variant in stock
+      const highest = inStock.length
+        ? Math.max(...inStock.map((x) => x.price))
         : null;
-      const discounted = cheapest && isEffectivelyDiscounted(cheapest.v, now);
-      const original = cheapest ? Number(String(cheapest.v.basePrice)) : null;
+      // sort / price filters keep a value for a sold-out product too
+      const cheapest = shown ?? cheapestOf(variants);
+      const discounted = shown && isEffectivelyDiscounted(shown.v, now);
+      const original = shown ? Number(String(shown.v.basePrice)) : null;
       const favoritable = variants
         .filter((x) => x.v.canonicalVariantId !== null)
         .sort((a, b) => a.price - b.price)[0];
@@ -108,17 +118,20 @@ export class StoreCatalogService {
         isNew:
           o.createdAt.getTime() >=
           now.getTime() - NEW_ARRIVALS_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-        isSale: variants.some((x) => isEffectivelyDiscounted(x.v, now)),
+        // «تخفيضات» = exactly the products whose card shows a discount (the
+        // lowest-priced variant in stock is discounted) - never a sold-out one
+        isSale: Boolean(discounted),
         card: {
           id: o.id,
           title_ar: o.titleAr,
           title_en: o.titleEn,
-          min_price: cheapest ? cheapest.price.toFixed(2) : null,
+          min_price: shown ? shown.price.toFixed(2) : null,
+          max_price: highest !== null ? highest.toFixed(2) : null,
           original_price:
             discounted && original !== null ? original.toFixed(2) : null,
           discount_percent:
             discounted && original
-              ? Math.round((1 - cheapest!.price / original) * 100)
+              ? Math.round((1 - shown!.price / original) * 100)
               : null,
           availability: bucketForStock(total),
           // the default colour's (the seller's first) main image

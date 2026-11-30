@@ -930,20 +930,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.women-product-card-cart {
-  display: grid;
-  width: 32px;
-  height: 26px;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid #D9D3CF;
-  border-radius: 8px;
-  background: #fff;
-  color: #2B2526;
-  transition: border-color .18s ease, color .18s ease;
-}
-.women-product-card-cart:hover { border-color: var(--women-wine); color: var(--women-wine); }
-.women-product-card-cart svg { width: 15px; height: 15px; }
 /* Optional "watch it in a reel" action (ProductCard reelAction): a quiet
    text link in the action row - one text line, so the row (and the card)
    keeps its height. */

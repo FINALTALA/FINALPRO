@@ -32,6 +32,10 @@ export interface ComparisonCardDto {
   canonical_name_en: string;
   lowest_price: string;
   lowest_price_availability: Availability;
+  /** «صحة بطاقة المنتج v1»: the highest IN-STOCK price («₪X – ₪Y»); null when all sold out. */
+  highest_price?: string | null;
+  /** «صحة بطاقة المنتج v1»: the offer whose price is shown is itself discounted. */
+  lowest_price_discounted?: boolean;
   image_url: string | null;
   brand_name: string | null;
   category_name: string | null;

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import SafeImage from "@/components/SafeImage";
 import { pickText } from "@/lib/localized";
-import { fmt } from "@/lib/shopText";
+import { fmt, priceRangeLabel } from "@/lib/shopText";
 import { useLang, useT } from "@/lib/useLang";
 import type { MediaProduct } from "@/lib/storeMedia";
 import "@/lib/storeMediaText";
@@ -239,7 +239,7 @@ export default function StoreReelViewer({
                     ) : p.availability === "sold_out" ? (
                       <small className="srl-product-note">{t("srl.sold_out")}</small>
                     ) : p.min_price ? (
-                      <small className="srl-product-price" dir="ltr">{p.min_price} ₪</small>
+                      <small className="srl-product-price" dir="ltr">{priceRangeLabel(lang, p.min_price, p.max_price)}</small>
                     ) : null}
                   </span>
                 </>

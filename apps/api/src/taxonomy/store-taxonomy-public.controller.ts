@@ -456,6 +456,7 @@ export class StoreTaxonomyPublicController {
         title_ar: o.card.title_ar,
         title_en: o.card.title_en,
         min_price: o.card.min_price,
+        max_price: o.card.max_price,
         original_price: o.card.original_price,
         discount_percent: o.card.discount_percent,
         availability: o.card.availability,
@@ -520,6 +521,7 @@ export class StoreTaxonomyPublicController {
       season: entry.catalog.season,
       price: {
         min_price: entry.card.min_price,
+        max_price: entry.card.max_price,
         original_price: entry.card.original_price,
         discount_percent: entry.card.discount_percent,
       },

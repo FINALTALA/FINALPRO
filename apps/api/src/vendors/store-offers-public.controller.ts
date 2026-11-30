@@ -103,8 +103,15 @@ export function offerSummaryDto(
   // Sprint 26: the strike-through price is the base price of the very
   // variant whose effective price is shown, so the card never pairs a
   // sale price with a different variant's original.
-  const cheapestIndex =
-    prices.length > 0 ? prices.indexOf(Math.min(...prices)) : -1;
+  // «صحة بطاقة المنتج v1»: the shown price / old price / discount come ONLY
+  // from variants in stock now; every variant sold out -> no price (null).
+  const inStockIndexes = offer.variants
+    .map((v, i) => ((availability.get(v.id)?.total ?? 0) > 0 ? i : -1))
+    .filter((i) => i >= 0);
+  const cheapestIndex = inStockIndexes.reduce(
+    (best, i) => (best < 0 || prices[i] < prices[best] ? i : best),
+    -1,
+  );
   const discount =
     cheapestIndex >= 0 && isEffectivelyDiscounted(offer.variants[cheapestIndex])
       ? {
@@ -125,10 +132,14 @@ export function offerSummaryDto(
     id: offer.id,
     title_ar: offer.titleAr,
     title_en: offer.titleEn,
-    // null only when an ACTIVE offer somehow has zero variants yet -
-    // defensive, should not normally happen since variants are how an
-    // offer becomes sellable at all.
-    min_price: prices.length > 0 ? Math.min(...prices).toFixed(2) : null,
+    // null when no variant is in stock now (the card then says «نفد»), or -
+    // defensive - an ACTIVE offer with no variants.
+    min_price: cheapestIndex >= 0 ? prices[cheapestIndex].toFixed(2) : null,
+    // the top of the card's «₪X – ₪Y» range: the dearest variant in stock
+    max_price:
+      inStockIndexes.length > 0
+        ? Math.max(...inStockIndexes.map((i) => prices[i])).toFixed(2)
+        : null,
     // Sprint 26: both null unless the shown price is below its base.
     original_price: discount ? discount.original.toFixed(2) : null,
     discount_percent: discount
@@ -207,12 +218,6 @@ export class StoreOffersPublicController {
       Date.now() - NEW_ARRIVALS_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     );
     const newArrivals = offers.filter((o) => o.createdAt >= newArrivalsCutoff);
-    // Sprint 17 (blocker 1): "discounted" now means the LIVE effective
-    // price (manual override OR an active scheduled discount) is below
-    // basePrice - computed the same way, read-only, as everywhere else.
-    const discounts = offers.filter((o) =>
-      o.variants.some((v) => isEffectivelyDiscounted(v)),
-    );
 
     const customSections = await this.prisma.storeSection.findMany({
       // «مجموعات المتجر»: a hidden collection is never shown to shoppers.
@@ -256,12 +261,18 @@ export class StoreOffersPublicController {
         o.variants.map((v) => ({ id: v.id, vendorId: vendor.id })),
       ),
     );
+    const all = offers.map((o) => offerSummaryDto(o, availability));
+    // Sprint 17: "discounted" = the LIVE effective price is below basePrice.
+    // «صحة بطاقة المنتج v1»: the list holds exactly the products whose card
+    // shows a discount - the lowest-priced variant IN STOCK is discounted -
+    // so a sold-out product never appears as a misleading sale.
+    const discounts = all.filter((card) => card.discount_percent !== null);
 
     return {
       is_available: true,
-      all: offers.map((o) => offerSummaryDto(o, availability)),
+      all,
       new_arrivals: newArrivals.map((o) => offerSummaryDto(o, availability)),
-      discounts: discounts.map((o) => offerSummaryDto(o, availability)),
+      discounts,
       custom: customSections.map((section) => ({
         id: section.id,
         name: section.name,

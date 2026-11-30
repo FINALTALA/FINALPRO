@@ -7,7 +7,7 @@ import type { Availability } from "@/lib/types";
 import { useLang } from "@/lib/useLang";
 import { registerTranslations, translate } from "@/lib/i18n";
 import { pickText } from "@/lib/localized";
-import { availabilityLabel, fmt } from "@/lib/shopText";
+import { availabilityLabel, fmt, priceRangeLabel } from "@/lib/shopText";
 
 registerTranslations({ ar: { "shop.sold_out_badge": "نفد" }, en: { "shop.sold_out_badge": "Sold out" } });
 
@@ -16,7 +16,9 @@ export interface StoreOfferCardDto {
   id: string;
   title_ar: string;
   title_en: string;
+  /** «صحة بطاقة المنتج v1»: min / max over the variants IN STOCK (both null when all sold out). */
   min_price: string | null;
+  max_price?: string | null;
   availability: Availability;
   image_url: string | null;
   favorite_variant_id: string | null;
@@ -50,6 +52,11 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
   const t = (key: string) => translate(lang, key);
   const title = pickText(lang, offer.title_en, offer.title_ar);
   const soldOut = offer.availability === "sold_out";
+  // One price or a range (in-stock variants only). A range never carries a
+  // percentage or an old price - they belong to one version only; it shows
+  // the plain «خصم» mark when its lowest in-stock price is discounted.
+  const isRange = !!offer.max_price && !!offer.min_price && Number.parseFloat(offer.max_price) > Number.parseFloat(offer.min_price);
+  const discounted = !soldOut && offer.discount_percent !== null;
   return (
     <div className={`product-card${soldOut ? " is-sold-out" : ""}`}>
       <Link href={`/store/${slug}/products/${offer.id}`} className="store-card-link">
@@ -61,20 +68,22 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
           )}
           {soldOut ? (
             <span className="store-soldout-badge">{t("shop.sold_out_badge")}</span>
-          ) : (
-            offer.discount_percent !== null && (
-              <span className="store-discount-badge" dir="ltr">-{offer.discount_percent}%</span>
+          ) : discounted && (
+            isRange ? (
+              <span className="store-discount-badge" data-testid="store-card-discount">{t("shop.discount")}</span>
+            ) : (
+              <span className="store-discount-badge" dir="ltr" data-testid="store-card-discount">-{offer.discount_percent}%</span>
             )
           )}
         </div>
         <div className="product-card-body">
           <div className="product-card-name">{title}</div>
-          {offer.min_price && (
+          {offer.min_price && !soldOut && (
             <div className="product-card-price">
-              {offer.min_price} ₪
-              {offer.original_price && (
+              {priceRangeLabel(lang, offer.min_price, offer.max_price)}
+              {offer.original_price && !isRange && (
                 <s className="store-price-old" aria-label={fmt(t("shop.was"), { price: offer.original_price })}>
-                  {offer.original_price} ₪
+                  {priceRangeLabel(lang, offer.original_price)}
                 </s>
               )}
             </div>

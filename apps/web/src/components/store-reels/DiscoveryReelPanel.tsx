@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import SafeImage from "@/components/SafeImage";
 import { pickText } from "@/lib/localized";
-import { availabilityLabel } from "@/lib/shopText";
+import { availabilityLabel, priceRangeLabel } from "@/lib/shopText";
 import { recordReelView, type DiscoveryReel } from "@/lib/storeMedia";
 import { useLang, useT } from "@/lib/useLang";
 import "@/lib/storeMediaText";
@@ -109,7 +109,7 @@ export default function DiscoveryReelPanel({
               <span className="drl-product-text">
                 <span className="drl-product-name">{title}</span>
                 <span className="drl-product-meta">
-                  {p.min_price && <b dir="ltr">{p.min_price} ₪</b>}
+                  {p.min_price && <b dir="ltr">{priceRangeLabel(lang, p.min_price, p.max_price)}</b>}
                   <small>{p.availability === "sold_out" ? t("srl.sold_out") : availabilityLabel(lang, p.availability ?? "available")}</small>
                 </span>
               </span>

@@ -48,6 +48,13 @@ export interface ComparisonCard {
   canonicalNameEn: string;
   lowestPrice: number;
   lowestPriceAvailability: AvailabilityBucket;
+  /** «صحة بطاقة المنتج v1»: the HIGHEST price among the available offers
+   *  (every variant of every store); the card shows «₪low – ₪high» when it
+   *  is above lowestPrice. null when every offer is sold out. */
+  highestPrice: number | null;
+  /** «صحة بطاقة المنتج v1»: the offer whose price the card shows is itself
+   *  discounted (false whenever every offer is sold out). */
+  lowestPriceDiscounted: boolean;
   imageUrl: string | null;
   brandName: string | null;
   categoryName: string | null;
@@ -324,6 +331,15 @@ export class ComparisonService {
         )
         .map((offer) => offer.vendorId),
     ).size;
+    // «صحة بطاقة المنتج v1»: the price range spans the AVAILABLE offers only;
+    // the «خصم» mark only when the lowest-priced offer shown is discounted;
+    // colours / sizes only from offers that can be bought now.
+    const highestPrice =
+      availableOffers.length > 0
+        ? Math.max(...availableOffers.map((o) => o.price))
+        : null;
+    const lowestPriceDiscounted =
+      availableOffers.length > 0 && cheapest.isDiscounted === true;
 
     return {
       canonicalProductId: canonicalProduct.id,
@@ -331,6 +347,8 @@ export class ComparisonService {
       canonicalNameEn: nameEn,
       lowestPrice: cheapest.price,
       lowestPriceAvailability: cheapest.availability,
+      highestPrice,
+      lowestPriceDiscounted,
       imageUrl:
         cheapest.imageUrl ??
         rankedStores.find((o) => o.imageUrl !== null)?.imageUrl ??
@@ -343,17 +361,17 @@ export class ComparisonService {
       hasDiscount: discountedStoreCount > 0,
       rating: null,
       ratingCount: 0,
-      colors: distinctAttributeValues(eligibleOffers, ['color', 'colour']),
+      colors: distinctAttributeValues(availableOffers, ['color', 'colour']),
       colorCodes: [
         ...new Set(
-          eligibleOffers
+          availableOffers
             .map((o) => o.colorCode)
             .filter(
               (code): code is string => typeof code === 'string' && code !== '',
             ),
         ),
       ],
-      sizes: distinctAttributeValues(eligibleOffers, ['size']),
+      sizes: distinctAttributeValues(availableOffers, ['size']),
       cheapestOffer: {
         vendorId: cheapest.vendorId,
         vendorSlug: cheapest.vendorSlug,

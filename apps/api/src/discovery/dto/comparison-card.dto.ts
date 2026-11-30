@@ -10,6 +10,12 @@ export function comparisonCardDto(card: ComparisonCard) {
     canonical_name_en: card.canonicalNameEn,
     lowest_price: card.lowestPrice.toFixed(2),
     lowest_price_availability: card.lowestPriceAvailability,
+    // «صحة بطاقة المنتج v1» (additive): the highest AVAILABLE price («₪X – ₪Y»;
+    // null when all sold out), and whether the lowest-priced offer shown is
+    // itself discounted (the card's «خصم» mark).
+    highest_price:
+      card.highestPrice === null ? null : card.highestPrice.toFixed(2),
+    lowest_price_discounted: card.lowestPriceDiscounted,
     image_url: card.imageUrl,
     brand_name: card.brandName,
     category_name: card.categoryName,

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import SafeImage from "@/components/SafeImage";
 import { pickText } from "@/lib/localized";
-import { fmt } from "@/lib/shopText";
+import { fmt, priceRangeLabel } from "@/lib/shopText";
 import type { PublicStory } from "@/lib/storeMedia";
 import { useLang, useT } from "@/lib/useLang";
 import "@/lib/storeMediaText";
@@ -221,7 +221,7 @@ export default function StoryViewer({
                 {product.availability === "sold_out" ? (
                   <small className="srl-product-note">{t("srl.sold_out")}</small>
                 ) : product.min_price ? (
-                  <small className="srl-product-price" dir="ltr">{product.min_price} ₪</small>
+                  <small className="srl-product-price" dir="ltr">{priceRangeLabel(lang, product.min_price, product.max_price)}</small>
                 ) : null}
               </span>
             </Link>

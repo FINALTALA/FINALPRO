@@ -31,6 +31,14 @@ registerTranslations({
     "shop.rating_of": "التقييم {r} من 5",
     "shop.pick_size_add": "اختاري المقاس وأضيفي إلى السلة",
     "shop.starts_from": "يبدأ من ",
+    // «صحة بطاقة المنتج v1»
+    // the Arabic pattern the pages already use: «240 ₪», range «120–180 ₪»
+    "shop.price_one": "{p} ₪",
+    "shop.price_range": "{a}–{b} ₪",
+    "shop.compare_two": "قارني متجرين",
+    "shop.compare_n": "قارني {n} متاجر",
+    "shop.compare_n_many": "قارني {n} متجراً",
+    "shop.sold_out_card": "نفدت الكمية",
     "shop.availability.available": "متوفر",
     "shop.availability.low_stock": "كمية محدودة",
     "shop.availability.sold_out": "غير متوفر",
@@ -72,6 +80,13 @@ registerTranslations({
     "shop.rating_of": "Rated {r} out of 5",
     "shop.pick_size_add": "Choose a size and add to cart",
     "shop.starts_from": "From ",
+    // English: «₪240», range «₪120–180»
+    "shop.price_one": "₪{p}",
+    "shop.price_range": "₪{a}–{b}",
+    "shop.compare_two": "Compare 2 stores",
+    "shop.compare_n": "Compare {n} stores",
+    "shop.compare_n_many": "Compare {n} stores",
+    "shop.sold_out_card": "Sold out",
     "shop.availability.available": "In stock",
     "shop.availability.low_stock": "Limited stock",
     "shop.availability.sold_out": "Out of stock",
@@ -107,4 +122,33 @@ export function segmentLabel(lang: Lang, key: string, fallback: string): string 
 
 export function storeCountLabel(lang: Lang, count: number): string {
   return count === 1 ? translate(lang, "shop.one_store") : fmt(translate(lang, "shop.n_stores"), { n: count });
+}
+
+/** «صحة بطاقة المنتج v1»: the card's compare action - «قارني متجرين»,
+ *  «قارني 5 متاجر», «قارني 12 متجراً» (only for 2 stores or more). */
+export function compareStoresLabel(lang: Lang, count: number): string {
+  if (count === 2) return translate(lang, "shop.compare_two");
+  return fmt(translate(lang, count > 10 ? "shop.compare_n_many" : "shop.compare_n"), { n: count });
+}
+
+/** "420.00" -> "420"; keeps real decimals ("99.50"). */
+function shortPrice(price: string | number): string {
+  const n = typeof price === "number" ? price : Number.parseFloat(price);
+  return Number.isFinite(n) ? String(n) : String(price);
+}
+
+/**
+ * «صحة بطاقة المنتج v1» - the ONE price rule of the shopper's cards and the
+ * product page: one price, or a range when the prices IN STOCK differ (X the
+ * lowest, Y the highest; sold-out versions never count - the callers pass
+ * in-stock prices only). Arabic «240 ₪» / «120–180 ₪», English «₪240» /
+ * «₪120–180». `max` null / not above `min` -> one price.
+ */
+export function priceRangeLabel(lang: Lang, min: string | number, max?: string | number | null): string {
+  const lo = Number.parseFloat(String(min));
+  const hi = max === null || max === undefined ? Number.NaN : Number.parseFloat(String(max));
+  if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) {
+    return fmt(translate(lang, "shop.price_range"), { a: shortPrice(lo), b: shortPrice(hi) });
+  }
+  return fmt(translate(lang, "shop.price_one"), { p: shortPrice(min) });
 }

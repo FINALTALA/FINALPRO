@@ -32,7 +32,7 @@ import { cartQuantityErrorMessage } from "@/lib/cart";
 import { type Lang, translate } from "@/lib/i18n";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { audienceName, categoryName as taxonomyCategoryName, colorName as taxonomyColorName, pickText, seasonName, sizeName } from "@/lib/localized";
-import { availabilityLabel, fmt, storeCountLabel } from "@/lib/shopText";
+import { availabilityLabel, fmt, priceRangeLabel, storeCountLabel } from "@/lib/shopText";
 import { type UiMsg, uiMsgText } from "@/lib/storeText";
 import { colorThumbnails } from "@/lib/colorThumbnails";
 import { colorDisplayName, swatchBackground } from "@/lib/colorName";
@@ -486,7 +486,6 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     );
   }
 
-  const price = variant.sale_price ?? variant.base_price;
   // TB-25: the product's name in the interface language (Arabic when there is no English).
   const title = pickText(lang, data.title_en, data.title_ar);
   // PD-1: the chosen variant's own images (videos come in a later phase).
@@ -526,13 +525,58 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   // the same sold-out choice in the published page and in the owner's preview (where nothing can be sent)
   const exactSoldOutSelection = !!opts && !!combo && !!activeColor && !!size && combo.availability === "sold_out" && (!live || data.purchasable !== false);
   const availabilitySubscribed = availabilityOverride ?? (variant ? (availabilitySubscriptions.data?.some((row) => row.offer_variant_id === variant.id) ?? false) : false);
-  const base = Number.parseFloat(variant.base_price);
-  const sale = variant.sale_price ? Number.parseFloat(variant.sale_price) : null;
+  // «صحة بطاقة المنتج v1» - the ONE price rule (as the store's card):
+  //  - before an exact version is chosen: the product's price over its
+  //    versions IN STOCK - one price (with its old price / percentage), or a
+  //    range (never a percentage or an old price: they belong to one version;
+  //    the plain «خصم» mark when the lowest in-stock price is discounted);
+  //    nothing when every version is sold out;
+  //  - an exact IN-STOCK version chosen: its own price, old price, percentage;
+  //  - an exact SOLD-OUT version chosen: its own price only, with «نفدت
+  //    الكمية» and the restock alert - no discount, no buying.
+  const effectiveOf = (v: OfferVariantDto) => Number.parseFloat(v.sale_price ?? v.base_price);
+  const inStockVariants = data.variants.filter((v) => (v.fulfilment?.availability ?? v.availability) !== "sold_out");
+  const exactChosen = opts
+    ? combo !== null && (color !== null || opts.colors.length <= 1) && (size !== null || !opts.combinations.some((c) => c.size_code))
+    : selected !== null || data.variants.length === 1;
+  const chosenSoldOut = exactChosen && availability === "sold_out";
+  const lowestInStock = inStockVariants.length
+    ? inStockVariants.reduce((a, b) => (effectiveOf(b) < effectiveOf(a) ? b : a))
+    : null;
+  const highestInStock = inStockVariants.length ? Math.max(...inStockVariants.map(effectiveOf)) : null;
+  const productRange = !exactChosen && lowestInStock !== null && highestInStock !== null && highestInStock > effectiveOf(lowestInStock);
+  // The version whose old price / percentage may be shown: the chosen in-stock
+  // one, or - before a choice - the cheapest in stock when there is ONE price.
+  const priceVariant = exactChosen
+    ? (chosenSoldOut ? null : variant)
+    : lowestInStock && !productRange
+      ? lowestInStock
+      : null;
+  const priceText = exactChosen
+    ? priceRangeLabel(lang, variant.sale_price ?? variant.base_price)
+    : lowestInStock
+      ? priceRangeLabel(lang, effectiveOf(lowestInStock), highestInStock)
+      : null;
+  const rangeDiscounted = productRange && lowestInStock?.sale_price != null;
+  // The badge shown beside the price: before a choice, the product's own state
+  // (in stock somewhere / low / sold out everywhere); after, the version's.
+  const shownAvailability: Availability = exactChosen
+    ? availability
+    : inStockVariants.length === 0
+      ? "sold_out"
+      : inStockVariants.some((v) => (v.fulfilment?.availability ?? v.availability) === "available")
+        ? "available"
+        : "low_stock";
+  const base = priceVariant ? Number.parseFloat(priceVariant.base_price) : Number.NaN;
+  const sale = priceVariant?.sale_price ? Number.parseFloat(priceVariant.sale_price) : null;
   const discountPercent = sale !== null && base > sale ? Math.round((1 - sale / base) * 100) : null;
   // Sprint 26: ask the store about THIS product on WhatsApp, when the
-  // owner has set a WhatsApp link at all.
+  // owner has set a WhatsApp link at all (a price only when ONE price is shown).
+  const whatsappPrice = exactChosen
+    ? (variant.sale_price ?? variant.base_price)
+    : priceVariant ? (priceVariant.sale_price ?? priceVariant.base_price) : null;
   const whatsappHref = store.data?.whatsapp_url
-    ? whatsappChatUrl(store.data.whatsapp_url, productWhatsappMessage(store.data.display_name, data.title_ar, price))
+    ? whatsappChatUrl(store.data.whatsapp_url, productWhatsappMessage(store.data.display_name, data.title_ar, whatsappPrice))
     : null;
   const categoryName = taxonomyCategoryName(taxonomy.data, category, lang);
   const audiencePage = audience && AUDIENCE_PAGE[audience]
@@ -724,10 +768,13 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
             </div>
 
             <div className="pdp-price">
-              <span className={`pdp-price-now${sale !== null ? " is-sale" : ""}`}>{price} ₪</span>
-              {variant.sale_price && <s className="pdp-price-old">{variant.base_price} ₪</s>}
+              {priceText && <span className={`pdp-price-now${sale !== null ? " is-sale" : ""}`} data-testid="pdp-price">{priceText}</span>}
+              {priceVariant?.sale_price && <s className="pdp-price-old">{priceRangeLabel(lang, priceVariant.base_price)}</s>}
               {discountPercent !== null && <span className="pdp-price-off" dir="ltr">-{discountPercent}%</span>}
-              <span className={`availability-badge availability-${availability}`}>{availabilityLabel(lang, availability)}</span>
+              {rangeDiscounted && <span className="pdp-price-off" data-testid="pdp-range-discount">{t("shop.discount")}</span>}
+              <span className={`availability-badge availability-${shownAvailability}`} data-testid="pdp-availability">
+                {shownAvailability === "sold_out" ? t("shop.sold_out_card") : availabilityLabel(lang, shownAvailability)}
+              </span>
             </div>
 
             {card.data && canonicalId && (

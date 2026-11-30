@@ -23,6 +23,8 @@ export interface MediaProduct {
   title_en: string;
   image_url: string | null;
   min_price?: string | null;
+  /** «صحة بطاقة المنتج v1»: the dearest variant in stock («₪X – ₪Y»). */
+  max_price?: string | null;
   availability?: StoreOfferCardDto["availability"];
   /** Owner view only: OfferStatus. */
   status?: string;
