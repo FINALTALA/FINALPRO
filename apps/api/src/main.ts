@@ -27,10 +27,27 @@ async function bootstrap() {
 
   // Permissive for local dev; tightened when the Next.js origin is
   // known for real (staging/production config, Part 6 §P).
-  app.enableCors({ origin: true, credentials: true });
+  // Optional CORS_ORIGINS (comma-separated) restricts the allowed origins;
+  // unset keeps the permissive default above.
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: corsOrigins.length ? corsOrigins : true, credentials: true });
 
   const port = process.env.API_PORT ?? 3001;
-  await app.listen(port);
-  Logger.log(`API listening on port ${port} (prefix: /api/v1)`, 'Bootstrap');
+  // Optional API_HOST binds one interface (e.g. 127.0.0.1); unset keeps
+  // the default of listening on all interfaces.
+  const host = process.env.API_HOST?.trim();
+  if (host) {
+    await app.listen(port, host);
+  } else {
+    await app.listen(port);
+  }
+  Logger.log(
+    `API listening on ${host ?? 'all interfaces'}:${port} (prefix: /api/v1)` +
+      (corsOrigins.length ? `, CORS origins: ${corsOrigins.join(', ')}` : ''),
+    'Bootstrap',
+  );
 }
 bootstrap();
