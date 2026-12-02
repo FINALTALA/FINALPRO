@@ -1,0 +1,332 @@
+[
+ {
+  "id": "A-R1 /admin/vendors as anonymous",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "401 UNAUTHENTICATED"
+ },
+ {
+  "id": "A-R1 /admin/vendors as customer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-R1 /admin/vendors as owner",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-R1 /admin/vendors as reviewer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-R2 /admin/verification-queue as customer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-R2 /admin/verification-queue as owner",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-R3 reviewer may read the verification queue",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 items=2"
+ },
+ {
+  "id": "A-L1 list all stores = DB",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=12 db=12 keys=id,legal_name,store_type,status,created_at,is_member"
+ },
+ {
+  "id": "A-L2 status=UNDER_REVIEW",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=SUSPENDED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=APPROVED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=REJECTED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=CANCELLED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=APPLIED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "A-L2 status=ACTIVE",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=6 db=6"
+ },
+ {
+  "id": "A-L3 invalid status -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_STATUS_FILTER"
+ },
+ {
+  "id": "A-L4 1-char search -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_SEARCH"
+ },
+ {
+  "id": "A-L5 search by legal name",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "hits=1"
+ },
+ {
+  "id": "A-L6 search by display name (not contained in legal name)",
+  "verdict": "UNVERIFIED",
+  "sev": "",
+  "evidence": "every DEMO display name is part of its legal name - cannot tell"
+ },
+ {
+  "id": "A-L7 wildcard characters are literal",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "hits=0"
+ },
+ {
+  "id": "A-L8 cursor pagination: no duplicates, covers all",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "pages=5/5/2 unique=12 next1=true"
+ },
+ {
+  "id": "A-L9 bad cursor -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_CURSOR"
+ },
+ {
+  "id": "A-L10 oversized limit handled",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_LIMIT"
+ },
+ {
+  "id": "A-D1 store detail",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "keys=id,legal_name,store_type,status,created_at,is_member,active_branch_orders_count,suspensions"
+ },
+ {
+  "id": "A-D2 unknown store -> 404",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "404 VENDOR_NOT_FOUND"
+ },
+ {
+  "id": "A-D3 malformed id -> 400/404 (not 500)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "404 VENDOR_NOT_FOUND"
+ },
+ {
+  "id": "A-S1 suspend without reason -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST [\"reason_code must be one of the following values: POLICY_VIOLATION, NON_PAYMENT, OTHER\",\"reason must be a string\",\"must be between 10 and 1000 characters after"
+ },
+ {
+  "id": "A-S2 suspend without Idempotency-Key refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422 UNPROCESSABLE_ENTITY"
+ },
+ {
+  "id": "A-S3 reviewer cannot suspend",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-S4 suspend ACTIVE store",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201  reason_codes=POLICY_VIOLATION/NON_PAYMENT/OTHER"
+ },
+ {
+  "id": "A-S5 same Idempotency-Key replays (no second effect)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201"
+ },
+ {
+  "id": "A-S6 suspend twice -> 409",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-S7 DB: status SUSPENDED + suspension row + audit + outbox",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "status=SUSPENDED audit=1 outbox=2"
+ },
+ {
+  "id": "A-S8 suspended store leaves public storefront",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "before=200 after=200 "
+ },
+ {
+  "id": "A-S9 suspended store offers leave discovery",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "before=true after=false"
+ },
+ {
+  "id": "A-S10 owner still sees own store (suspended)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 status=SUSPENDED"
+ },
+ {
+  "id": "A-S11 admin detail shows suspension history",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "keys=id,legal_name,store_type,status,created_at,is_member,active_branch_orders_count,suspensions"
+ },
+ {
+  "id": "A-S12 reactivate without reason",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-S13 reactivate",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 status=ACTIVE"
+ },
+ {
+  "id": "A-S14 reactivate non-suspended -> 409",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-S15 storefront + discovery back after reactivation",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "storefront=200 discovery=true"
+ },
+ {
+  "id": "A-S16 suspend a UNDER_REVIEW store -> 409",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-S16 suspend a REJECTED store -> 409",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-Q1 queue tabs + kind filter",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "pending=2 decided=13 branch=2 warehouse=0"
+ },
+ {
+  "id": "A-Q2 bad kind/status -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400/400"
+ },
+ {
+  "id": "A-Q3 pending branch items = DB (before conflict exclusion)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=2 db=2"
+ },
+ {
+  "id": "A-Q4 reviewer queue equals admin queue unless conflicts",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "reviewer=2 admin=2"
+ },
+ {
+  "id": "A-V1 evidence read",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 revision=1 keys=vendor_id,branch_id,evidence_revision,lat,lng,photo_url,status,submitted_at,store"
+ },
+ {
+  "id": "A-V2 decision on a stale revision refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-V3 reject without reason refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "A-V4 customer cannot decide",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403 FORBIDDEN"
+ },
+ {
+  "id": "A-V5 reviewer approves branch evidence",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201  db=APPROVED"
+ },
+ {
+  "id": "A-V6 deciding an already decided item refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 BRANCH_NOT_PENDING"
+ },
+ {
+  "id": "A-V7 item moves from pending to decided",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "pending 2->1"
+ },
+ {
+  "id": "A-V8 audit of the decision",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "store_branch.verification_decided"
+ }
+]

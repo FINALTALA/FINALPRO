@@ -19,6 +19,7 @@ import {
   DraftInput,
   fromTenths,
   groupForAudiences,
+  FOOTWEAR_GUIDE_CATEGORIES,
   guideFitsSize,
   MEASURE_LABEL,
   NormalisedDraft,
@@ -1036,6 +1037,16 @@ export class SizeGuidesService {
       : [];
   }
 
+  /** Phase 3: the categories a standard guide applies to (shoe sizes: footwear only). */
+  private guideCategories(g: {
+    kind: SizeGuideKind;
+    applicability: { categoryCode: string }[];
+  }): string[] {
+    return g.kind === 'STANDARD'
+      ? [...new Set(g.applicability.map((p) => p.categoryCode))]
+      : [];
+  }
+
   async saveDraft(
     actorId: string,
     correlationId: string,
@@ -1062,6 +1073,7 @@ export class SizeGuidesService {
           guide.kind,
           await this.sizeMap(tx),
           this.guideAudiences(guide),
+          this.guideCategories(guide),
         );
       } catch (err) {
         ruleError(err);
@@ -1252,6 +1264,7 @@ export class SizeGuidesService {
           guide.kind,
           await this.sizeMap(tx),
           this.guideAudiences(guide),
+          this.guideCategories(guide),
         );
         assertPublishable(draft);
       } catch (err) {
@@ -1383,7 +1396,11 @@ export class SizeGuidesService {
         const group = groupForAudiences([
           ...new Set(pairs.map((p) => p.audience)),
         ]);
-        if (group === 'MIXED') {
+        // Phase 3: a footwear-only guide may serve kids and adults together (one shoe scale)
+        if (
+          group === 'MIXED' &&
+          !pairs.every((p) => FOOTWEAR_GUIDE_CATEGORIES.has(p.category_code))
+        ) {
           throw new BadRequestException({
             code: 'SIZE_GROUP_NOT_ALLOWED',
             message: 'A guide applies either to kids or to adults, not both',
@@ -1404,7 +1421,27 @@ export class SizeGuidesService {
             .filter((r) => r.sizeCode !== ONE_SIZE)
             .map((r) => r.size.group),
         );
-        if (group && rowGroups.size && !rowGroups.has(group)) {
+        if (rowGroups.has('SHOE')) {
+          // Phase 3: shoe sizes fit women, men and kids - footwear categories only
+          const other = [
+            ...new Set(
+              pairs
+                .map((p) => p.category_code)
+                .filter((c) => !FOOTWEAR_GUIDE_CATEGORIES.has(c)),
+            ),
+          ];
+          if (other.length) {
+            throw new BadRequestException({
+              code: 'SIZE_GROUP_NOT_ALLOWED',
+              message: 'Shoe sizes are for footwear guides only',
+              details: other,
+            });
+          }
+        } else if (
+          group &&
+          rowGroups.size &&
+          (group === 'MIXED' || !rowGroups.has(group))
+        ) {
           throw new BadRequestException({
             code: 'SIZE_GROUP_NOT_ALLOWED',
             message: "These audiences don't match the guide's sizes",

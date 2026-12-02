@@ -8,24 +8,71 @@
 import { discountProblem, type DraftDiscount } from "./discountWindow";
 
 /** Phase A: the size system a product's sizes all belong to (the existing platform sizes, grouped). */
-export type SizeSystem = "LETTER" | "EU" | "KIDS_AGE" | "ONE_SIZE";
-export const SIZE_SYSTEMS: SizeSystem[] = ["LETTER", "EU", "KIDS_AGE", "ONE_SIZE"];
+export type SizeSystem = "LETTER" | "EU" | "KIDS_AGE" | "ONE_SIZE" | "SHOE_EU";
+export const SIZE_SYSTEMS: SizeSystem[] = ["LETTER", "EU", "KIDS_AGE", "ONE_SIZE", "SHOE_EU"];
 
-/** Same rule as the API (sizeSystemOf). */
+/** Same rule as the API (taxonomy/size-systems.ts sizeSystemOf). */
 export function sizeSystemOf(code: string): SizeSystem {
   if (code === "ONE_SIZE") return "ONE_SIZE";
+  if (code.startsWith("SHOE_EU_")) return "SHOE_EU";
   if (code.startsWith("EU_")) return "EU";
   if (code.startsWith("AGE_")) return "KIDS_AGE";
   return "LETTER";
 }
 
-/** The systems offered for an audience (age sizes only for children). */
-export function sizeSystemsFor(audience: string | null | undefined): SizeSystem[] {
+/** Phase 3: what decides a product's size systems - its type's size kind. */
+export type SizeTypeInfo = { size_kind?: "APPAREL" | "FOOTWEAR"; allows_one_size?: boolean } | null | undefined;
+
+/**
+ * The systems offered (the API's allowedSizeSystems): footwear - EU shoe
+ * sizes (+ one size where the type allows it, e.g. slippers), adults and
+ * children alike; apparel - age sizes only for children.
+ */
+export function sizeSystemsFor(audience: string | null | undefined, type?: SizeTypeInfo): SizeSystem[] {
+  if (type?.size_kind === "FOOTWEAR") return type.allows_one_size ? ["SHOE_EU", "ONE_SIZE"] : ["SHOE_EU"];
   return audience === "KIDS" ? ["KIDS_AGE", "ONE_SIZE"] : ["LETTER", "EU", "ONE_SIZE"];
 }
 
-/** The system suggested for a category (changeable): dresses in EU sizes, accessories one size. */
-export function suggestedSizeSystem(audience: string | null | undefined, category: string | null | undefined): SizeSystem {
+/**
+ * Phase 3: a draft of footwear in EU clothing sizes (saved before shoe
+ * sizes existed) - the same sizes as EU shoe sizes, converted ONLY when the
+ * seller confirms: sizes, stock, SKUs, measurements and the model's size
+ * follow (a size without a shoe equivalent is dropped from the list shown).
+ */
+export function legacyShoeSizeMap(p: DraftPayload, shoeCodes: ReadonlySet<string>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const code of Object.values(p.sizes ?? {}).flat()) {
+    if (sizeSystemOf(code) !== "EU") continue;
+    const shoe = `SHOE_${code}`;
+    if (shoeCodes.has(shoe)) map.set(code, shoe);
+  }
+  return map;
+}
+
+export function convertDraftSizes(p: DraftPayload, map: ReadonlyMap<string, string>, system: SizeSystem): DraftPayload {
+  const size = (code: string) => map.get(code) ?? code;
+  const key = (k: string) => {
+    const i = k.lastIndexOf("|");
+    return i < 0 ? k : `${k.slice(0, i)}|${size(k.slice(i + 1))}`;
+  };
+  const rekey = <T,>(rec: Record<string, T>) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [key(k), v]));
+  const next: DraftPayload = {
+    ...p,
+    size_system: system,
+    sizes: Object.fromEntries(Object.entries(p.sizes ?? {}).map(([c, list]) => [c, [...new Set(list.map(size))]])),
+  };
+  if (p.stock) next.stock = Object.fromEntries(Object.entries(p.stock).map(([b, per]) => [b, rekey(per)]));
+  // (version "COLOR|SIZE" -> branch -> quantity)
+  if (p.stock_overrides) next.stock_overrides = rekey(p.stock_overrides);
+  if (p.sku_overrides) next.sku_overrides = rekey(p.sku_overrides);
+  if (p.measurements) next.measurements = { ...p.measurements, values: Object.fromEntries(Object.entries(p.measurements.values).map(([s, v]) => [size(s), v])) };
+  if (p.model?.size) next.model = { ...p.model, size: size(p.model.size) };
+  return pruneVersions(next);
+}
+
+/** The system suggested for a category (changeable): dresses in EU sizes, accessories one size, footwear EU shoe sizes. */
+export function suggestedSizeSystem(audience: string | null | undefined, category: string | null | undefined, type?: SizeTypeInfo): SizeSystem {
+  if (type?.size_kind === "FOOTWEAR") return "SHOE_EU";
   if (audience === "KIDS") return "KIDS_AGE";
   const template = category ? CATEGORY_SPEC_TEMPLATE[category] : undefined;
   if (template === "DRESSES") return "EU";
@@ -70,7 +117,12 @@ export interface DraftPayload {
   /** Phase A+: 5 = the five-step numbering (a draft without it used an older one - see stepOf). */
   layout?: 5;
   audience?: Audience | null;
+  /** The legacy category - with a product type, derived from it (the type's category for the audience). */
   category?: string | null;
+  /** Phase 2: the product type (unified taxonomy code). */
+  product_type?: string | null;
+  /** Phase 2: girls / boys / unisex - a kids product only. */
+  kids_gender?: "GIRLS" | "BOYS" | "UNISEX" | null;
   title_ar?: string;
   title_en?: string;
   brand?: DraftBrand | null;
@@ -78,8 +130,10 @@ export interface DraftPayload {
   colors?: DraftColor[];
   sizes?: Record<string, string[]>;
   size_system?: SizeSystem | null;
-  /** The product's one price (a classified product has one price for all its colours and sizes). */
+  /** The product's DEFAULT price: every colour x size sells at it unless its colour has its own price. */
   price?: number | null;
+  /** Colour prices: colour key -> that colour's own price, for ALL its sizes (absent: the default). */
+  color_prices?: Record<string, number>;
   /** Phase A: branch id -> "COLOR|SIZE" -> quantity, explicitly (absent = 0). */
   stock?: Record<string, Record<string, number>>;
   /** Drafts saved before phase A: the quantity of every version per branch, and exceptions. */
@@ -301,7 +355,26 @@ export function pruneVersions(p: DraftPayload): DraftPayload {
     );
   }
   if (p.sku_overrides) next.sku_overrides = Object.fromEntries(Object.entries(p.sku_overrides).filter(([k]) => keep.has(k)));
+  // a removed colour's own price goes with it
+  if (p.color_prices) {
+    const colors = new Set((p.colors ?? []).map((c) => c.key));
+    const kept = Object.fromEntries(Object.entries(p.color_prices).filter(([k]) => colors.has(k)));
+    if (Object.keys(kept).length) next.color_prices = kept;
+    else delete next.color_prices;
+  }
   return pruneMeasurements(next);
+}
+
+/** Colour prices: the price of every size of a colour - its own, else the product's default. */
+export function colorPrice(p: Pick<DraftPayload, "price" | "color_prices">, colorKey: string): number | null {
+  return p.color_prices?.[colorKey] ?? p.price ?? null;
+}
+
+/** Every distinct base price the product's colours carry (the default while a colour uses it), lowest first. */
+export function productPrices(p: Pick<DraftPayload, "price" | "color_prices" | "colors">): number[] {
+  const prices = (p.colors ?? []).map((c) => colorPrice(p, c.key));
+  if (prices.length === 0 && p.price) prices.push(p.price);
+  return [...new Set(prices.filter((x): x is number => x !== null))].sort((a, b) => a - b);
 }
 
 /** The measurements of sizes the product no longer has, or of keys its category does not take, are removed. */
@@ -380,6 +453,63 @@ export function stepOf(p: DraftPayload): number {
 }
 
 /**
+ * Simplified entry: the seller sees FOUR screens - 1 details, 2 colours and
+ * images, 3 sizes, stock and price (the old steps 3 and 4 together), 4 review
+ * and publish. The saved `step` and every problem keep the API's five-step
+ * numbers (1-5, unchanged on the server); only the screens are counted anew.
+ */
+export const WIZARD_SCREENS = 4;
+/** The screen a five-step number is shown on (3 and 4 share screen 3). */
+export function screenOf(step: number): number {
+  if (step <= 1) return 1;
+  if (step <= 3) return step;
+  return step === 4 ? 3 : 4;
+}
+/** The five-step number a screen is saved as. */
+export function stepOfScreen(screen: number): number {
+  if (screen <= 1) return 1;
+  return screen >= WIZARD_SCREENS ? 5 : screen;
+}
+
+/**
+ * A search key for Arabic/English names: no diacritics or tatweel, one alef,
+ * ى→ي, ة→ه, lower case, single spaces. Used only to search - the stored
+ * names never change.
+ */
+export function searchKey(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[ً-ٰٟـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/ؤ/g, "و")
+    .replace(/ئ/g, "ي")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** The same key without long vowels and spaces: «جاكيت» (جكت) finds «جكيتات» (جكتت). */
+function searchSkeleton(key: string): string {
+  return key.replace(/[اوي\s]/g, "");
+}
+
+/**
+ * The categories whose Arabic name, English name or code match what the
+ * seller typed (empty: all of them, in their order).
+ */
+export function matchCategories<T extends { code: string; name_ar: string; name_en: string }>(list: T[], query: string): T[] {
+  const q = searchKey(query);
+  if (!q) return list;
+  const qs = searchSkeleton(q);
+  return list.filter((c) => {
+    const keys = [searchKey(c.name_ar), searchKey(c.name_en ?? ""), searchKey(c.code.replace(/_/g, " "))];
+    return keys.some((k) => k.includes(q)) || (qs.length >= 2 && keys.some((k) => searchSkeleton(k).includes(qs)));
+  });
+}
+
+/**
  * Whether the seller has entered real information yet (a name, an image,
  * a colour, a size, a specification, a description, a brand, a price or a
  * quantity). The audience / category coming from the list the wizard was
@@ -423,7 +553,8 @@ export function draftProblems(p: DraftPayload): DraftProblem[] {
   const systems = new Set(Object.values(p.sizes ?? {}).flat().map(sizeSystemOf));
   if (p.size_system ? [...systems].some((s) => s !== p.size_system) : systems.size > 1) problems.push({ code: "SIZE_SYSTEM_MIXED", step: 3 });
   if (!p.price) problems.push({ code: "PRICE_REQUIRED", step: 4 });
-  const discount = discountProblem(p.price, p.discount);
+  // the ONE discount must hold for every colour's price (the API checks the same)
+  const discount = productPrices(p).map((base) => discountProblem(base, p.discount)).find((x) => x !== null) ?? null;
   if (discount) problems.push({ code: `DISCOUNT:${discount}`, step: 4 });
   // the composition, once entered: each part complete and totalling 100% (the API's rule)
   for (const part of p.composition?.parts ?? []) {

@@ -1,0 +1,51 @@
+{
+ "role": "PLATFORM_ADMIN",
+ "generated_at": "2026-11-27T15:03:31.505Z",
+ "sources": [
+  {
+   "source": "BRANCH_VERIFICATION",
+   "status": "AVAILABLE",
+   "pending": 2,
+   "oldest_at": "2026-11-27T13:00:35.536Z"
+  },
+  {
+   "source": "WAREHOUSE_VERIFICATION",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null
+  },
+  {
+   "source": "NAME_CHANGE",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null
+  },
+  {
+   "source": "BRAND_REQUEST",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null
+  },
+  {
+   "source": "REPORTED_REVIEW",
+   "status": "AVAILABLE",
+   "pending": 4,
+   "oldest_at": "2026-11-27T10:06:12.840Z"
+  },
+  {
+   "source": "ESCALATED_RETURN",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null,
+   "excluded_self": 0
+  },
+  {
+   "source": "SIZE_GUIDE_REQUEST",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null
+  }
+ ],
+ "total": 6,
+ "partial": false
+}

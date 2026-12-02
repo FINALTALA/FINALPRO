@@ -6,10 +6,10 @@ import { ErrorBanner } from "@/components/States";
 import WomenCategorySection from "@/components/women/WomenCategorySection";
 import WomenDiscoverySection from "@/components/women/WomenDiscoverySection";
 import { takeListingRestore, useAudienceListing } from "@/lib/audienceListing";
-import { listingCategories, listingFilterOptions } from "@/lib/listingCategories";
+import { listingCategories, listingFilterOptions, withSectionSizes } from "@/lib/listingCategories";
 import { useTaxonomy } from "@/lib/taxonomy";
 import { useListingFilters } from "@/lib/useListingFilters";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useCallback, useMemo, useState } from "react";
 import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useLang } from "@/lib/useLang";
 import { translate } from "@/lib/i18n";
@@ -35,9 +35,14 @@ function WomenPageBody() {
   // The filters are the page URL (refresh, back/forward, shared links);
   // returning with the back button also restores the loaded list and
   // scroll position (see lib/audienceListing.ts).
-  const { filters, setFilters } = useListingFilters();
+  const { filters, setFilters: setListingFilters } = useListingFilters();
   const [restoreScrollY] = useState(() => takeListingRestore("WOMEN"));
   const taxonomy = useTaxonomy();
+  // Phase 3: a new section keeps only the sizes of its own size group (shoe vs clothing)
+  const setFilters = useCallback(
+    (next: Parameters<typeof setListingFilters>[0]) => setListingFilters(withSectionSizes("WOMEN", taxonomy.data, next)),
+    [setListingFilters, taxonomy.data],
+  );
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -50,7 +55,7 @@ function WomenPageBody() {
     () => listingCategories("WOMEN", taxonomy.data, categoryCounts, lang),
     [taxonomy.data, categoryCounts, lang],
   );
-  const filterOptions = useMemo(() => listingFilterOptions("WOMEN", taxonomy.data, lang), [taxonomy.data, lang]);
+  const filterOptions = useMemo(() => listingFilterOptions("WOMEN", taxonomy.data, lang, filters.category), [taxonomy.data, lang, filters.category]);
 
   return (
     <div className={`${homeStyles.home} women-page`}>

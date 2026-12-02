@@ -1,0 +1,487 @@
+{
+ "meta": {
+  "from": "2026-10-29",
+  "to": "2026-11-27",
+  "days": 30,
+  "time_zone": "Asia/Hebron",
+  "interval_utc": {
+   "start": "2026-10-28T22:00:00.000Z",
+   "end": "2026-11-27T22:00:00.000Z"
+  },
+  "previous": {
+   "from": "2026-09-29",
+   "to": "2026-10-28",
+   "interval_utc": {
+    "start": "2026-09-28T21:00:00.000Z",
+    "end": "2026-10-28T22:00:00.000Z"
+   }
+  },
+  "currency": "ILS",
+  "generated_at": "2026-11-27T15:03:31.469Z",
+  "via_revenue": null
+ },
+ "stores": {
+  "registered": 12,
+  "active": 6,
+  "published": 5
+ },
+ "accounts": {
+  "enabled_customers": 28,
+  "enabled_store_owners": 11,
+  "enabled_distinct": 38
+ },
+ "catalog": {
+  "public_offers": 186,
+  "published_canonical_products": 144
+ },
+ "orders_by_status": [
+  {
+   "status": "COMPLETED",
+   "count": 32
+  },
+  {
+   "status": "CANCELLED",
+   "count": 16
+  },
+  {
+   "status": "PREPARING",
+   "count": 16
+  },
+  {
+   "status": "PLACED",
+   "count": 13
+  },
+  {
+   "status": "PICKED_UP",
+   "count": 11
+  },
+  {
+   "status": "DELIVERED",
+   "count": 2
+  },
+  {
+   "status": "REFUNDED",
+   "count": 2
+  },
+  {
+   "status": "SENT",
+   "count": 2
+  }
+ ],
+ "orders_total": 94,
+ "open_returns": 4,
+ "last_30_days": {
+  "branch_orders": 94,
+  "checkouts": 84,
+  "completed_orders": 28,
+  "completed_units": 28,
+  "gmv": "4525.00",
+  "later_merchandise_refunds": "1169.00",
+  "net_completed": "3356.00",
+  "merchandise_refunds": "1169.00",
+  "delivery_fee_refunds": "0.00",
+  "refund_rows": 6,
+  "returns_opened": 12,
+  "cancelled_lines": 0,
+  "cancelled_value": "0.00",
+  "cancelled_orders": 16,
+  "buyers": 25,
+  "registrations": 52,
+  "pos_sales": 8,
+  "pos_total": "1342.00"
+ },
+ "previous_30_days": {
+  "branch_orders": 0,
+  "checkouts": 0,
+  "completed_orders": 0,
+  "completed_units": 0,
+  "gmv": "0.00",
+  "later_merchandise_refunds": "0.00",
+  "net_completed": "0.00",
+  "merchandise_refunds": "0.00",
+  "delivery_fee_refunds": "0.00",
+  "refund_rows": 0,
+  "returns_opened": 0,
+  "cancelled_lines": 0,
+  "cancelled_value": "0.00",
+  "cancelled_orders": 0,
+  "buyers": 0,
+  "registrations": 0,
+  "pos_sales": 0,
+  "pos_total": "0.00"
+ },
+ "change_pct": {
+  "branch_orders": null,
+  "checkouts": null,
+  "completed_orders": null,
+  "completed_units": null,
+  "gmv": null,
+  "later_merchandise_refunds": null,
+  "net_completed": null,
+  "merchandise_refunds": null,
+  "delivery_fee_refunds": null,
+  "refund_rows": null,
+  "returns_opened": null,
+  "cancelled_lines": null,
+  "cancelled_value": null,
+  "cancelled_orders": null,
+  "buyers": null,
+  "registrations": null,
+  "pos_sales": null,
+  "pos_total": null
+ },
+ "daily": [
+  {
+   "day": "2026-10-29",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-10-30",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-10-31",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-01",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-02",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-03",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-04",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-05",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-06",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-07",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-08",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-09",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-10",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-11",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-12",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-13",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-14",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-15",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-16",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-17",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-18",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-19",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-20",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-21",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-22",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-23",
+   "branch_orders": 23,
+   "checkouts": 20,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-24",
+   "branch_orders": 28,
+   "checkouts": 24,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-25",
+   "branch_orders": 19,
+   "checkouts": 16,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-26",
+   "branch_orders": 0,
+   "checkouts": 0,
+   "completed_orders": 28,
+   "gmv": "4525.00",
+   "pos_sales": 0,
+   "pos_total": "0.00"
+  },
+  {
+   "day": "2026-11-27",
+   "branch_orders": 24,
+   "checkouts": 24,
+   "completed_orders": 0,
+   "gmv": "0.00",
+   "pos_sales": 8,
+   "pos_total": "1342.00"
+  }
+ ],
+ "recent_admin_activity": [
+  {
+   "id": "2a47b0c1-3636-4aa2-adcb-090635f4a076",
+   "action": "user.login",
+   "entity_type": "User",
+   "entity_id": "46681771-bbe4-4715-a03b-1887c4d9e694",
+   "at": "2026-11-27T15:03:30.612Z",
+   "actor_role": "VERIFICATION_REVIEWER"
+  },
+  {
+   "id": "0211610a-3af4-4d6f-b191-ebb8ab7d7533",
+   "action": "user.login",
+   "entity_type": "User",
+   "entity_id": "62571154-6744-42f2-a7fb-faf858cefa0e",
+   "at": "2026-11-27T15:03:30.422Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "44a7692c-fb19-434f-b46e-8349d3ced4f0",
+   "action": "user.login",
+   "entity_type": "User",
+   "entity_id": "56839ebd-30dd-462f-acdd-ab535c0f47e0",
+   "at": "2026-11-27T15:03:30.238Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "3f02bf1f-2e33-4310-bc89-4c378f5dd009",
+   "action": "workspace.entered",
+   "entity_type": "Platform",
+   "entity_id": "platform",
+   "at": "2026-11-27T14:46:24.345Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "d9dc4a8a-481c-4a03-bff6-b794e1f0813c",
+   "action": "user.login",
+   "entity_type": "User",
+   "entity_id": "56839ebd-30dd-462f-acdd-ab535c0f47e0",
+   "at": "2026-11-27T14:46:01.209Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "3a55bb8e-a699-478a-b43b-d3b83a036fec",
+   "action": "user.logout",
+   "entity_type": "User",
+   "entity_id": "56839ebd-30dd-462f-acdd-ab535c0f47e0",
+   "at": "2026-11-27T14:31:45.349Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "15fd7fd9-d39e-4903-b71f-5e4b7166d654",
+   "action": "user.login",
+   "entity_type": "User",
+   "entity_id": "56839ebd-30dd-462f-acdd-ab535c0f47e0",
+   "at": "2026-11-27T14:31:43.963Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "532e0e65-7647-42af-8b2c-a230cd29bad8",
+   "action": "user.logout",
+   "entity_type": "User",
+   "entity_id": "56839ebd-30dd-462f-acdd-ab535c0f47e0",
+   "at": "2026-11-27T14:29:30.612Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "be60f7b6-976b-4aa9-a270-1f555b3d3123",
+   "action": "content.imported",
+   "entity_type": "ContentPage",
+   "entity_id": "KIDS",
+   "at": "2026-11-27T14:29:29.342Z",
+   "actor_role": "PLATFORM_ADMIN"
+  },
+  {
+   "id": "9f5f8104-bee9-439d-a13f-40e3c1d4d75e",
+   "action": "content.imported",
+   "entity_type": "ContentPage",
+   "entity_id": "MEN",
+   "at": "2026-11-27T14:29:29.213Z",
+   "actor_role": "PLATFORM_ADMIN"
+  }
+ ]
+}

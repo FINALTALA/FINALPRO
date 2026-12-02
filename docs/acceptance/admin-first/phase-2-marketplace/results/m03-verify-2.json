@@ -1,0 +1,20 @@
+[
+ {
+  "id": "V2 an ARCHIVED product accepts content edits and new variants",
+  "verdict": "CONFIRMED",
+  "sev": "",
+  "evidence": "patch=200 variant=201"
+ },
+ {
+  "id": "V3 re-published without review after those changes",
+  "verdict": "CONFIRMED",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "V5 variant audit row (how to tie it to its product)",
+  "verdict": "INFO",
+  "sev": "",
+  "evidence": "canonical_product_variant.created entity=CanonicalProductVariant after={\"id\": \"4b0b8824-1d4c-468e-b843-dc9acbc76eee\", \"mpn\": null, \"gtin\": null, \"canonical_product_id\": \"78a893c0-2739-43bc-806a-9b3331c80bf6\", \"structural_attributes\": {\"size\": \"XXL\"}}"
+ }
+]

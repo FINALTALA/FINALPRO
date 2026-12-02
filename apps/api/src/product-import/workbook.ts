@@ -132,7 +132,8 @@ export async function buildTemplate(l: TemplateLists): Promise<Buffer> {
     {
       key: 'size',
       title: inLang(VERSION_COLUMNS.size, L),
-      values: l.sizes.map((s) => s.label),
+      // each label once (EU clothing 38 and shoe size 38 are both «38»)
+      values: [...new Set(l.sizes.map((s) => s.label))],
     },
     {
       key: 'collections',
@@ -338,6 +339,7 @@ const INSTRUCTIONS_AR = [
   '5) ارفعي ملف XLSX وملف ZIP معاً للفحص. الفحص لا ينشئ شيئاً؛ يعرض ما هو جاهز وما فيه أخطاء، ثم تختارين ما يُنشأ كمسودات مكتملة بالصور.',
   '■ الألوان',
   'اسم اللون حر («موكا»، «بيج رملي») وعائلة اللون من القائمة للفلترة. يمكن أن يكون للونين من المنتج نفسه العائلة نفسها. لكل لون مقاساته الخاصة.',
+  'الأحذية: اختاري «مقاسات الأحذية» نظاماً للمقاسات واكتبي الرقم (37 أو 37.5 أو 37,5). الحذاء المكتوب بالنظام «أوروبي» يُستورد كما هو مع تنبيه، ويُحوَّل إلى مقاسات الأحذية في المعالج بعد تأكيدك.',
   'كرّري اسم اللون وعائلته ولونه في كل سطر من أسطره بالشكل نفسه. «ترتيب اللون» رقم؛ اللون الأول هو الرئيسي.',
   '■ الصور',
   'لكل لون صورة «رئيسية» واحدة بالضبط، ويمكن إضافة صور «إضافية» له (حتى 10 صور للون مع الرئيسية). اكتبي اسم اللون كما هو في «الألوان والمقاسات».',
@@ -380,6 +382,7 @@ const INSTRUCTIONS_EN = [
   '5) Upload the XLSX file and the ZIP file together to check them. The check creates nothing; it shows what is ready and what has errors, then you choose what becomes complete drafts with their images.',
   '■ Colours',
   'The colour name is free («Mocha», «Sand beige»); the colour family comes from the list, for filters. Two colours of a product may share a family. Each colour has its own sizes.',
+  'Footwear: choose «Shoe sizes» as the size system and write the number (37, 37.5 or 37,5). A shoe written in the «European» system is imported as written, with a warning, and converted to shoe sizes in the wizard once you confirm.',
   'Repeat the colour name, family and swatch the same way on each of its rows. «Colour order» is a number; the first colour is the main one.',
   '■ Images',
   'Each colour has exactly one «Main» image, and may have «Extra» images (up to 10 per colour with the main one). Write the colour name as in «Colours and sizes».',

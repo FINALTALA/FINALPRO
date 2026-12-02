@@ -1,0 +1,32 @@
+[
+ {
+  "id": "chrome M-04 edit Save disabled for empty/whitespace names",
+  "v": "PASS",
+  "e": "{\"initialDisabled\":false,\"emptyAr\":true,\"spacesAr\":true,\"spacesEn\":true}"
+ },
+ {
+  "id": "chrome M-05 deleting a parent shows the refusal and keeps it",
+  "v": "PASS",
+  "e": "{\"msg\":\"لا يمكن حذف تصنيف يحتوي على تصنيفات فرعية. | \",\"parentStillExists\":true}"
+ },
+ {
+  "id": "chrome M-08 admin UI still opens an ARCHIVED product and lists it",
+  "v": "PASS",
+  "e": "{\"h1\":\"قلادة مؤرشفة 51-33\",\"listed\":true,\"apiFails\":[]}"
+ },
+ {
+  "id": "msedge M-04 edit Save disabled for empty/whitespace names",
+  "v": "PASS",
+  "e": "{\"initialDisabled\":false,\"emptyAr\":true,\"spacesAr\":true,\"spacesEn\":true}"
+ },
+ {
+  "id": "msedge M-05 deleting a parent shows the refusal and keeps it",
+  "v": "PASS",
+  "e": "{\"msg\":\"لا يمكن حذف تصنيف يحتوي على تصنيفات فرعية. | \",\"parentStillExists\":true}"
+ },
+ {
+  "id": "msedge M-08 admin UI still opens an ARCHIVED product and lists it",
+  "v": "PASS",
+  "e": "{\"h1\":\"قلادة مؤرشفة 51-33\",\"listed\":true,\"apiFails\":[]}"
+ }
+]

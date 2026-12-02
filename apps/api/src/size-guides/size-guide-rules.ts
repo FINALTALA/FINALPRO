@@ -147,6 +147,7 @@ export function normaliseDraft(
   kind: SizeGuideKind,
   sizes: Map<string, SizeInfo>,
   applicableAudiences: ProductAudience[],
+  applicableCategories: string[] = [],
 ): NormalisedDraft {
   if (kind === 'STANDARD' && input.basis !== 'BODY') {
     throw new SizeGuideRuleError(
@@ -205,7 +206,21 @@ export function normaliseDraft(
   }
   const wanted = groupForAudiences(applicableAudiences);
   const have = [...groups][0];
-  if (have && wanted && wanted !== 'MIXED' && have !== wanted) {
+  // Phase 3: EU shoe sizes are one scale for women, men and kids - a shoe
+  // guide fits any audience, but only footwear categories, and it measures
+  // the foot length
+  if (have === 'SHOE') {
+    shoeGuideProblem(
+      applicableCategories,
+      input.measurements.map((m) => m.key),
+    );
+  } else if (have && wanted === 'MIXED') {
+    // kids and adults together: only one shoe scale serves both
+    throw new SizeGuideRuleError(
+      'SIZE_GROUP_NOT_ALLOWED',
+      'A guide for kids and adults together holds shoe sizes only',
+    );
+  } else if (have && wanted && wanted !== 'MIXED' && have !== wanted) {
     throw new SizeGuideRuleError(
       'SIZE_GROUP_NOT_ALLOWED',
       wanted === 'KIDS_AGE'
@@ -348,12 +363,47 @@ export function assertPublishable(draft: NormalisedDraft): void {
   }
 }
 
+/** Phase 3: the categories whose guides may hold EU shoe sizes. */
+export const FOOTWEAR_GUIDE_CATEGORIES: ReadonlySet<string> = new Set([
+  'SHOES',
+]);
+/** Phase 3: what a shoe guide measures. */
+export const SHOE_GUIDE_KEYS: readonly string[] = ['FOOT_LENGTH'];
+
+/**
+ * Phase 3: a guide in EU shoe sizes applies to footwear categories only
+ * (none chosen yet: allowed) and measures the foot length only.
+ */
+export function shoeGuideProblem(
+  categories: readonly string[],
+  measurementKeys: readonly string[],
+): void {
+  const other = categories.filter((c) => !FOOTWEAR_GUIDE_CATEGORIES.has(c));
+  if (other.length) {
+    throw new SizeGuideRuleError(
+      'SIZE_GROUP_NOT_ALLOWED',
+      'Shoe sizes are for footwear guides only',
+      [...new Set(other)],
+    );
+  }
+  const keys = measurementKeys.filter((k) => !SHOE_GUIDE_KEYS.includes(k));
+  if (keys.length) {
+    throw new SizeGuideRuleError(
+      'MEASUREMENT_NOT_ALLOWED',
+      'A shoe guide measures the foot length',
+      keys,
+    );
+  }
+}
+
 /** The guide audiences a size of this group is described by. */
 export function guideFitsSize(
   guideAudiences: ProductAudience[] | 'ALL',
   group: SizeGroup,
 ): boolean {
   if (guideAudiences === 'ALL') return true;
+  // Phase 3: shoe sizes are shared by women, men and kids
+  if (group === 'SHOE') return true;
   return group === 'KIDS_AGE'
     ? guideAudiences.includes('KIDS')
     : guideAudiences.some((a) => a !== 'KIDS');

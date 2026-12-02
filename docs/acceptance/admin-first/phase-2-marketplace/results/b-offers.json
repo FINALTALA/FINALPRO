@@ -1,0 +1,260 @@
+[
+ {
+  "id": "B-R1 /admin/offers as anonymous",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "401"
+ },
+ {
+  "id": "B-R1 /admin/offers as customer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R1 /admin/offers as owner",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R1 /admin/offers as reviewer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R2 name-change queue as customer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R3 create canonical product as customer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R2 name-change queue as owner",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R3 create canonical product as owner",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R2 name-change queue as reviewer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-R3 create canonical product as reviewer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-L1 offers list paginates over every offer",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=211 db=211 pages=5 keys=id,title_ar,title_en,status,store,image_url,created_at,hold"
+ },
+ {
+  "id": "B-L2 status=DRAFT",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "B-L2 status=ACTIVE",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=50 db=208"
+ },
+ {
+  "id": "B-L2 status=INACTIVE",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "B-L2 status=ARCHIVED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=1 db=1"
+ },
+ {
+  "id": "B-L3 vendor filter",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "n=50"
+ },
+ {
+  "id": "B-L4 search by Arabic title",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "q=\"قميص كتان رجالي\" hits=1"
+ },
+ {
+  "id": "B-L5 search by English title",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "q=\"Test regular\" hits=1"
+ },
+ {
+  "id": "B-L6 bad hold/status filter -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "INVALID_HOLD_FILTER/INVALID_STATUS_FILTER"
+ },
+ {
+  "id": "B-L7 held filter (DEMO has no holds)",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "n=2 (DEMO data: 0 holds)"
+ },
+ {
+  "id": "B-D1 offer detail",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "keys=id,title_ar,title_en,status,content_revision,created_at,first_published_at,archived_at,store,variants,publicly_visible,hold,history"
+ },
+ {
+  "id": "B-D2 unknown / malformed offer id",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "404 OFFER_NOT_FOUND / 400 BAD_REQUEST"
+ },
+ {
+  "id": "B-H1 hold reason under 3 chars refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "B-H2 HIDE hold placed",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-H3 second hold -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 OFFER_ALREADY_HELD"
+ },
+ {
+  "id": "B-H4 held offer leaves discovery + storefront",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "discovery true->false storefront true->false"
+ },
+ {
+  "id": "B-H5 held offer cannot be added to a cart",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 ITEM_NOT_PURCHASABLE"
+ },
+ {
+  "id": "B-H6 owner sees the hold and its reason",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 {\"hold\":{\"id\":\"ee9b28c7-d3f3-4fa8-9053-ae344ba03591\",\"action\":\"HIDE\",\"reason\":\"P2 acceptance: misleading photo\",\"placed_at\":\"2026-11-27T17:08:19.683Z\",\"current_revision\":21,\"can_submit_correction\":fal"
+ },
+ {
+  "id": "B-H7 owner cannot submit a correction for a HIDE hold",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 CORRECTION_NOT_REQUESTED"
+ },
+ {
+  "id": "B-H8 admin filter hold=HIDE shows it",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=3"
+ },
+ {
+  "id": "B-H9 restore with a stale revision refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 OFFER_CHANGED_SINCE_REVIEW"
+ },
+ {
+  "id": "B-H10 restore HIDE hold",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-H11 offer back in discovery + storefront",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": ""
+ },
+ {
+  "id": "B-H12 restore without an open hold -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 NO_OPEN_HOLD"
+ },
+ {
+  "id": "B-H13 audit trail for hold + restore",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "offer.platform_hold_placed,offer.platform_hold_released,offer.platform_hold_placed,offer.platform_hold_released"
+ },
+ {
+  "id": "B-C1 REQUEST_CHANGES hold",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-C2 restore before any correction refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 CORRECTION_REQUIRED"
+ },
+ {
+  "id": "B-C3 return-correction with nothing submitted refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 NO_CORRECTION_SUBMITTED"
+ },
+ {
+  "id": "B-C4 owner submits correction",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201  {\"hold\":{\"id\":\"946f249c-0fcd-482a-ba0d-f6c310de61cf\",\"action\":\"REQUEST_CHANGES\",\"reason\":\"P2 acceptance: wrong size table\",\"placed_at\":\"2026-11-27T17:08:23.728Z"
+ },
+ {
+  "id": "B-C5 admin filter correction_submitted shows it",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=1"
+ },
+ {
+  "id": "B-C6 admin returns the correction",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-C7 owner re-submits",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-C8 restore after correction",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ }
+]

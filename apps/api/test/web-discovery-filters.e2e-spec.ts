@@ -22,6 +22,8 @@ import { WOMEN_CATEGORIES } from '../../web/src/lib/womenCategories';
 describe('Web - listing filters to query params', () => {
   const full: DiscoveryFilters = {
     category: 'JEANS',
+    kidsGenders: [],
+    ageGroups: [],
     colors: ['BLACK', 'GRAY'],
     sizes: ['M', 'XXL'],
     seasons: ['SPRING'],
@@ -53,7 +55,8 @@ describe('Web - listing filters to query params', () => {
       audience: 'MEN',
       sort: 'price-asc',
       page_size: '20',
-      category: 'JEANS',
+      // Phase 2: the section is a unified-taxonomy node, sent as `type`
+      type: 'JEANS',
       color: 'BLACK,GRAY',
       size: 'M,XXL',
       season: 'SPRING',
@@ -64,6 +67,40 @@ describe('Web - listing filters to query params', () => {
       cursor: 'abc',
       facets: 'categories',
     });
+  });
+
+  it('Phase 2 kids filters: gender and age group round-trip the URL and reach the API on /kids only', () => {
+    const kids: DiscoveryFilters = {
+      ...EMPTY_FILTERS,
+      category: 'DRESSES',
+      kidsGenders: ['GIRLS'],
+      ageGroups: ['TODDLER', 'CHILDREN'],
+    };
+    const search = filtersToSearch(kids);
+    expect(search).toBe(
+      '?category=DRESSES&kids_gender=GIRLS&age_group=TODDLER%2CCHILDREN',
+    );
+    expect(parseFilters(search)).toEqual(kids);
+    expect(
+      Object.fromEntries(filtersToApiParams('KIDS', kids, { pageSize: 20 })),
+    ).toEqual({
+      audience: 'KIDS',
+      sort: 'newest',
+      page_size: '20',
+      type: 'DRESSES',
+      kids_gender: 'GIRLS',
+      age_group: 'TODDLER,CHILDREN',
+    });
+    // never sent outside the kids listing
+    expect(
+      Object.fromEntries(filtersToApiParams('WOMEN', kids, { pageSize: 20 })),
+    ).toEqual({
+      audience: 'WOMEN',
+      sort: 'newest',
+      page_size: '20',
+      type: 'DRESSES',
+    });
+    expect(activeDrawerFilterCount(kids)).toBe(3);
   });
 
   it('the page URL round-trips every filter (refresh / back / shared link)', () => {

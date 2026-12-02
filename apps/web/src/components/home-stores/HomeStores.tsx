@@ -8,7 +8,7 @@ import { useRef } from "react";
 import { registerTranslations } from "@/lib/i18n";
 import { useLang, useT } from "@/lib/useLang";
 import { HOME_STORES, type HomeStore } from "./storeData";
-import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
+import { ErrorBanner, SkeletonGrid } from "@/components/States";
 import type { StoreSummaryDto } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
 import HomeSectionHead from "@/components/home-section-head/HomeSectionHead";
@@ -40,7 +40,6 @@ registerTranslations({
     "hs.browse": "Browse store",
     "hs.soon": "Store page coming soon",
     "hs.card": "{name} store",
-    "hs.empty": "No published stores yet",
     "hs.prev": "Previous stores",
     "hs.next": "Next stores",
   },
@@ -111,7 +110,6 @@ export default function HomeStores() {
 
       {stores.loading && <SkeletonGrid count={3} />}
       {stores.error && <ErrorBanner message={stores.error} />}
-      {stores.data && liveStores.length === 0 && <EmptyState title={t("hs.empty")} />}
       <div className={styles.strip}>
         <button type="button" className={`${styles.nav} ${styles.navPrev}`} onClick={() => step(-1)} aria-label={t("hs.prev")}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>

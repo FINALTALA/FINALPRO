@@ -97,6 +97,11 @@ export class DiscoveryController {
     @Query('available_only') availableOnlyRaw?: string,
     @Query('cursor') cursorRaw?: string,
     @Query('facets') facetsRaw?: string,
+    // Phase 2: the unified taxonomy - a group, category or product type
+    // code; the kids gender (girls / boys / unisex); the kids age group.
+    @Query('type') type?: string,
+    @Query('kids_gender') kidsGender?: string,
+    @Query('age_group') ageGroup?: string,
   ) {
     const page = clampInt(pageRaw, 1, 1, 1_000_000);
     const pageSize = clampInt(pageSizeRaw, DEFAULT_PAGE_SIZE, 1, MAX_PAGE_SIZE);
@@ -108,6 +113,9 @@ export class DiscoveryController {
       season,
       color,
       size,
+      type,
+      kids_gender: kidsGender,
+      age_group: ageGroup,
     });
 
     const vendorFilter: Prisma.VendorWhereInput = segment
@@ -170,7 +178,13 @@ export class DiscoveryController {
           this.prisma,
           this.fulfilment,
 
-          { ...codes, categories: new Set<string>() },
+          // Phase 2: the type selection does not narrow its own counts either
+          {
+            ...codes,
+            categories: new Set<string>(),
+            nodes: new Set<string>(),
+            types: new Set<string>(),
+          },
           vendorFilter,
         );
         const t = await this.taxonomy.get();
@@ -186,6 +200,17 @@ export class DiscoveryController {
                 [...audiences].some((a) => codes.audiences.has(a)),
             )
             .map(([code]) => code),
+          // Phase 2: a product's type (or, saved before Phase 2, its legacy
+          // category's type) -> the type, its category and its group
+          nodesOf: (typeCode, legacyCodes) => {
+            const code =
+              typeCode ??
+              legacyCodes
+                .map((l) => t.legacyType.get(l)?.typeCode)
+                .find(Boolean);
+            const node = code ? t.typeByCode.get(code) : undefined;
+            return node ? [node.code, node.categoryCode, node.groupCode] : [];
+          },
         };
       }
 
@@ -201,6 +226,9 @@ export class DiscoveryController {
             codes.seasons,
             codes.colors,
             codes.sizes,
+            codes.nodes ?? new Set<string>(),
+            codes.kidsGenders ?? new Set<string>(),
+            codes.ageGroups ?? new Set<string>(),
           ].map((set) => [...set].sort()),
           sort,
           filter,
@@ -217,7 +245,11 @@ export class DiscoveryController {
         cursor: cursorRaw?.trim() || null,
         bestsellerScope: {
           audiences: [...codes.audiences] as ProductAudience[],
-          categories: [...codes.categories],
+          // Phase 2: a taxonomy node scopes the marks by the legacy categories
+          // its types are (sales ranks are still computed per legacy category)
+          categories: [
+            ...new Set([...codes.categories, ...(codes.legacyOfTypes ?? [])]),
+          ],
         },
       });
     }

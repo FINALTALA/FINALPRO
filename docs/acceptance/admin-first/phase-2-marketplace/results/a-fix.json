@@ -1,0 +1,38 @@
+[
+ {
+  "id": "A-S6 suspend twice -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 VENDOR_ALREADY_SUSPENDED"
+ },
+ {
+  "id": "A-S14 reactivate non-suspended -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 then 409 VENDOR_NOT_SUSPENDED"
+ },
+ {
+  "id": "A-S16 suspend a UNDER_REVIEW store -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 VENDOR_NOT_ACTIVE"
+ },
+ {
+  "id": "A-S16 suspend a REJECTED store -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 VENDOR_NOT_ACTIVE"
+ },
+ {
+  "id": "A-S16 suspend a SUSPENDED store -> 409",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 VENDOR_ALREADY_SUSPENDED"
+ },
+ {
+  "id": "A-S17 reason over 1000 chars refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400"
+ }
+]

@@ -58,6 +58,15 @@ export class SaveDraftDto extends DraftRevisionDto {
   payload!: Record<string, unknown>;
 }
 
+/** Phase 3: the explicit confirmation of the exact size mapping shown. */
+export class ConvertShoeSizesDto {
+  @IsBoolean()
+  confirm!: boolean;
+
+  @IsObject()
+  mapping!: Record<string, string>;
+}
+
 /** Edit drafts: the draft revision the seller acted on. */
 export class ExpectedRevisionDto {
   @IsInt()
@@ -291,6 +300,35 @@ export class OfferDraftsController {
     );
     res.status(r.created ? 201 : 200);
     return r.draft;
+  }
+
+  /** Phase 3: what converting a footwear product in EU clothing sizes to shoe sizes changes, and what blocks it (read-only). */
+  @Get('shoe-sizes-of/:offerId')
+  shoeSizeConversion(
+    @Param('vendorId') vendorId: string,
+    @Param('offerId') offerId: string,
+  ) {
+    return this.edits.shoeSizeConversion(vendorId, offerId);
+  }
+
+  /** Phase 3: the conversion - only with confirm=true and the mapping shown; never automatic. */
+  @Post('shoe-sizes-of/:offerId/convert')
+  @HttpCode(200)
+  @BlockWhenSuspended()
+  convertShoeSizes(
+    @Param('vendorId') vendorId: string,
+    @Param('offerId') offerId: string,
+    @Body() dto: ConvertShoeSizesDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    return this.edits.convertShoeSizes(
+      vendorId,
+      offerId,
+      dto,
+      user.id,
+      req.correlationId,
+    );
   }
 
   /** Edit drafts: «مراجعة التعديلات» - the groups changed, and any conflict (read-only). */

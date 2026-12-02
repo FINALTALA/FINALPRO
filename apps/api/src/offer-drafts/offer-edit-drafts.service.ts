@@ -15,7 +15,10 @@ import { modelProblem } from '../offers/offer-presentation';
 import { OfferPublishService } from '../offers/offer-publish.service';
 import { applyOfferPrice } from '../offers/pricing/apply-offer-price';
 import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
-import { resolveUnifiedPrice } from '../offers/pricing/unified-price.util';
+import {
+  resolveUnifiedPrice,
+  withBasePrice,
+} from '../offers/pricing/unified-price.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SizeGuidesService } from '../size-guides/size-guides.service';
@@ -107,6 +110,7 @@ export class OfferEditDraftsService {
     const used = new Set(keyOfId.values());
     const shades = new Map<string, number>();
     const colorIds: Record<string, string> = {};
+    const colorPrices: Record<string, number> = {};
     const colors: DraftPayload['colors'] = [];
     const sizes: Record<string, string[]> = {};
     const mixedImages: string[] = [];
@@ -130,6 +134,7 @@ export class OfferEditDraftsService {
       }
       used.add(key);
       colorIds[key] = c.id;
+      if (c.priceOverride !== null) colorPrices[key] = Number(c.priceOverride);
       const sets = own.map((v) => JSON.stringify(ordered(v.media)));
       if (new Set(sets).size > 1) mixedImages.push(key);
       colors.push({
@@ -165,6 +170,13 @@ export class OfferEditDraftsService {
       step: 1,
       audience: o.audiences[0]?.audience ?? null,
       category: o.categories[0]?.categoryCode ?? null,
+      // Phase 2: the stored type (saved before Phase 2: its legacy category's one type)
+      product_type:
+        o.productTypeCode ??
+        (await this.taxonomy.typeOfLegacy(o.categories[0]?.categoryCode))
+          ?.typeCode ??
+        null,
+      kids_gender: o.kidsGender ?? null,
       title_ar: o.titleAr,
       title_en: o.titleEn,
       ...(o.brand
@@ -187,7 +199,16 @@ export class OfferEditDraftsService {
       colors,
       size_system: systems.size === 1 ? [...systems][0] : null,
       sizes,
-      price: first ? Number(first.basePrice) : null,
+      // colour prices: the recorded default (a product priced before them: its one price)
+      price:
+        o.defaultPrice !== null
+          ? Number(o.defaultPrice)
+          : first
+            ? Number(first.basePrice)
+            : null,
+      ...(Object.keys(colorPrices).length > 0
+        ? { color_prices: colorPrices }
+        : {}),
       discount,
       measurements: measurements ?? null,
       ...(o.modelHeightCm !== null && o.modelSize !== null
@@ -573,6 +594,14 @@ export class OfferEditDraftsService {
                 }),
                 userId,
                 correlationId,
+                // colour prices of the product's existing colours (null: back to the default);
+                // a new colour gets its own with its creation below
+                colorPrices: new Map(
+                  Object.entries(base.colorIds).map(([key, id]) => [
+                    id,
+                    p.color_prices?.[key] ?? null,
+                  ]),
+                ),
               },
             );
           }
@@ -662,6 +691,8 @@ export class OfferEditDraftsService {
                   vendorOfferId: offerId,
                   familyCode: c.family!,
                   ...fields,
+                  // colour prices: a new colour's own price (none: the default)
+                  priceOverride: p.color_prices?.[c.key] ?? null,
                 },
               });
               colorIdOf.set(c.key, row.id);
@@ -682,6 +713,36 @@ export class OfferEditDraftsService {
             where: { vendorOfferId: offerId },
             orderBy: { id: 'asc' },
           });
+          // colour prices: a new version sells at its colour's own price, else
+          // the default (recorded; a product priced before them: its one price),
+          // with the product's one discount
+          const pricing = await tx.vendorOffer.findUniqueOrThrow({
+            where: { id: offerId },
+            select: {
+              defaultPrice: true,
+              colors: { select: { id: true, priceOverride: true } },
+            },
+          });
+          const defaultBase =
+            pricing.defaultPrice !== null
+              ? Number(pricing.defaultPrice)
+              : Number(priced!.basePrice);
+          const ownOf = new Map(
+            pricing.colors
+              .filter((c) => c.priceOverride !== null)
+              .map((c) => [c.id, Number(c.priceOverride)]),
+          );
+          const discountOf = {
+            basePrice: Number(priced!.basePrice),
+            salePrice:
+              priced!.salePrice === null ? null : Number(priced!.salePrice),
+            discountPercent:
+              priced!.discountPercent === null
+                ? null
+                : Number(priced!.discountPercent),
+            discountStartAt: priced!.discountStartAt,
+            discountEndAt: priced!.discountEndAt,
+          };
           const familyOf = new Map(
             (p.colors ?? []).map((c) => [c.key, c.family!]),
           );
@@ -720,11 +781,10 @@ export class OfferEditDraftsService {
                 specsTextAr: (p.description_ar ?? '').trim() || null,
                 specsTextEn: (p.description_en ?? '').trim() || null,
                 matchProposalStatus: 'NONE',
-                basePrice: priced!.basePrice,
-                salePrice: priced!.salePrice,
-                discountPercent: priced!.discountPercent,
-                discountStartAt: priced!.discountStartAt,
-                discountEndAt: priced!.discountEndAt,
+                ...withBasePrice(
+                  discountOf,
+                  ownOf.get(colorIdOf.get(v.color)!) ?? defaultBase,
+                ),
               },
             });
             await tx.priceHistory.create({
@@ -975,6 +1035,253 @@ export class OfferEditDraftsService {
     await this.drafts.cleanUploads(draftId);
     return result;
   }
+  /**
+   * Phase 3: «تحويل إلى مقاسات الأحذية» - what converting a footwear product
+   * sold in EU clothing sizes (before shoe sizes existed) would change, and
+   * what blocks it. Read-only; nothing is ever converted automatically.
+   */
+  async shoeSizeConversion(
+    vendorId: string,
+    offerId: string,
+    db: Tx | PrismaService = this.prisma,
+  ) {
+    const offer = await db.vendorOffer.findFirst({
+      where: { id: offerId, vendorId },
+      select: {
+        productTypeCode: true,
+        modelSize: true,
+        categories: { select: { categoryCode: true } },
+      },
+    });
+    if (!offer) {
+      throw new NotFoundException({
+        code: 'VENDOR_OFFER_NOT_FOUND',
+        message: 'Offer not found',
+      });
+    }
+    const typeCode =
+      offer.productTypeCode ??
+      (await this.taxonomy.typeOfLegacy(offer.categories[0]?.categoryCode))
+        ?.typeCode;
+    const type = await this.taxonomy.productTypeNode(typeCode);
+    const variants = await db.offerVariant.findMany({
+      where: { vendorOfferId: offerId },
+      select: { id: true, sizeCode: true },
+      orderBy: { id: 'asc' },
+    });
+    const codes = [
+      ...new Set(
+        variants.map((v) => v.sizeCode).filter((c): c is string => !!c),
+      ),
+    ];
+    const eligible =
+      type?.sizeKind === 'FOOTWEAR' &&
+      codes.length > 0 &&
+      codes.every((c) => sizeSystemOf(c) === 'EU');
+    const sizes = (await this.taxonomy.get()).sizeByCode;
+    const mapping: { from: string; to: string; label: string }[] = [];
+    const unmapped: string[] = [];
+    if (eligible) {
+      for (const from of codes) {
+        const to = `SHOE_${from}`;
+        const shoe = sizes.get(to);
+        if (shoe) mapping.push({ from, to, label: shoe.label });
+        else unmapped.push(from);
+      }
+    }
+    // in size order (the order the merchant reads them in)
+    mapping.sort((a, b) => Number(a.from.slice(3)) - Number(b.from.slice(3)));
+    const ids = variants.map((v) => v.id);
+    // customers' carts point at the variant ids, which stay: kept, counted
+    const openCarts = await db.cartItem.count({
+      where: { offerVariantId: { in: ids } },
+    });
+    // a checkout in progress holds stock and becomes an order with a size
+    // snapshot: the conversion waits until it is placed or expires
+    const activeHolds = await db.checkoutReservationItem.count({
+      where: {
+        offerVariantId: { in: ids },
+        reservation: { expiresAt: { gt: new Date() } },
+      },
+    });
+    const draft = await db.offerDraft.findFirst({
+      where: { vendorId, editOfOfferId: offerId, status: 'OPEN' },
+    });
+    const editDraft = !draft
+      ? 'NONE'
+      : changedGroups(
+            this.baseOf(draft).payload,
+            readDraftPayload(draft.payload, await this.drafts.familyNames()),
+          ).length > 0
+        ? 'CHANGED'
+        : 'UNCHANGED';
+    const blockers = [
+      ...(!eligible ? ['NOT_LEGACY_SHOE_SIZES'] : []),
+      ...(unmapped.length > 0 ? ['SIZE_CONVERSION_UNMAPPED'] : []),
+      ...(activeHolds > 0 ? ['SIZE_CONVERSION_CHECKOUT_ACTIVE'] : []),
+      ...(editDraft === 'CHANGED' ? ['SIZE_CONVERSION_EDIT_PENDING'] : []),
+    ];
+    return {
+      offer_id: offerId,
+      eligible,
+      mapping,
+      unmapped,
+      model_size: offer.modelSize,
+      open_carts: openCarts,
+      active_holds: activeHolds,
+      edit_draft: editDraft as 'NONE' | 'CHANGED' | 'UNCHANGED',
+      edit_draft_id: draft?.id ?? null,
+      variant_ids: ids,
+      blockers,
+      can_convert: blockers.length === 0,
+    };
+  }
+
+  /**
+   * Phase 3: the conversion itself - only with the merchant's explicit
+   * confirmation of the exact mapping shown. The SAME variant ids (SKUs,
+   * barcodes, colours, images, prices, stock and carts unchanged) take the
+   * shoe size of the same number; the model's size follows; the size table
+   * gets a new version (orders keep theirs, and their size snapshots); an
+   * untouched edit draft is closed (a new one opens in shoe sizes); one
+   * audit entry. Refused, with nothing changed, while a checkout holds one
+   * of its versions or an edit draft has changes.
+   */
+  async convertShoeSizes(
+    vendorId: string,
+    offerId: string,
+    confirmed: { confirm: boolean; mapping: Record<string, string> },
+    userId: string,
+    correlationId: string,
+  ) {
+    if (confirmed.confirm !== true) {
+      throw new BadRequestException({
+        code: 'SIZE_CONVERSION_NOT_CONFIRMED',
+        message: 'The conversion needs the explicit confirmation',
+      });
+    }
+    // read before the change: the table as it is now
+    const measurements = (
+      await this.sizeGuides.offerMeasurements(vendorId, offerId)
+    ).measurements;
+    return this.prisma.$transaction(async (tx) => {
+      // the product and its versions locked: no new checkout hold or edit meanwhile
+      await tx.$queryRaw`SELECT id FROM vendor_offers WHERE id = ${offerId} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM offer_variants WHERE "vendorOfferId" = ${offerId} FOR UPDATE`;
+      const s = await this.shoeSizeConversion(vendorId, offerId, tx);
+      if (!s.can_convert) {
+        throw new ConflictException({
+          code: s.blockers[0],
+          message: 'The sizes cannot be converted now',
+          details: {
+            blockers: s.blockers,
+            active_holds: s.active_holds,
+            unmapped: s.unmapped,
+          },
+        });
+      }
+      const shown = Object.entries(confirmed.mapping ?? {}).sort();
+      const now = s.mapping
+        .map((m) => [m.from, m.to] as [string, string])
+        .sort();
+      if (JSON.stringify(shown) !== JSON.stringify(now)) {
+        throw new ConflictException({
+          code: 'SIZE_CONVERSION_STALE',
+          message:
+            'The sizes changed since they were shown - review them again',
+          details: { mapping: s.mapping },
+        });
+      }
+      const to = new Map(s.mapping.map((m) => [m.from, m]));
+      const variants = await tx.offerVariant.findMany({
+        where: { vendorOfferId: offerId },
+        select: { id: true, sizeCode: true },
+      });
+      for (const v of variants) {
+        const m = to.get(v.sizeCode!)!;
+        await tx.offerVariant.update({
+          where: { id: v.id },
+          data: { sizeCode: m.to, size: m.label },
+        });
+      }
+      const modelSize = s.model_size
+        ? (to.get(s.model_size)?.to ?? s.model_size)
+        : null;
+      if (modelSize !== s.model_size) {
+        await tx.vendorOffer.update({
+          where: { id: offerId },
+          data: { modelSize },
+        });
+      }
+      if (s.edit_draft === 'UNCHANGED' && s.edit_draft_id) {
+        const d = await tx.offerDraft.findUniqueOrThrow({
+          where: { id: s.edit_draft_id },
+        });
+        await tx.offerDraft.update({
+          where: { id: d.id },
+          data: {
+            status: 'DISCARDED',
+            closedAt: new Date(),
+            revision: d.revision + 1,
+          },
+        });
+      }
+      let guideVersion: number | null = null;
+      if (measurements) {
+        guideVersion = (
+          await this.sizeGuides.writeOfferMeasurements(
+            tx,
+            userId,
+            correlationId,
+            vendorId,
+            offerId,
+            {
+              keys: measurements.keys as never,
+              values: Object.fromEntries(
+                Object.entries(measurements.values).map(([size, row]) => [
+                  to.get(size)?.to ?? size,
+                  row,
+                ]),
+              ) as never,
+            },
+          )
+        ).version;
+      }
+      await this.auditLog.record(
+        {
+          actorId: userId,
+          correlationId,
+          action: 'vendor_offer.shoe_sizes_converted',
+          entityType: 'VendorOffer',
+          entityId: offerId,
+          beforeState: {
+            size_system: 'EU',
+            sizes: s.mapping.map((m) => m.from),
+            model_size: s.model_size,
+          },
+          afterState: {
+            size_system: 'SHOE_EU',
+            sizes: s.mapping.map((m) => m.to),
+            model_size: modelSize,
+            variant_ids: s.variant_ids,
+            open_carts_kept: s.open_carts,
+            closed_edit_draft:
+              s.edit_draft === 'UNCHANGED' ? s.edit_draft_id : null,
+            size_guide_version: guideVersion,
+          },
+        },
+        tx,
+      );
+      return {
+        offer_id: offerId,
+        mapping: s.mapping,
+        variant_ids: s.variant_ids,
+        open_carts_kept: s.open_carts,
+        size_guide_version: guideVersion,
+        closed_edit_draft: s.edit_draft === 'UNCHANGED',
+      };
+    });
+  }
 }
 
 function notEdit() {
@@ -1010,6 +1317,9 @@ function takeGroup(next: DraftPayload, cur: DraftPayload, g: EditGroup) {
     case 'price':
       next.price = cur.price;
       next.discount = cur.discount;
+      // colour prices belong to the price group
+      if (cur.color_prices) next.color_prices = cur.color_prices;
+      else delete next.color_prices;
       return;
     case 'colors': {
       // the current colours' names / swatches / order; the draft's new colours stay at the end

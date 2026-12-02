@@ -111,6 +111,22 @@ export function resolveUnifiedPrice(input: UnifiedPriceInput): UnifiedPrice {
   };
 }
 
+/**
+ * Colour prices (2026-11-28): the product's ONE discount on another base
+ * price (a colour's own price), through the same rules and error codes - a
+ * sale price must stay below every colour's price.
+ */
+export function withBasePrice(price: UnifiedPrice, base: number): UnifiedPrice {
+  if (base === price.basePrice) return price;
+  return resolveUnifiedPrice({
+    base_price: base,
+    sale_price: price.salePrice,
+    discount_percent: price.discountPercent,
+    discount_start_at: price.discountStartAt?.toISOString() ?? null,
+    discount_end_at: price.discountEndAt?.toISOString() ?? null,
+  });
+}
+
 /** A stable key for "do these variants carry the same price?". */
 export function priceKey(v: {
   basePrice: unknown;

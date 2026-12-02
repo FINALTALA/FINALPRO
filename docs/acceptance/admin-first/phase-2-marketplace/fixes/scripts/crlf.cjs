@@ -1,0 +1,1 @@
+const fs = require('fs'); for (const f of process.argv.slice(2)) { const s = fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'); fs.writeFileSync(f, s.replace(/\n/g, '\r\n')); console.log('CRLF ' + f.split('/').slice(-2).join('/')); }

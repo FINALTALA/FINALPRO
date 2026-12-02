@@ -137,7 +137,8 @@ export function groupValue(p: DraftPayload, g: EditGroup): unknown {
     case 'brand':
       return p.brand ?? null;
     case 'price':
-      return [p.price ?? null, p.discount ?? null];
+      // [default price, the one discount, colour key -> its own price]
+      return [p.price ?? null, p.discount ?? null, p.color_prices ?? {}];
     case 'colors':
       return (p.colors ?? []).map((c) => [
         c.key,

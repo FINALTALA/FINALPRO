@@ -63,6 +63,8 @@ export interface BrowsePageDto {
   items: ComparisonCardDto[];
   next_cursor: string | null;
   category_counts?: Record<string, number>;
+  /** Phase 2: products per unified-taxonomy node (group, category, type). */
+  type_counts?: Record<string, number>;
   all_count?: number;
   /** PD-5.3: the Bestseller mark and sort are on (feature flag). */
   bestseller_enabled?: boolean;

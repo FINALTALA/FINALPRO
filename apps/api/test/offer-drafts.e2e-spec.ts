@@ -3866,7 +3866,8 @@ describe('Product-entry wizard: offer drafts (e2e)', () => {
         expect.objectContaining({
           group: 'price',
           kind: 'both',
-          current: [210, null],
+          // [default price, the one discount, colour prices] (colour prices 2026-11-28)
+          current: [210, null, {}],
         }),
       ]);
       expect(

@@ -1,0 +1,368 @@
+[
+ {
+  "id": "C-R1 writes/admin reads as customer refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403/403/403/403/403"
+ },
+ {
+  "id": "C-R1 writes/admin reads as owner refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403/403/403/403/403"
+ },
+ {
+  "id": "C-R1 writes/admin reads as reviewer refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403/403/403/403/403"
+ },
+ {
+  "id": "C-K1 category list = DB",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=66 keys=id,name_ar,name_en,parent_id,is_restricted"
+ },
+ {
+  "id": "C-K2 create category",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "C-K3 duplicate name warns",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 POSSIBLE_DUPLICATE"
+ },
+ {
+  "id": "C-K4 empty names refused",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "201 undefined"
+ },
+ {
+  "id": "C-K5 create child category",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 parent=4726ef79-0254-4f38-9031-197345715515"
+ },
+ {
+  "id": "C-K6 cycle (parent under its own child) refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 CATEGORY_CYCLE"
+ },
+ {
+  "id": "C-K7 category as its own parent refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 CATEGORY_CYCLE"
+ },
+ {
+  "id": "C-K8 rename category",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "C-K9 restrict; reason hidden from public read",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 public keys=id,name_ar,name_en,parent_id,is_restricted,children"
+ },
+ {
+  "id": "C-K9b admin can read the restriction reason after reload",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "admin keys=id,name_ar,name_en,parent_id,is_restricted,children"
+ },
+ {
+  "id": "C-K10 unrestrict",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "C-K11 delete a category that has children refused",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "204 undefined"
+ },
+ {
+  "id": "C-K12 delete a category in use refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 CATEGORY_IN_USE"
+ },
+ {
+  "id": "C-K13 delete unused categories",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "204/404"
+ },
+ {
+  "id": "C-K14 audit for category changes",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "category.created,category.deleted,category.restricted,category.unrestricted,category.updated"
+ },
+ {
+  "id": "C-B1 brand list = DB",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=10"
+ },
+ {
+  "id": "C-B2 create brand",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201"
+ },
+ {
+  "id": "C-B3 duplicate (case-insensitive) warns",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 POSSIBLE_DUPLICATE"
+ },
+ {
+  "id": "C-B4 rename brand",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "C-B5 rename onto an existing brand name",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-B6 delete a brand in use refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 BRAND_IN_USE"
+ },
+ {
+  "id": "C-B7 delete unused brand",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "204"
+ },
+ {
+  "id": "C-C1 admin collections (DEMO has none)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=0"
+ },
+ {
+  "id": "C-C2 invalid slug refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400"
+ },
+ {
+  "id": "C-C3 create collection (draft)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201  status=DRAFT"
+ },
+ {
+  "id": "C-C4 duplicate slug refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 COLLECTION_SLUG_TAKEN"
+ },
+ {
+  "id": "C-C5 draft collection not public",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "404"
+ },
+ {
+  "id": "C-C6 publishing an empty collection",
+  "verdict": "PARTIAL",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-C7 set items",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-C8 a non-published product in a collection",
+  "verdict": "PARTIAL",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-C9 publish -> public by slug + in public list",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "publish=409 public=200 items=3"
+ },
+ {
+  "id": "C-C10 reorder collections",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-C11 description over 280 chars refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400"
+ },
+ {
+  "id": "C-C12 publish window end before start refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_PUBLISH_WINDOW"
+ },
+ {
+  "id": "C-C13 archive -> no longer public",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "archive=200 public=404"
+ },
+ {
+  "id": "C-C14 reopen",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 status=DRAFT"
+ },
+ {
+  "id": "C-C15 delete a collection",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "204"
+ },
+ {
+  "id": "C-G1 size guides list + coverage (DEMO has none)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "guides=0 coverage keys=pairs,mismatched_offers"
+ },
+ {
+  "id": "C-G2 create size guide",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST {\"error\":{\"code\":\"BAD_REQUEST\",\"message\":[\"code: lowercase letters, digits and dashes\"],\"details\":[\"code: lowercase lett"
+ },
+ {
+  "id": "C-G3 duplicate code refused",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "C-G4 guide detail",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "keys=error draft=undefined"
+ },
+ {
+  "id": "C-G5 save draft table",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST {\"error\":{\"code\":\"BAD_REQUEST\",\"message\":\"Validation failed (uuid is expected)\",\"details\":[],\"correlation_id\":\"cd23b7e4-1762-4551-9b71-44ff9"
+ },
+ {
+  "id": "C-G6 min > max refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "C-G7 publish version",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "C-G8 applicability (category x audience default)",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST category=ABAYAS"
+ },
+ {
+  "id": "C-G9 coverage reflects the default",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "coverage changed after applicability"
+ },
+ {
+  "id": "C-G10 retire guide",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "C-G11 editing a retired guide",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "C-V1 reported reviews = DB pending",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "api=4 db=4 keys=id,target_type,canonical_product_id,vendor_id,rating,body,moderation_status,author,verified_purchase,purchased,store,returned,fit,tags,media,helpful_count,edited,created_at,revisions,pending_reports"
+ },
+ {
+  "id": "C-V2 invalid decision refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400"
+ },
+ {
+  "id": "C-V3 uphold hides the review publicly",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "200  visible false->false"
+ },
+ {
+  "id": "C-V4 deciding again refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 NO_PENDING_REPORTS"
+ },
+ {
+  "id": "C-V5 dismiss keeps the review public",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "C-V6 decided reviews leave the queue",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "4 -> 2"
+ },
+ {
+  "id": "C-F1 performance with flag off -> explicit 404",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "404 FEATURE_DISABLED"
+ },
+ {
+  "id": "C-F2 enable flag (isolated) -> data",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "flag=200 perf=200 rows=12 keys=display_name,vendor_id,window_days,window_from,window_to,cancellation_rate,average_response_time_hours,responded_orders_count,rating_average,rating_count,terminal_orders_count,cancelled_orders_count,weekly"
+ },
+ {
+  "id": "C-F3 reviewer refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "C-F4 disable again -> 404",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200/404"
+ }
+]

@@ -132,6 +132,10 @@ export default function AdminSizeGuidePage() {
   const sizeLabel = (code: string) => sizeLabelFor(code, sizes.find((s) => s.code === code)?.label ?? code, lang);
   const usedSizes = new Set(form?.rows.map((r) => r.size_code) ?? []);
   const sizeOrder = new Map(sizes.map((s) => [s.code, s.sort_order]));
+  // Phase 3: a guide in EU shoe sizes measures the foot length only
+  const isShoeSize = (code: string) => sizes.find((s) => s.code === code)?.group === "SHOE";
+  const shoeGuide = (form?.rows ?? []).some((r) => isShoeSize(r.size_code));
+  const measureKeys = shoeGuide ? MEASURE_KEYS.filter((k) => k === "FOOT_LENGTH") : MEASURE_KEYS;
 
   function update(next: (f: DraftForm) => DraftForm) {
     setForm((f) => (f ? next(f) : f));
@@ -164,6 +168,11 @@ export default function AdminSizeGuidePage() {
     if (!newSize) return;
     update((f) => ({
       ...f,
+      // Phase 3: the first shoe size makes it a shoe guide - its one column is the foot length
+      measurements:
+        f.rows.length === 0 && isShoeSize(newSize)
+          ? [f.measurements.find((m) => m.key === "FOOT_LENGTH") ?? { key: "FOOT_LENGTH", is_range: false }]
+          : f.measurements,
       rows: [...f.rows, { size_code: newSize, values: {} }].sort((a, b) => (sizeOrder.get(a.size_code) ?? 0) - (sizeOrder.get(b.size_code) ?? 0)),
     }));
     setNewSize("");
@@ -327,7 +336,8 @@ export default function AdminSizeGuidePage() {
 
               <fieldset className="admin-sg-measures">
                 <legend>{t("mpa.sgd.columns")}</legend>
-                {MEASURE_KEYS.map((key) => {
+                {shoeGuide && <p className="muted" data-testid="sgd-shoe-note">{t("mpa.sgd.shoeNote")}</p>}
+                {measureKeys.map((key) => {
                   const m = form.measurements.find((x) => x.key === key);
                   return (
                     <div key={key} className="admin-sg-measure">
@@ -404,6 +414,12 @@ export default function AdminSizeGuidePage() {
                   </optgroup>
                   <optgroup label={t("mpa.sgd.kidsAges")}>
                     {sizes.filter((s) => s.group === "KIDS_AGE" && !usedSizes.has(s.code)).map((s) => (
+                      <option key={s.code} value={s.code}>{sizeLabelFor(s.code, s.label, lang)}</option>
+                    ))}
+                  </optgroup>
+                  {/* Phase 3: EU shoe sizes (women, men and kids) - for footwear guides */}
+                  <optgroup label={t("mpa.sgd.shoes")} data-testid="sgd-shoe-sizes">
+                    {sizes.filter((s) => s.group === "SHOE" && !usedSizes.has(s.code)).map((s) => (
                       <option key={s.code} value={s.code}>{sizeLabelFor(s.code, s.label, lang)}</option>
                     ))}
                   </optgroup>

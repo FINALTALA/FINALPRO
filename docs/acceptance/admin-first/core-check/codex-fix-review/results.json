@@ -1,0 +1,162 @@
+[
+ {
+  "id": "M-08 baseline (PUBLISHED) visible everywhere",
+  "v": "PASS",
+  "e": "{\"fav\":201,\"list\":true,\"get\":200,\"variants\":200,\"card\":200,\"storeCmp\":200,\"cross\":false,\"discovery\":true,\"reviews\":200,\"favourites\":true,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":200,\"ownerGet\":200,\"reviewerGet\":200,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":200}"
+ },
+ {
+  "id": "M-08 DRAFT: hidden on fixed public surfaces, admin keeps access",
+  "v": "PASS",
+  "e": "{\"list\":false,\"get\":404,\"variants\":404,\"card\":404,\"storeCmp\":404,\"cross\":false,\"discovery\":false,\"reviews\":200,\"favourites\":false,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":404,\"ownerGet\":404,\"reviewerGet\":404,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":404}"
+ },
+ {
+  "id": "M-08 DRAFT: /canonical-products/:id/reviews (listed in the requirement)",
+  "v": "FAIL",
+  "e": "reviews=200"
+ },
+ {
+  "id": "M-08 DRAFT: offer product-detail page /storefronts/:slug/offers/:offerId",
+  "v": "FAIL",
+  "e": "offerDetail=200 (offer-based page; canonical status not checked)"
+ },
+ {
+  "id": "M-08 PENDING_REVIEW: hidden on fixed public surfaces, admin keeps access",
+  "v": "PASS",
+  "e": "{\"list\":false,\"get\":404,\"variants\":404,\"card\":404,\"storeCmp\":404,\"cross\":false,\"discovery\":false,\"reviews\":200,\"favourites\":false,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":404,\"ownerGet\":404,\"reviewerGet\":404,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":404}"
+ },
+ {
+  "id": "M-08 PENDING_REVIEW: /canonical-products/:id/reviews (listed in the requirement)",
+  "v": "FAIL",
+  "e": "reviews=200"
+ },
+ {
+  "id": "M-08 PENDING_REVIEW: offer product-detail page /storefronts/:slug/offers/:offerId",
+  "v": "FAIL",
+  "e": "offerDetail=200 (offer-based page; canonical status not checked)"
+ },
+ {
+  "id": "M-08 ARCHIVED: hidden on fixed public surfaces, admin keeps access",
+  "v": "PASS",
+  "e": "{\"list\":false,\"get\":404,\"variants\":404,\"card\":404,\"storeCmp\":404,\"cross\":false,\"discovery\":false,\"reviews\":200,\"favourites\":false,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":404,\"ownerGet\":404,\"reviewerGet\":404,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":404}"
+ },
+ {
+  "id": "M-08 ARCHIVED: /canonical-products/:id/reviews (listed in the requirement)",
+  "v": "FAIL",
+  "e": "reviews=200"
+ },
+ {
+  "id": "M-08 ARCHIVED: offer product-detail page /storefronts/:slug/offers/:offerId",
+  "v": "FAIL",
+  "e": "offerDetail=200 (offer-based page; canonical status not checked)"
+ },
+ {
+  "id": "M-08 MERGED: hidden on fixed public surfaces, admin keeps access",
+  "v": "PASS",
+  "e": "{\"list\":false,\"get\":404,\"variants\":404,\"card\":404,\"storeCmp\":404,\"cross\":false,\"discovery\":false,\"reviews\":200,\"favourites\":false,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":404,\"ownerGet\":404,\"reviewerGet\":404,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":404}"
+ },
+ {
+  "id": "M-08 MERGED: /canonical-products/:id/reviews (listed in the requirement)",
+  "v": "FAIL",
+  "e": "reviews=200"
+ },
+ {
+  "id": "M-08 MERGED: offer product-detail page /storefronts/:slug/offers/:offerId",
+  "v": "FAIL",
+  "e": "offerDetail=200 (offer-based page; canonical status not checked)"
+ },
+ {
+  "id": "M-08 restore PUBLISHED: visible again",
+  "v": "PASS",
+  "e": "{\"list\":true,\"get\":200,\"variants\":200,\"card\":200,\"storeCmp\":200,\"cross\":false,\"discovery\":true,\"reviews\":200,\"favourites\":true,\"followFeed\":false,\"offerDetail\":200,\"customerGet\":200,\"ownerGet\":200,\"reviewerGet\":200,\"adminGet\":200,\"adminVariants\":200,\"adminList\":true,\"badToken\":200}"
+ },
+ {
+  "id": "M-07 12 concurrent identical creates (mixed key order) -> exactly one row",
+  "v": "PASS",
+  "e": "{\"codes\":[201,409,409,409,409,409,409,409,409,409,409,409],\"rows\":1,\"code409\":\"DUPLICATE_VARIANT\"}"
+ },
+ {
+  "id": "M-07 nested objects compared by value",
+  "v": "PASS",
+  "e": "[409,201]"
+ },
+ {
+  "id": "M-07 distinct attribute sets still accepted (case, extra key, number vs string)",
+  "v": "PASS",
+  "e": "[201,201,201,201,201]"
+ },
+ {
+  "id": "M-07 same attributes on two different products both allowed",
+  "v": "PASS",
+  "e": "[201,201]"
+ },
+ {
+  "id": "M-07 merge regression: matching variants still merge",
+  "v": "PASS",
+  "e": "200 "
+ },
+ {
+  "id": "M-07 non-admin still refused",
+  "v": "PASS",
+  "e": "403"
+ },
+ {
+  "id": "M-07 unknown product -> 404 (lock path)",
+  "v": "PASS",
+  "e": "404"
+ },
+ {
+  "id": "M-04 create: blank/whitespace/NBSP/missing names -> 400",
+  "v": "PASS",
+  "e": "[400,400,400,400,400]"
+ },
+ {
+  "id": "M-04 note: zero-width space only (not trimmed by JS trim)",
+  "v": "PASS",
+  "e": "status=201 (informational)"
+ },
+ {
+  "id": "M-04 create stores trimmed names",
+  "v": "PASS",
+  "e": "{\"status\":201,\"ar\":\"تصنيف مستقل\",\"en\":\"Indep 1795808678626\"}"
+ },
+ {
+  "id": "M-04 update: blank/null names -> 400",
+  "v": "PASS",
+  "e": "[400,400,400]"
+ },
+ {
+  "id": "M-04 update: partial update trimmed, other name untouched",
+  "v": "PASS",
+  "e": "{\"status\":200,\"ar\":\"تصنيف مستقل\",\"en\":\"Indep renamed 1795808678743\"}"
+ },
+ {
+  "id": "M-05 delete parent with child -> 409 CATEGORY_HAS_CHILDREN, child keeps its parent",
+  "v": "PASS",
+  "e": "{\"status\":409,\"code\":\"CATEGORY_HAS_CHILDREN\",\"childParent\":true}"
+ },
+ {
+  "id": "M-05 leaf delete then parent delete succeed",
+  "v": "PASS",
+  "e": "[204,204]"
+ },
+ {
+  "id": "M-05 concurrent create-child vs delete-parent never orphans (8 rounds)",
+  "v": "PASS",
+  "e": "{\"orphans\":0,\"outcomes\":[\"404/204\",\"404/204\",\"404/204\",\"404/204\",\"404/204\",\"404/204\",\"404/204\",\"404/204\"]}"
+ },
+ {
+  "id": "M-05 concurrent re-parent vs delete-parent never orphans",
+  "v": "PASS",
+  "e": "{\"move\":200,\"del\":409,\"parent\":\"73d34ed2-dc5a-4df1-ac13-c56d769def1d\"}"
+ },
+ {
+  "id": "M-05 regression: category in use still refused",
+  "v": "PASS",
+  "e": "409"
+ },
+ {
+  "id": "M-05 non-admin delete refused",
+  "v": "PASS",
+  "e": "403"
+ }
+]

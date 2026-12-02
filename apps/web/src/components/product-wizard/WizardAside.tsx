@@ -1,6 +1,6 @@
 "use client";
 
-import { draftSizes, stockFor, type DraftPayload } from "@/lib/offerWizard";
+import { colorPrice, draftSizes, stockFor, type DraftPayload } from "@/lib/offerWizard";
 import { swatchBackground } from "@/lib/colorName";
 import { fill } from "@/lib/offerWizardText";
 import type { TaxonomyDto } from "@/lib/taxonomy";
@@ -40,7 +40,8 @@ export function WizardAside({
     (n, c) => n + (payload.sizes?.[c.key] ?? []).reduce((m, s) => m + branches.reduce((k, b) => k + stockFor(payload, c.key, s, b), 0), 0),
     0,
   );
-  const price = payload.price ?? null;
+  // the shopper's first view: the first colour (its image above) at its own price, else the default
+  const price = colors[0] ? colorPrice(payload, colors[0].key) : (payload.price ?? null);
   const d = payload.discount ?? null;
   const sale = price && d?.mode === "sale" && d.sale_price ? d.sale_price : null;
   const percent = price && d?.mode === "window" && d.percent ? d.percent : null;

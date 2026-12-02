@@ -130,6 +130,8 @@ export const SIZE_SYSTEM_WORDS: Record<string, Words> = {
   EU: { ar: 'أوروبي', en: 'European' },
   KIDS_AGE: { ar: 'عمر الأطفال', en: "Children's age" },
   ONE_SIZE: { ar: 'مقاس واحد', en: 'One size' },
+  // Phase 3: footwear (EU 16-48 with half sizes: 37.5, 37,5 or 37½)
+  SHOE_EU: { ar: 'مقاسات الأحذية', en: 'Shoe sizes' },
 };
 
 /** The specification fields' names (the wizard's «wz.spec.*»). */

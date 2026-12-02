@@ -1,0 +1,38 @@
+[
+ {
+  "id": "V1 a PUBLISHED product can be edited directly (no review)",
+  "verdict": "CONFIRMED",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "V2 an ARCHIVED product accepts content edits and new variants",
+  "verdict": "NOT-REPRODUCED",
+  "sev": "",
+  "evidence": "patch=400 BAD_REQUEST variant=201"
+ },
+ {
+  "id": "V3 materially changed ARCHIVED product re-published without review",
+  "verdict": "CONFIRMED",
+  "sev": "",
+  "evidence": "200 final=PUBLISHED"
+ },
+ {
+  "id": "V4 ARCHIVED -> PENDING_REVIEW (a review path for archived products) currently exists",
+  "verdict": "MISSING",
+  "sev": "",
+  "evidence": "422 INVALID_STATUS_TRANSITION"
+ },
+ {
+  "id": "V5 the audit log records every step (usable to detect a change after the last approval)",
+  "verdict": "CHECK",
+  "sev": "",
+  "evidence": "canonical_product.created:DRAFT > canonical_product.status_transition:PENDING_REVIEW > canonical_product.status_transition:PUBLISHED > canonical_product.updated:PUBLISHED > canonical_product.status_transition:ARCHIVED > canonical_product.status_transition:PUBLISHED > canonical_product.status_transition:ARCHIVED > canonical_product.status_transition_rejected:ARCHIVED"
+ },
+ {
+  "id": "V6 published products with no recorded approval (seeded)",
+  "verdict": "INFO",
+  "sev": "",
+  "evidence": "count=158 of 161"
+ }
+]

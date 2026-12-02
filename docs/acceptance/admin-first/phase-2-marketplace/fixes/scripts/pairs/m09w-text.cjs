@@ -1,0 +1,1 @@
+module.exports = require("./m09-web.cjs").text;

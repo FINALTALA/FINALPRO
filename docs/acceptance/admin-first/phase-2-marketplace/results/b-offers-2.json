@@ -1,0 +1,164 @@
+[
+ {
+  "id": "B-P2 create canonical product (DRAFT)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 DRAFT keys=id,brand_id,category_id,model_name,status,canonical_name_ar,canonical_name_en,product_type,warranty_period,warranty_type,tags,seo_title_ar,seo_title_en,seo_description_ar,seo_description_en,is_restricted,merged_into_id"
+ },
+ {
+  "id": "B-P3 duplicate name returns a warning (needs confirmation)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 POSSIBLE_DUPLICATE"
+ },
+ {
+  "id": "B-P3b duplicate allowed after explicit confirmation",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "B-P4 anonymous list hides DRAFT products",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "non-published visible to anonymous: 2 (DRAFT)"
+ },
+ {
+  "id": "B-P4b anonymous read of a DRAFT product",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "200 status=DRAFT"
+ },
+ {
+  "id": "B-P5 DRAFT -> PUBLISHED directly refused",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "422 INVALID_STATUS_TRANSITION"
+ },
+ {
+  "id": "B-P5b transition to MERGED refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422 INVALID_STATUS_TRANSITION"
+ },
+ {
+  "id": "B-P6 transition -> PENDING_REVIEW",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "422 INVALID_STATUS_TRANSITION"
+ },
+ {
+  "id": "B-P6 transition -> PUBLISHED",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "422 INVALID_STATUS_TRANSITION"
+ },
+ {
+  "id": "B-P6 transition -> ARCHIVED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 transition -> PUBLISHED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P7 edit canonical product",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P7b invalid product_type refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400"
+ },
+ {
+  "id": "B-P8 restrict; public read hides the reason",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 public=200 is_restricted=true"
+ },
+ {
+  "id": "B-P8b admin can read the restriction reason after reload",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "admin GET keys=id,brand_id,category_id,model_name,status,canonical_name_ar,canonical_name_en,product_type,warranty_period,warranty_type,tags,seo_title_ar,seo_title_en,seo_description_ar,seo_description_en,is_restricted,merged_into_id,variants"
+ },
+ {
+  "id": "B-P8c restrict twice / too-short reason refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 BAD_REQUEST"
+ },
+ {
+  "id": "B-P9 unrestrict",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P10 add variants",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201/201 "
+ },
+ {
+  "id": "B-P11 duplicate variant refused",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "201 undefined"
+ },
+ {
+  "id": "B-P11b variants list",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "n=3"
+ },
+ {
+  "id": "B-P12 split a variant into a new product",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "200  {\"new_product_id\":\"d73d4118-4784-4a5a-9140-9814a8db6bde\",\"moved_variant_ids\":[\"3bfef90e-3a0d-4bb3-8b26-6a089d93b125\"],\"moved_vendor_offer_ids\":[]}"
+ },
+ {
+  "id": "B-P15 merge into itself refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 MERGE_SAME_PRODUCT"
+ },
+ {
+  "id": "B-P16 status change as customer refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-P16 status change as owner refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-P16 status change as reviewer refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "403"
+ },
+ {
+  "id": "B-N6 approve applies the requested names",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 before=\"قميص قطني كلاسيك / Demo Classic Cotton Shirt\" after=\"اسم مقترح ثانٍ P2 / P2 second name\""
+ },
+ {
+  "id": "B-L3 vendor filter",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "n=50 store keys=id,name,slug"
+ }
+]

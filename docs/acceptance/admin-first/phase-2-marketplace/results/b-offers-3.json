@@ -1,0 +1,80 @@
+[
+ {
+  "id": "B-P6a submit for review without variants refused (rule)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422 []"
+ },
+ {
+  "id": "B-P6 lifecycle -> PENDING_REVIEW",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 lifecycle -> DRAFT",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 lifecycle -> PENDING_REVIEW",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 lifecycle -> PUBLISHED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 lifecycle -> ARCHIVED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P6 lifecycle -> PUBLISHED",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "B-P17 DRAFT -> ARCHIVED -> PUBLISHED skips review and the variant gate",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "archive=200 publish=200 final=PUBLISHED variants=0"
+ },
+ {
+  "id": "B-P18 publish under a restricted category refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "restrict=200 publish=422"
+ },
+ {
+  "id": "B-P12 split moves the variant to a new product",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 new=DRAFT"
+ },
+ {
+  "id": "B-P13 merge: loser MERGED, variants moved to winner",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "422 MERGE_VARIANT_UNMATCHED loser=DRAFT"
+ },
+ {
+  "id": "B-P14 merging a MERGED product refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422 MERGE_VARIANT_UNMATCHED"
+ },
+ {
+  "id": "B-P14b a MERGED product cannot be republished",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422"
+ }
+]

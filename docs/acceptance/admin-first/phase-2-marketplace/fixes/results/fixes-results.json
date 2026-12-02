@@ -1,0 +1,117 @@
+[
+ {
+  "id": "M-06 categories: admin list + get + children carry the reason",
+  "v": "PASS",
+  "e": "{\"list\":\"سبب تقييد تحقق M06 kge5w2\",\"get\":\"سبب تقييد تحقق M06 kge5w2\",\"child\":\"سبب تقييد تحقق M06 kge5w2\"}"
+ },
+ {
+  "id": "M-06 categories: anonymous never sees the reason (field absent)",
+  "v": "PASS",
+  "e": "{\"field\":false,\"restricted\":true}"
+ },
+ {
+  "id": "M-06 categories: customer never sees the reason (field absent)",
+  "v": "PASS",
+  "e": "{\"field\":false,\"restricted\":true}"
+ },
+ {
+  "id": "M-06 categories: owner never sees the reason (field absent)",
+  "v": "PASS",
+  "e": "{\"field\":false,\"restricted\":true}"
+ },
+ {
+  "id": "M-06 categories: reviewer never sees the reason (field absent)",
+  "v": "PASS",
+  "e": "{\"field\":false,\"restricted\":true}"
+ },
+ {
+  "id": "M-06 categories: invalid session is treated as public",
+  "v": "PASS",
+  "e": "200"
+ },
+ {
+  "id": "M-06 categories: after unrestrict the reason is cleared",
+  "v": "PASS",
+  "e": "{\"restricted\":false,\"reason\":null}"
+ },
+ {
+  "id": "M-06 canonical: admin get + list carry the reason after reload",
+  "v": "PASS",
+  "e": "{\"get\":\"سبب تقييد منتج M06 t6wct8\",\"list\":\"سبب تقييد منتج M06 t6wct8\"}"
+ },
+ {
+  "id": "M-06 canonical: anonymous sees the published product without the reason",
+  "v": "PASS",
+  "e": "{\"status\":\"PUBLISHED\",\"field\":false}"
+ },
+ {
+  "id": "M-06 canonical: customer sees the published product without the reason",
+  "v": "PASS",
+  "e": "{\"status\":\"PUBLISHED\",\"field\":false}"
+ },
+ {
+  "id": "M-06 canonical: owner sees the published product without the reason",
+  "v": "PASS",
+  "e": "{\"status\":\"PUBLISHED\",\"field\":false}"
+ },
+ {
+  "id": "M-08 preserved: DRAFT 404 for the public, 200 for the admin",
+  "v": "PASS",
+  "e": "[404,200]"
+ },
+ {
+  "id": "M-09 exact duplicate (case/spaces, even with confirm) -> 409 BRAND_ALREADY_EXISTS",
+  "v": "PASS",
+  "e": "[\"409 BRAND_ALREADY_EXISTS\",\"409 BRAND_ALREADY_EXISTS\",\"409 BRAND_ALREADY_EXISTS\"]"
+ },
+ {
+  "id": "M-09 similar name -> 409 POSSIBLE_DUPLICATE with details (never itself)",
+  "v": "PASS",
+  "e": "{\"status\":409,\"code\":\"POSSIBLE_DUPLICATE\",\"details\":[\"Fixbrandnpf9kb\"]}"
+ },
+ {
+  "id": "M-09 similar name with explicit confirmation -> 200 and saved",
+  "v": "PASS",
+  "e": "{\"status\":200,\"db\":\"Fixbrandnpf9kbx\"}"
+ },
+ {
+  "id": "M-09 keeping its own name / changing only its case is allowed",
+  "v": "PASS",
+  "e": "[200,200,null]"
+ },
+ {
+  "id": "M-09 a clearly different name is saved without warnings",
+  "v": "PASS",
+  "e": "200"
+ },
+ {
+  "id": "M-09 non-admin rename refused",
+  "v": "PASS",
+  "e": "403"
+ },
+ {
+  "id": "M-09 invalid confirm flag refused",
+  "v": "PASS",
+  "e": "400"
+ },
+ {
+  "id": "M-09 regression: create still warns on the same name",
+  "v": "PASS",
+  "e": "409 POSSIBLE_DUPLICATE"
+ },
+ {
+  "id": "M-04 preserved: blank name -> 400",
+  "v": "PASS",
+  "e": "400"
+ },
+ {
+  "id": "M-05 preserved: parent with child -> 409 CATEGORY_HAS_CHILDREN",
+  "v": "PASS",
+  "e": "409"
+ },
+ {
+  "id": "M-07 preserved: 8 concurrent identical variants -> one row",
+  "v": "PASS",
+  "e": "[201,409,409,409,409,409,409,409]"
+ }
+]

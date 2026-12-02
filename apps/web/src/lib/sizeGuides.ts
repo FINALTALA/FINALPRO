@@ -42,7 +42,7 @@ export interface SizeGuideDto {
   rows: {
     size_code: string;
     size_label: string;
-    size_group: "ADULT" | "KIDS_AGE";
+    size_group: "ADULT" | "KIDS_AGE" | "SHOE";
     values: Partial<Record<SizeMeasureKey, SizeGuideValue>>;
   }[];
 }

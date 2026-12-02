@@ -7,11 +7,16 @@ import { ErrorBanner } from "@/components/States";
 import { apiFetch, ApiError } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import {
+  draftSizes,
   draftVersions,
   isMeaningful,
   localPublishProblems,
+  measureKeysFor,
   measurementsEmpty,
+  screenOf,
   stepOf,
+  stepOfScreen,
+  WIZARD_SCREENS,
   type Audience,
   type DraftPayload,
   type DraftProblem,
@@ -21,6 +26,7 @@ import {
 import { fill } from "@/lib/offerWizardText";
 import "@/lib/offerWizardText";
 import { useTaxonomy } from "@/lib/taxonomy";
+import { effectiveType, labelOf } from "@/lib/productTypes";
 import { useDraftAutosave, type SaveState } from "@/lib/useDraftAutosave";
 import { useLang, useT } from "@/lib/useLang";
 import { useSignInGuard } from "@/lib/useSignInGuard";
@@ -33,11 +39,16 @@ import { OfferCollectionsField } from "@/components/owner/collections/OfferColle
 import "@/lib/collectionsText";
 import { showToast } from "@/lib/toast";
 import { StoreBarcodeField } from "./StoreBarcodeField";
-import { StepDetails, StepImages, StepMeasurements, StepModel, StepReview, StepSizes, StepStock, type BranchOption, type BrandOption } from "./steps";
+import { MoreSection, StepDetails, StepImages, StepMeasurements, StepModel, StepReview, StepSizes, StepStock, type BranchOption, type BrandOption } from "./steps";
 
-/** Phase A+: five flat steps. */
-const STEP_KEYS = ["wz.step1", "wz.step2", "wz.step3", "wz.step4", "wz.step5"];
-const LAST = STEP_KEYS.length;
+/**
+ * Simplified entry: four screens (lib/offerWizard.ts `screenOf`). Screen 3
+ * holds the old steps 3 and 4 (sizes, stock and price); the saved step and
+ * the API's problems keep the five-step numbers, so `LAST` (the review) is 5.
+ */
+const STEP_KEYS = ["wz.step1", "wz.step2", "wz.step3", "wz.step5"];
+const LAST = 5;
+const LAST_SCREEN = WIZARD_SCREENS;
 /** How long the publish check waits after the last save before asking the server. */
 const CHECK_DELAY_MS = 400;
 /** Problems only the server can judge (kept from its last answer while a newer change is being saved). */
@@ -115,7 +126,9 @@ export function ProductWizard({
   const brandRejected = payload.brand?.mode === "request" && brandRequest?.status === "REJECTED";
   const brandPending = payload.brand?.mode === "request" && brandRequest?.status === "PENDING";
   const step = stepOf(payload);
-  // The steps opened in this visit - exactly those (a step jumped over is not "visited").
+  /** The screen shown (1-4) - the five-step `step` mapped onto the four screens. */
+  const screen = screenOf(step);
+  // The screens opened in this visit - exactly those (a screen jumped over is not "visited").
   const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set());
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [brands, setBrands] = useState<BrandOption[]>([]);
@@ -206,9 +219,11 @@ export function ProductWizard({
     };
   }, [vendorId, draftKey, confirmedPayload, onReviewStep, reviewTick]);
 
+  /** Goes to a five-step number (a problem's step, or a screen's `stepOfScreen`); 4 is shown on screen 3. */
   async function goTo(n: number) {
-    setSeen((v) => new Set([...v, step, n]));
-    update((p) => ({ ...p, step: n, layout: 5 }));
+    const target = n === 4 ? 3 : n;
+    setSeen((v) => new Set([...v, screen, screenOf(target)]));
+    update((p) => ({ ...p, step: target, layout: 5 }));
     await draft.saveNow();
     requestAnimationFrame(() => headingRef.current?.focus());
   }
@@ -241,24 +256,33 @@ export function ProductWizard({
     }
     return fill(t(`wz.p.${key}`), { color: rest ? colorName(rest) : "" });
   };
+  /** Scrolls to a field - opening the optional section it sits in, when closed. */
+  const reveal = (testid: string, block: ScrollLogicalPosition = "start") =>
+    requestAnimationFrame(() => {
+      const el = document.querySelector(`[data-testid="${testid}"]`);
+      const more = el?.closest("details");
+      if (more && !more.open) more.open = true;
+      el?.scrollIntoView({ block });
+    });
   const goToProblem = (p: DraftProblem) => {
     void goTo(p.step).then(() => {
-      if (p.step === 3 && (p.code.startsWith("MEASUREMENTS") || p.code === "MEASUREMENTS_SUGGESTED")) {
-        requestAnimationFrame(() => document.querySelector('[data-testid="wz-measure"]')?.scrollIntoView({ block: "start" }));
-      }
-      if (p.step === 5 && p.code.startsWith("STORE_BARCODE")) {
-        requestAnimationFrame(() => document.querySelector('[data-testid="wz-store-barcode"]')?.scrollIntoView({ block: "center" }));
-      }
-      if (p.step === 1 && (p.code.startsWith("COMPOSITION") || p.code === "ORIGIN_SUGGESTED")) {
-        requestAnimationFrame(() => document.querySelector('[data-testid="wz-composition"]')?.scrollIntoView({ block: "start" }));
-      }
+      if (p.step === 3 && (p.code.startsWith("MEASUREMENTS") || p.code === "MEASUREMENTS_SUGGESTED")) reveal("wz-measure");
+      if (p.step === 3 && p.code.startsWith("MODEL_")) reveal("wz-model");
+      if (p.step === 4 && p.code.startsWith("DISCOUNT")) reveal("discount-fields");
+      if (p.step === 4 && p.code === "PRICE_REQUIRED") reveal("wz-price", "center");
+      if (p.step === 4 && p.code === "STOCK_REQUIRED") reveal("wz-stock-grid");
+      if (p.step === 5 && p.code.startsWith("STORE_BARCODE")) reveal("wz-store-barcode", "center");
+      if (p.step === 1 && (p.code.startsWith("COMPOSITION") || p.code === "ORIGIN_SUGGESTED")) reveal("wz-composition");
+      if (p.step === 1 && p.code.startsWith("SPEC_INVALID")) reveal("wz-specs");
     });
   };
 
   const category = taxonomy.data?.categories.find((c) => c.code === payload.category) ?? null;
+  // Phase 2: the product type (a draft saved before it: its legacy category's type, else the category)
+  const productType = effectiveType(taxonomy.data ?? null, payload.product_type, payload.category);
   const path = [
     payload.audience ? t(`wz.audience.${payload.audience}`) : null,
-    category ? (lang === "en" ? category.name_en || category.name_ar : category.name_ar) : null,
+    productType ? labelOf(productType, lang) : category ? (lang === "en" ? category.name_en || category.name_ar : category.name_ar) : null,
   ].filter(Boolean).join(" › ");
 
   /** Close: nothing real entered -> just close (no draft, no question); otherwise save first, then close. */
@@ -508,6 +532,10 @@ export function ProductWizard({
   // server can tell, from its last answer) stands in.
   const upToDate = check !== null && !draft.dirty && state.kind === "saved" && check.revision === draft.revision();
   const local = localPublishProblems(payload);
+  // Phase 2: a kids product whose type can be several genders needs one
+  if (payload.audience === "KIDS" && productType && productType.kids_genders.length > 1 && !payload.kids_gender) {
+    local.push({ code: "KIDS_GENDER_REQUIRED", step: 1 });
+  }
   if (brandRejected) local.push({ code: "BRAND_REJECTED", step: 1 });
   if (brandPending) local.push({ code: "BRAND_PENDING", step: 1 });
   // a new product is published only with its store barcode (while the store's barcodes are on)
@@ -535,16 +563,19 @@ export function ProductWizard({
     review.conflict.length === 0 &&
     (review.groups.length > 0 || review.new_versions > 0) &&
     (review.offer_status !== "ACTIVE" || problems.length === 0);
-  const stepKey = (i: number) => (edit && i === LAST - 1 ? "wz.edit.step5" : STEP_KEYS[i]);
-  /** ✓ only when a visited step meets its conditions; a visited step with something missing: a quiet warning; not visited yet: its number. */
+  const stepKey = (i: number) => (edit && i === LAST_SCREEN - 1 ? "wz.edit.step5" : STEP_KEYS[i]);
+  /** ✓ only when a visited screen meets its conditions; a visited screen with something missing: a quiet warning; not visited yet: its number. */
   const stepStatus = (n: number): "current" | "done" | "warn" | "todo" => {
-    if (n === step) return "current";
-    // Opened in this visit, or (a draft reopened later) before the step it was saved at.
-    const visited = seen.has(n) || (draft.opened !== null && n < stepOf(draft.opened));
+    if (n === screen) return "current";
+    // Opened in this visit, or (a draft reopened later) before the screen it was saved at.
+    const visited = seen.has(n) || (draft.opened !== null && n < screenOf(stepOf(draft.opened)));
     if (!visited) return "todo";
-    const missing = n === LAST ? problems.length > 0 : problems.some((p) => p.step === n);
+    const missing = n === LAST_SCREEN ? problems.length > 0 : problems.some((p) => screenOf(p.step) === n);
     return missing ? "warn" : "done";
   };
+  // screen 3's optional sections: shown only when they apply, opened by a problem to fix
+  const measureApplies = measureKeysFor(payload.category, payload.audience).length > 0;
+  const hasSizes = draftSizes(payload).length > 0;
 
   if (state.kind === "loading") {
     return <div className={mode === "page" ? "page-shell" : "wz-body"}><div className="skeleton" style={{ height: 160, maxWidth: 880 }} /></div>;
@@ -661,7 +692,7 @@ export function ProductWizard({
               const status = stepStatus(n);
               return (
                 <li key={key} className={`wz-step wz-step-${status}`}>
-                  <button type="button" onClick={() => void goTo(n)} aria-current={n === step ? "step" : undefined} data-testid={`wz-step-${n}`} data-status={status}>
+                  <button type="button" onClick={() => void goTo(stepOfScreen(n))} aria-current={n === screen ? "step" : undefined} data-testid={`wz-step-${n}`} data-status={status}>
                     <span className="wz-step-num" aria-hidden="true">{status === "done" ? "✓" : status === "warn" ? "!" : n}</span>
                     <span className="wz-step-label">{t(stepKey(i))}</span>
                     {(status === "done" || status === "warn") && <span className="visually-hidden"> - {t(`wz.step.${status}`)}</span>}
@@ -695,10 +726,10 @@ export function ProductWizard({
         <div className="wz-layout">
         <section className={mode === "panel" ? "wz-form" : "card wz-panel"} aria-labelledby="wz-step-title">
           <h2 id="wz-step-title" className={mode === "panel" ? "visually-hidden" : undefined} tabIndex={-1} ref={headingRef}>
-            {fill(t("wz.step_of"), { n: step })}: {t(stepKey(step - 1))}
+            {fill(t("wz.step_of"), { n: screen })}: {t(stepKey(screen - 1))}
           </h2>
-          <div key={String(step)} className="wz-fade">
-            {step === 1 && (
+          <div key={String(screen)} className="wz-fade">
+            {screen === 1 && (
               <StepDetails
                 {...props}
                 brands={brands}
@@ -706,16 +737,39 @@ export function ProductWizard({
                 onCopyAsNew={edit && onOpenDraft ? () => setCopying({ from: { offer_id: edit.offer_id }, title: edit.title_ar ?? title }) : undefined}
               />
             )}
-            {step === 2 && <StepImages {...props} vendorId={vendorId} />}
-            {step === 3 && (
+            {screen === 2 && <StepImages {...props} vendorId={vendorId} />}
+            {screen === 3 && (
               <>
-                <StepSizes {...props} />
-                <StepMeasurements {...props} />
-                <StepModel {...props} />
+                <StepSizes {...props} vendorId={vendorId} />
+                <StepStock {...props} branches={branches} confirmed={draft.confirmed} saveState={state} onRetry={draft.retry} saveNow={draft.saveNow} copyStock={edit ? undefined : draft.copyStock} />
+                {/* Simplified entry: the measurements table and the model are optional - closed until used. */}
+                {measureApplies && hasSizes && (
+                  <MoreSection
+                    id="wz-more-measure"
+                    title={t("wz.more.measure")}
+                    note={t("wz.more.measure_note")}
+                    filled={measurementsEmpty(payload.measurements) ? 0 : 1}
+                    forceOpen={showProblems && problems.some((p) => p.code.startsWith("MEASUREMENTS:") || p.code.startsWith("SIZE_GUIDE_MISMATCH"))}
+                    t={t}
+                  >
+                    <StepMeasurements {...props} />
+                  </MoreSection>
+                )}
+                {hasSizes && (
+                  <MoreSection
+                    id="wz-more-model"
+                    title={t("wz.more.model")}
+                    note={t("wz.more.model_note")}
+                    filled={payload.model ? 1 : 0}
+                    forceOpen={showProblems && problems.some((p) => p.code.startsWith("MODEL_"))}
+                    t={t}
+                  >
+                    <StepModel {...props} />
+                  </MoreSection>
+                )}
               </>
             )}
-            {step === 4 && <StepStock {...props} branches={branches} confirmed={draft.confirmed} saveState={state} onRetry={draft.retry} saveNow={draft.saveNow} copyStock={edit ? undefined : draft.copyStock} />}
-            {step === 5 && draft.currentId() && (
+            {screen === LAST_SCREEN && draft.currentId() && (
               <p className="wz-preview-row">
                 <button type="button" className="button-link" onClick={() => void openPreview()} data-testid="wz-preview">
                   {t("wz.preview.open")}
@@ -725,7 +779,7 @@ export function ProductWizard({
             )}
             {/* «مجموعات المتجر» (optional): a new product - chosen here, joined on publish;
                 an edit - the product's collections, saved directly (not through the edit draft). */}
-            {step === 5 && (
+            {screen === LAST_SCREEN && (
               <OfferCollectionsField
                 vendorId={vendorId}
                 offerId={edit ? edit.offer_id : null}
@@ -737,7 +791,7 @@ export function ProductWizard({
                 onChange={edit ? undefined : (ids) => update((p) => ({ ...p, sections: ids }))}
               />
             )}
-            {step === 5 && edit && (
+            {screen === LAST_SCREEN && edit && (
               <EditReviewPanel
                 review={review}
                 loading={reviewLoading || !upToDate}
@@ -754,7 +808,7 @@ export function ProductWizard({
                 lang={lang}
               />
             )}
-            {step === 5 && !edit && (
+            {screen === LAST_SCREEN && !edit && (
               <StepReview
                 {...props}
                 brands={brands}
@@ -835,22 +889,22 @@ export function ProductWizard({
               {t("wz.edit.discard")}
             </button>
           )}
-          {step > 1 && (
-            <button type="button" className="button-link" onClick={() => void goTo(step - 1)} data-testid="wz-back">
+          {screen > 1 && (
+            <button type="button" className="button-link" onClick={() => void goTo(stepOfScreen(screen - 1))} data-testid="wz-back">
               {back} {t("wz.back")}
             </button>
           )}
-          {step < LAST && (
-            <button type="button" className="button" onClick={() => void goTo(step + 1)} data-testid="wz-next">
+          {screen < LAST_SCREEN && (
+            <button type="button" className="button" onClick={() => void goTo(stepOfScreen(screen + 1))} data-testid="wz-next">
               {t("wz.next")} {next}
             </button>
           )}
-          {step === LAST && edit && (
+          {screen === LAST_SCREEN && edit && (
             <button type="button" className="button" disabled={!canApply} onClick={() => void applyEdit()} data-testid="wz-edit-apply">
               {submitting ? t("wz.edit.applying") : t("wz.edit.apply")}
             </button>
           )}
-          {step === LAST && !edit && (
+          {screen === LAST_SCREEN && !edit && (
             <button
               type="button"
               className="button"
@@ -862,7 +916,7 @@ export function ProductWizard({
               {submitting ? t("wz.publishing") : t("wz.publish")}
             </button>
           )}
-          {step === LAST && problems.length > 0 && (
+          {screen === LAST_SCREEN && problems.length > 0 && (
             <span id="wz-missing-note" className="visually-hidden">{t("wz.publish.disabled_hint")}</span>
           )}
         </div>

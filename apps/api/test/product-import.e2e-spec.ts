@@ -1373,6 +1373,67 @@ describe('Product import (e2e)', () => {
     expect(noImages.body.zip.unused).toEqual(['a.jpg']);
   });
 
+  it('Phase 3 sizes: shoe sizes with halves however written; a shoe in EU clothing sizes kept as written with a row warning; shoe sizes refused for a dress (that row only); 2XL is XXL', async () => {
+    const ctx = await setup();
+    const row = (ref: number, title: string, category: string, system: string) =>
+      [ref, title, null, 'نساء', category, 'بدون علامة تجارية', 200, system, null, null, null];
+    const xlsx = await workbook({
+      المنتجات: [
+        PRODUCT_HEADER,
+        row(1, 'حذاء رياضي', 'أحذية', 'مقاسات الأحذية'),
+        row(2, 'حذاء قديم', 'أحذية', 'أوروبي'),
+        row(3, 'فستان', 'فساتين', 'مقاسات الأحذية'),
+        row(4, 'فستان كبير', 'فساتين', 'حروف'),
+      ],
+      'الألوان والمقاسات': [
+        versionHeader(ctx.branches),
+        version(1, 'أسود', 'أسود', '37,5'),
+        version(1, 'أسود', 'أسود', '٣٨'),
+        version(1, 'أسود', 'أسود', 'EU 39½'),
+        version(2, 'أسود', 'أسود', '38'),
+        version(3, 'أحمر', 'أحمر', '38'),
+        version(4, 'أحمر', 'أحمر', '2XL'),
+      ],
+      الصور: [
+        IMAGE_HEADER,
+        [1, 'أسود', 'a.jpg', 'رئيسية', null],
+        [2, 'أسود', 'b.jpg', 'رئيسية', null],
+        [3, 'أحمر', 'c.jpg', 'رئيسية', null],
+        [4, 'أحمر', 'd.jpg', 'رئيسية', null],
+      ],
+    });
+    const zip = makeZip(
+      await Promise.all(
+        ['a', 'b', 'c', 'd'].map(async (n, i) => ({ name: `${n}.jpg`, data: await jpg(20 + i * 30) })),
+      ),
+    );
+    const r = await check(ctx.s.owner.token, ctx.s.vendorId, xlsx, zip).expect(200);
+    const by = (ref: string) => r.body.products.find((p: { ref: string }) => p.ref === ref);
+    expect(by('1')).toMatchObject({ status: 'ready', errors: [] });
+    expect(by('2')).toMatchObject({ status: 'ready', errors: [] });
+    expect(by('2').warnings).toEqual([
+      expect.objectContaining({ sheet: 'products', code: 'LEGACY_SHOE_SIZES', value: 'أوروبي' }),
+    ]);
+    expect(by('3').errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ code: 'SIZE_SYSTEM_NOT_ALLOWED' })]),
+    );
+    expect(by('4')).toMatchObject({ status: 'ready', errors: [] });
+
+    const ok = await confirmOf(ctx.s.owner.token, ctx.s.vendorId, r.body)({ refs: ['1', '2', '4'] }).expect(201);
+    const payloadOf = async (ref: string) =>
+      (
+        await prisma.offerDraft.findUniqueOrThrow({
+          where: { id: ok.body.created.find((c: { ref: string }) => c.ref === ref).draft_id },
+        })
+      ).payload as { size_system: string; sizes: Record<string, string[]> };
+    expect(await payloadOf('1')).toMatchObject({ size_system: 'SHOE_EU' });
+    expect(Object.values((await payloadOf('1')).sizes)).toEqual([['SHOE_EU_37_5', 'SHOE_EU_38', 'SHOE_EU_39_5']]);
+    // never reinterpreted: the merchant converts it in the wizard, on confirmation
+    expect(await payloadOf('2')).toMatchObject({ size_system: 'EU' });
+    expect(Object.values((await payloadOf('2')).sizes)).toEqual([['EU_38']]);
+    expect(Object.values((await payloadOf('4')).sizes)).toEqual([['XXL']]);
+  });
+
   it("the file's words match the wizard's (specifications, their values, measurements)", () => {
     const web = readFileSync(
       join(API_ROOT, '..', 'web', 'src', 'lib', 'specCodes.ts'),

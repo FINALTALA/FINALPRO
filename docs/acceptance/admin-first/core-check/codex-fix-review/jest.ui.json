@@ -1,0 +1,28 @@
+{
+ "rootDir": ".",
+ "testEnvironment": "node",
+ "testTimeout": 900000,
+ "testRegex": "ui[.]e2e-spec[.]ts$",
+ "globalSetup": "C:/fpwt/FINALPRO-v1-local/apps/api/test/guard-disposable-database.ts",
+ "setupFiles": [
+  "C:/fpwt/FINALPRO-v1-local/apps/api/test/setup-e2e-env.ts"
+ ],
+ "moduleFileExtensions": [
+  "js",
+  "json",
+  "ts"
+ ],
+ "modulePaths": [
+  "C:/fpwt/FINALPRO-v1-local/node_modules",
+  "C:/fpwt/FINALPRO-v1-local/apps/api/node_modules"
+ ],
+ "transform": {
+  "^.+[.](t|j)s$": [
+   "C:/fpwt/FINALPRO-v1-local/node_modules/ts-jest",
+   {
+    "tsconfig": "C:/fpwt/FINALPRO-v1-local/apps/api/tsconfig.json",
+    "isolatedModules": true
+   }
+  ]
+ }
+}

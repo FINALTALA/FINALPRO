@@ -1,0 +1,86 @@
+[
+ {
+  "id": "UI-C1 create category in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "198ed7c5-d938-4e14-ac88-4e651265ada6"
+ },
+ {
+  "id": "UI-C2 duplicate shows a warning with \"create anyway\"",
+  "v": "PASS",
+  "sev": "",
+  "e": ""
+ },
+ {
+  "id": "UI-C3 editing a category to empty names is blocked",
+  "v": "FAIL",
+  "sev": "MINOR",
+  "e": "saveDisabled=false db=[][]"
+ },
+ {
+  "id": "UI-C4 restrict a category in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "badge=\"مقيَّد\""
+ },
+ {
+  "id": "UI-C5 restriction reason visible to the admin after reload",
+  "v": "FAIL",
+  "sev": "MINOR",
+  "e": "row=\"صنفk94xi6 Catoqkk0y مقيَّد | تعديل | إلغاء التقييد | حذف\""
+ },
+ {
+  "id": "UI-C5b unrestrict in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": ""
+ },
+ {
+  "id": "UI-C6 two-step delete in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": ""
+ },
+ {
+  "id": "UI-C6b deleting a category in use shows a clear refusal",
+  "v": "PASS",
+  "sev": "",
+  "e": "\"لا يمكن حذف هذا التصنيف لوجود منتجات مرجعية تابعة له. | \""
+ },
+ {
+  "id": "UI-C7 brand create / edit / delete in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "created=true renamed=true"
+ },
+ {
+  "id": "UI-C8 create a collection in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "b901576d-53a5-4c47-ae2d-67daeeb9056b|DRAFT url=/admin/collections/b901576d-53a5-4c47-ae2d-67daeeb9056b"
+ },
+ {
+  "id": "UI-C8b add a product to a collection in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "items=1 search=\"أقراط \""
+ },
+ {
+  "id": "UI-C9 create a size guide in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "97e9ea0a-98e3-41d4-ba7c-4d32849ca1f7 url=/admin/size-guides/97e9ea0a-98e3-41d4-ba7c-4d32849ca1f7"
+ },
+ {
+  "id": "UI-C10 dismiss a report in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "cards=4"
+ },
+ {
+  "id": "UI-Z no 5xx during the UI flows",
+  "v": "PASS",
+  "sev": "",
+  "e": "[]"
+ }
+]

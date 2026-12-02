@@ -11,6 +11,7 @@ import { apiFetch } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { fill } from "@/lib/offerWizardText";
 import "@/lib/offerWizardText";
+import { screenOf, WIZARD_SCREENS } from "@/lib/offerWizard";
 import "@/lib/importText";
 import { useLang, useT } from "@/lib/useLang";
 import { useSignInGuard } from "@/lib/useSignInGuard";
@@ -121,9 +122,9 @@ export default function NewProductStartPage() {
                 <span className="wz-draft-meta">
                   <span className="wz-draft-chip">{t("wz.card.DRAFT")}</span>
                   {d.imported && <span className="wz-draft-chip wz-draft-chip-imported" data-testid={`draft-imported-${d.id}`}>{t("drafts.imported")}</span>}
-                  <span>{fill(t("wz.start.step"), { n: Math.min(5, d.step) })}</span>
+                  <span>{fill(t("wz.start.step"), { n: screenOf(d.step) })}</span>
                 </span>
-                <span className="wz-draft-progress" aria-hidden="true"><span style={{ inlineSize: `${(Math.min(5, d.step) / 5) * 100}%` }} /></span>
+                <span className="wz-draft-progress" aria-hidden="true"><span style={{ inlineSize: `${(screenOf(d.step) / WIZARD_SCREENS) * 100}%` }} /></span>
                 <span className="wz-draft-when">{fill(t("wz.start.saved_at"), { t: when(d.updated_at) })}</span>
               </div>
               <div className="wz-draft-actions">

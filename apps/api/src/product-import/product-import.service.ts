@@ -259,6 +259,8 @@ export class ProductImportService {
       collections,
       audiences: AUDIENCES,
       usedBarcodes,
+      // Phase 3: a legacy category is footwear when every type stored under it is
+      footwearCategories: footwearLegacyCategories(t.productTypes),
     };
   }
 
@@ -1503,4 +1505,22 @@ function draftPrice(p: DraftPayload): number | null {
       d?.mode === 'window' && d.start_at ? new Date(d.start_at) : null,
     discountEndAt: d?.mode === 'window' && d.end_at ? new Date(d.end_at) : null,
   });
+}
+
+/** Phase 3: the legacy categories whose product types are all footwear. */
+function footwearLegacyCategories(
+  types: {
+    sizeKind: 'APPAREL' | 'FOOTWEAR';
+    legacyByAudience: Map<string, string>;
+  }[],
+): Set<string> {
+  const kinds = new Map<string, Set<string>>();
+  for (const t of types)
+    for (const legacy of t.legacyByAudience.values())
+      kinds.set(legacy, (kinds.get(legacy) ?? new Set()).add(t.sizeKind));
+  return new Set(
+    [...kinds]
+      .filter(([, k]) => k.size === 1 && k.has('FOOTWEAR'))
+      .map(([c]) => c),
+  );
 }

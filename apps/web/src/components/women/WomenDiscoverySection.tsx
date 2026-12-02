@@ -31,6 +31,13 @@ export interface ListingFilterOptions {
   colors: { code: string; label: string; hex: string | null }[];
   sizes: { code: string; label: string }[];
   seasons: { code: string; label: string }[];
+  /** Phase 2: the product types of the selected category (empty: none selected). */
+  types: { code: string; label: string }[];
+  /** The category those types belong to (choosing "all types" returns to it). */
+  typesCategory: string;
+  /** Kids only: girls / boys / unisex, and the age groups. */
+  kidsGenders: { code: string; label: string }[];
+  ageGroups: { code: string; label: string }[];
 }
 
 interface WomenDiscoverySectionProps {
@@ -101,6 +108,10 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
   const [priceMin, setPriceMin] = useState(filters.minPrice ?? PRICE_FLOOR);
   const [priceMax, setPriceMax] = useState(filters.maxPrice ?? PRICE_CEIL);
   const [availableOnly, setAvailableOnly] = useState(filters.availableOnly);
+  // Phase 2: the section (a category or one of its types), kids gender, age group
+  const [draftSection, setDraftSection] = useState(filters.category);
+  const [selectedGenders, setSelectedGenders] = useState<string[]>(filters.kidsGenders);
+  const [selectedAges, setSelectedAges] = useState<string[]>(filters.ageGroups);
   const drawerCount = activeDrawerFilterCount(filters);
   const filtered = hasAnyFilter(filters);
   // Card rects captured just before the sidebar toggles, so the cards can
@@ -205,12 +216,18 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
     setPriceMin(filters.minPrice ?? PRICE_FLOOR);
     setPriceMax(filters.maxPrice ?? PRICE_CEIL);
     setAvailableOnly(filters.availableOnly);
+    setDraftSection(filters.category);
+    setSelectedGenders(filters.kidsGenders);
+    setSelectedAges(filters.ageGroups);
     setFilterOpen(true);
   }
 
   function applyFilters() {
     setFilters({
       ...filters,
+      category: draftSection,
+      kidsGenders: selectedGenders,
+      ageGroups: selectedAges,
       sort: draftSort,
       colors: selectedColors,
       sizes: selectedSizes,
@@ -237,6 +254,8 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
     setPriceMin(PRICE_FLOOR);
     setPriceMax(PRICE_CEIL);
     setAvailableOnly(false);
+    setSelectedGenders([]);
+    setSelectedAges([]);
     setFilters(clearDrawerFilters(filters));
   }
 
@@ -278,6 +297,23 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
           </button>
         </div>
         <div className="women-filter-scroll">
+          {/* Phase 2: only the filters that fit this department and section */}
+          {filterOptions.kidsGenders.length > 0 && (
+            <fieldset className="women-filter-group" data-testid="filter-kids-gender"><legend>{t("list.kids_gender")}</legend><div className="women-filter-options">
+              {filterOptions.kidsGenders.map((g) => <button key={g.code} type="button" aria-pressed={selectedGenders.includes(g.code)} onClick={() => toggleValue(g.code, selectedGenders, setSelectedGenders)} data-testid={`filter-kids-gender-${g.code}`}>{g.label}</button>)}
+            </div><p className="women-filter-note">{t("list.kids_gender_note")}</p></fieldset>
+          )}
+          {filterOptions.ageGroups.length > 0 && (
+            <fieldset className="women-filter-group" data-testid="filter-age-group"><legend>{t("list.age_group")}</legend><div className="women-filter-options">
+              {filterOptions.ageGroups.map((a) => <button key={a.code} type="button" aria-pressed={selectedAges.includes(a.code)} onClick={() => toggleValue(a.code, selectedAges, setSelectedAges)} data-testid={`filter-age-group-${a.code}`}>{a.label}</button>)}
+            </div></fieldset>
+          )}
+          {filterOptions.types.length > 1 && (
+            <fieldset className="women-filter-group" data-testid="filter-product-type"><legend>{t("list.product_type")}</legend><div className="women-filter-options">
+              <button type="button" aria-pressed={draftSection === filterOptions.typesCategory} onClick={() => setDraftSection(filterOptions.typesCategory)} data-testid="filter-product-type-all">{t("list.all_types")}</button>
+              {filterOptions.types.map((x) => <button key={x.code} type="button" aria-pressed={draftSection === x.code} onClick={() => setDraftSection(draftSection === x.code ? filterOptions.typesCategory : x.code)} data-testid={`filter-product-type-${x.code}`}>{x.label}</button>)}
+            </div></fieldset>
+          )}
           <fieldset className="women-filter-group"><legend>{t("list.sort")}</legend><div className="women-filter-options">
             {(["newest", "price-asc", "price-desc", ...(bestsellerEnabled ? ["bestseller" as const] : [])] as const).map((value) => <button key={value} type="button" aria-pressed={draftSort === value} onClick={() => setDraftSort(value)}>{t(`list.sort.${value}`)}</button>)}
           </div></fieldset>
@@ -286,8 +322,8 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
             <input type="range" aria-label={t("list.price_min")} min={PRICE_FLOOR} max={PRICE_CEIL} step={PRICE_STEP} value={priceMin} onChange={(event) => setPriceMin(Math.min(Number(event.target.value), priceMax))} />
             <input type="range" aria-label={t("list.price_max")} min={PRICE_FLOOR} max={PRICE_CEIL} step={PRICE_STEP} value={priceMax} onChange={(event) => setPriceMax(Math.max(Number(event.target.value), priceMin))} />
           </div></fieldset>
-          <fieldset className="women-filter-group"><legend>{t("list.size")}</legend><div className="women-filter-options women-filter-options-compact">
-            {filterOptions.sizes.map((size) => <button key={size.code} type="button" aria-pressed={selectedSizes.includes(size.code)} onClick={() => toggleValue(size.code, selectedSizes, setSelectedSizes)}>{size.label}</button>)}
+          <fieldset className="women-filter-group" data-testid="filter-sizes"><legend>{t("list.size")}</legend><div className="women-filter-options women-filter-options-compact">
+            {filterOptions.sizes.map((size) => <button key={size.code} type="button" aria-pressed={selectedSizes.includes(size.code)} onClick={() => toggleValue(size.code, selectedSizes, setSelectedSizes)} data-testid={`filter-size-${size.code}`}>{size.label}</button>)}
           </div></fieldset>
           <fieldset className="women-filter-group"><legend>{t("list.color")}</legend><div className="women-filter-colors">
             {filterOptions.colors.map((color) => <label key={color.code}><input type="checkbox" checked={selectedColors.includes(color.code)} onChange={() => toggleValue(color.code, selectedColors, setSelectedColors)} /><span>{color.label}</span></label>)}
@@ -337,7 +373,7 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
                 <button
                   className="women-sidebar-option"
                   type="button"
-                  aria-pressed={category === item.slug}
+                  aria-pressed={category === item.slug || (category !== "" && filterOptions.typesCategory === item.slug)}
                   onClick={() => setCategory(category === item.slug ? "" : item.slug)}
                 >
                   <span className="women-sidebar-thumb" aria-hidden="true">

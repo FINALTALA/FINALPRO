@@ -1,0 +1,25 @@
+// M-03 pre-implementation verification (ISOLATED clone): can an ARCHIVED product change materially and be re-published without review?
+import { req, rec, ok, save, sql } from './h.mjs';
+const A = 'admin'; const brand = sql('select id from brands order by name limit 1'); const cat = sql('select id from categories where "isRestricted"=false order by id limit 1');
+const st = (id) => sql(`select status from canonical_products where id='${id}'`);
+const cp = await req('POST', '/canonical-products', A, { brand_id: brand, category_id: cat, model_name: 'M03 Verify ' + Date.now(), confirm_despite_duplicate_warning: true });
+const id = cp.b.id;
+await req('POST', `/canonical-products/${id}/variants`, A, { structural_attributes: { size: 'S' } });
+for (const to of ['PENDING_REVIEW', 'PUBLISHED']) await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: to });
+const pubEdit = await req('PATCH', `/canonical-products/${id}`, A, { seo_title_en: 'edited while PUBLISHED' });
+rec('V1 a PUBLISHED product can be edited directly (no review)', pubEdit.s < 300 ? 'CONFIRMED' : 'NOT-REPRODUCED', `${pubEdit.s}`);
+await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: 'ARCHIVED' });
+const e1 = await req('PATCH', `/canonical-products/${id}`, A, { product_type: 'CLOTHING', tags: ['changed-after-archive'], seo_title_ar: 'معدل بعد الأرشفة' });
+const e2 = await req('POST', `/canonical-products/${id}/variants`, A, { structural_attributes: { size: 'XXL' } });
+rec('V2 an ARCHIVED product accepts content edits and new variants', e1.s < 300 && e2.s < 300 ? 'CONFIRMED' : 'NOT-REPRODUCED', `patch=${e1.s} ${e1.code ?? ''} variant=${e2.s}`);
+const target = sql(`select o."vendorId" from vendor_offers o where o."canonicalProductId" is not null limit 1`);
+const rp = await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: 'PUBLISHED' });
+rec('V3 materially changed ARCHIVED product re-published without review', rp.s < 300 && st(id) === 'PUBLISHED' ? 'CONFIRMED' : 'NOT-REPRODUCED', `${rp.s} final=${st(id)}`);
+const toReview = await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: 'ARCHIVED' });
+const ar2pr = await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: 'PENDING_REVIEW' });
+rec('V4 ARCHIVED -> PENDING_REVIEW (a review path for archived products) currently exists', ar2pr.s < 300 ? 'EXISTS' : 'MISSING', `${ar2pr.s} ${ar2pr.code ?? ''}`);
+const audit = sql(`select string_agg(action || ':' || coalesce("afterState"->>'status',''), ' > ' order by "occurredAt") from audit_logs where "entityId"='${id}'`);
+rec('V5 the audit log records every step (usable to detect a change after the last approval)', audit.includes('canonical_product.updated') && audit.includes('canonical_product_variant.created') ? 'CONFIRMED' : 'CHECK', audit);
+const seeded = sql(`select count(*) from canonical_products p where p.status='PUBLISHED' and not exists (select 1 from audit_logs a where a."entityId"=p.id and a.action='canonical_product.status_transition')`);
+rec('V6 published products with no recorded approval (seeded)', 'INFO', `count=${seeded} of ${sql(`select count(*) from canonical_products where status='PUBLISHED'`)}`);
+save('m03-verify');

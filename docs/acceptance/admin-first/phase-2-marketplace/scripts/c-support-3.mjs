@@ -1,0 +1,15 @@
+import { req, rec, ok, save, sql } from './h.mjs';
+const A = 'admin'; const slug = 'p2-home-' + Date.now();
+const k = await req('POST', '/admin/collections', A, { slug, title_ar: 'رئيسية P2', title_en: 'P2 Home', audience: 'WOMEN', show_on_home: true });
+await req('PUT', `/admin/collections/${k.b.id}/items`, A, { canonical_product_ids: sql(`select string_agg(id, ',') from (select distinct o."canonicalProductId" id from vendor_offers o join vendors v on v.id=o."vendorId" where o.status='ACTIVE' and v.status='ACTIVE' and v."storefrontPublished" and o."canonicalProductId" is not null limit 8) x`).split(',') });
+const home0 = JSON.stringify((await req('GET', '/collections?placement=HOME', null)).b).includes(slug);
+const p = await req('POST', `/admin/collections/${k.b.id}/publish`, A, {});
+const home = JSON.stringify((await req('GET', '/collections?placement=HOME', null)).b).includes(slug);
+const aud = JSON.stringify((await req('GET', '/collections?placement=AUDIENCE&audience=WOMEN', null)).b).includes(slug);
+const men = JSON.stringify((await req('GET', '/collections?placement=AUDIENCE&audience=MEN', null)).b).includes(slug);
+rec('C-C9 published collection appears in HOME and its audience placement only', ok(p.s < 300 && !home0 && home && aud && !men), `before=${home0} home=${home} women=${aud} men=${men}`);
+const bad = await req('GET', '/collections?placement=NOPE', null);
+rec('C-C9b bad placement -> 400', ok(bad.s === 400), `${bad.s} ${bad.code}`);
+await req('POST', `/admin/collections/${k.b.id}/archive`, A, {});
+rec('C-C13b archived collection leaves HOME', ok(!JSON.stringify((await req('GET', '/collections?placement=HOME', null)).b).includes(slug)), '');
+save('c-support-3');

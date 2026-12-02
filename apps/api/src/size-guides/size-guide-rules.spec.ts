@@ -17,6 +17,9 @@ const sizes = new Map<string, SizeInfo>([
   ['EU_38', { group: 'ADULT', sortOrder: 11 }],
   ['AGE_4_5Y', { group: 'KIDS_AGE', sortOrder: 30 }],
   ['AGE_6_7Y', { group: 'KIDS_AGE', sortOrder: 32 }],
+  ['SHOE_EU_24_5', { group: 'SHOE', sortOrder: 1018 }],
+  ['SHOE_EU_38', { group: 'SHOE', sortOrder: 1045 }],
+  ['SHOE_EU_38_5', { group: 'SHOE', sortOrder: 1046 }],
 ]);
 
 const base = (patch: Partial<DraftInput> = {}): DraftInput => ({
@@ -276,5 +279,102 @@ describe('PD-4 size guide rules', () => {
     expect(guideFitsSize(['WOMEN'], 'KIDS_AGE')).toBe(false);
     expect(guideFitsSize(['WOMEN'], 'ADULT')).toBe(true);
     expect(guideFitsSize('ALL', 'KIDS_AGE')).toBe(true);
+  });
+
+  it('Phase 3: a shoe guide - EU shoe sizes for women, men and kids (together too), footwear categories only, foot length only', () => {
+    const shoe = (rows: string[], keys = ['FOOT_LENGTH']) =>
+      base({
+        measurements: keys.map((key) => ({
+          key,
+          is_range: false,
+        })) as DraftInput['measurements'],
+        rows: rows.map((size_code) => ({ size_code, values: {} })),
+      });
+    const rows = ['SHOE_EU_38_5', 'SHOE_EU_38'];
+    for (const audiences of [
+      ['WOMEN'],
+      ['MEN'],
+      ['KIDS'],
+      ['WOMEN', 'KIDS'],
+    ] as const)
+      expect(
+        code(() =>
+          normaliseDraft(
+            shoe(rows),
+            'STANDARD',
+            sizes,
+            [...audiences],
+            ['SHOES'],
+          ),
+        ),
+      ).toBe('OK');
+    expect(
+      code(() =>
+        normaliseDraft(
+          shoe(['SHOE_EU_24_5']),
+          'STANDARD',
+          sizes,
+          ['KIDS'],
+          ['SHOES'],
+        ),
+      ),
+    ).toBe('OK');
+    // ordered by the taxonomy (38 before 38.5)
+    expect(
+      normaliseDraft(
+        shoe(rows),
+        'STANDARD',
+        sizes,
+        ['WOMEN'],
+        ['SHOES'],
+      ).rows.map((r) => r.sizeCode),
+    ).toEqual(['SHOE_EU_38', 'SHOE_EU_38_5']);
+    expect(
+      code(() =>
+        normaliseDraft(
+          shoe(rows),
+          'STANDARD',
+          sizes,
+          ['WOMEN'],
+          ['DRESSES_WOMEN'],
+        ),
+      ),
+    ).toBe('SIZE_GROUP_NOT_ALLOWED');
+    expect(
+      code(() =>
+        normaliseDraft(
+          shoe(rows, ['FOOT_LENGTH', 'CHEST']),
+          'STANDARD',
+          sizes,
+          ['WOMEN'],
+          ['SHOES'],
+        ),
+      ),
+    ).toBe('MEASUREMENT_NOT_ALLOWED');
+    expect(
+      code(() =>
+        normaliseDraft(
+          shoe(['SHOE_EU_38', 'M']),
+          'STANDARD',
+          sizes,
+          ['WOMEN'],
+          ['SHOES'],
+        ),
+      ),
+    ).toBe('SIZE_GROUP_NOT_ALLOWED');
+    // kids and adults together: shoe sizes only
+    expect(
+      code(() =>
+        normaliseDraft(base(), 'STANDARD', sizes, ['WOMEN', 'KIDS'], ['SHOES']),
+      ),
+    ).toBe('SIZE_GROUP_NOT_ALLOWED');
+    // the existing rules are unchanged
+    expect(
+      code(() =>
+        normaliseDraft(base(), 'STANDARD', sizes, ['WOMEN'], ['DRESSES_WOMEN']),
+      ),
+    ).toBe('OK');
+    expect(guideFitsSize(['KIDS'], 'SHOE')).toBe(true);
+    expect(guideFitsSize(['WOMEN'], 'SHOE')).toBe(true);
   });
 });

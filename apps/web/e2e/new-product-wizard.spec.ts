@@ -5,12 +5,14 @@ import { makeVendorEligible, prisma } from "./helpers/db";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { enterWorkspace, loginAs } from "./helpers/session";
 import { loadSharedFixtures } from "./helpers/shared-fixtures";
+import { chooseCategory, openMore } from "./helpers/wizard";
 
 // The product-entry wizard, phase A+: one panel over the store's list (the
 // storefront's «إضافة منتج», the products table), opened with the list's
 // place as changeable defaults; NO draft until the seller's first real
-// information; five flat steps - details / colours and images / sizes and
-// measurements / stock and price / review and publish; stock as one grid
+// information; four screens (simplified entry) - details / colours and
+// images / sizes, stock and price / review and publish, the optional fields
+// in closed sections; stock as one grid
 // per branch (colours x sizes, keyboard, per-cell and overall save state,
 // quick fill, totals); an optional measurements table (cm) shown to shoppers
 // as «جدول المقاسات (سم)»; two actions only - «حفظ كمسودة» and «نشر» (created
@@ -96,7 +98,8 @@ test.describe("Product-entry wizard (phase A+)", () => {
     });
     await openPanel(page);
     await expect(page.getByTestId("wz-save-state")).toHaveAttribute("data-state", "local");
-    await expect(page.getByRole("list").filter({ has: page.getByTestId("wz-step-5") }).getByRole("listitem")).toHaveCount(5);
+    await expect(page.getByRole("list").filter({ has: page.getByTestId("wz-step-4") }).getByRole("listitem")).toHaveCount(4);
+    await expect(page.getByTestId("wz-step-5")).toHaveCount(0);
     // Context only (audience) is not information.
     await page.getByRole("radio", { name: "نساء" }).check();
     await page.getByTestId("wz-panel-close").click();
@@ -169,7 +172,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     expect(((await prisma.offerDraft.findUniqueOrThrow({ where: { id } })).payload as { title_ar?: string }).title_ar).toBe("أحتفظ بنسختي");
   });
 
-  test("the evening dress, five steps, no English name: colours with their own images; EU sizes and a measurements table; the stock grid (fill all / row / column, typed cells, Enter goes down, a size a colour lacks is «—», totals, every cell saved); published with «نشر» exactly as entered; shoppers see «جدول المقاسات (سم)»", async ({ page }) => {
+  test("the evening dress, four steps, no English name: colours with their own images; EU sizes and a measurements table; the stock grid (fill all / row / column, typed cells, Enter goes down, a size a colour lacks is «—», totals, every cell saved); published with «نشر» exactly as entered; shoppers see «جدول المقاسات (سم)»", async ({ page }) => {
     await open(page, `/vendor/${vendorId}/offers`);
     await page.getByTestId("offers-add-product").click();
     await expect(page.getByTestId("wz-panel")).toBeVisible();
@@ -177,11 +180,15 @@ test.describe("Product-entry wizard (phase A+)", () => {
     dressTitle = `فستان سهرة ${unique("x").slice(-5)}`;
     // Step 1 - the English name is optional (no star, never asked for).
     await page.getByRole("radio", { name: "نساء" }).check();
-    await page.getByTestId("wz-category").selectOption("DRESSES_WOMEN");
-    await expect(page.getByTestId("wz-context")).toHaveText("نساء › فساتين");
+    await chooseCategory(page, "DRESSES_WOMEN");
+    await expect(page.getByTestId("wz-context")).toHaveText("نساء › فستان");
     await page.getByTestId("wz-title-ar").fill(dressTitle);
-    await expect(page.locator("label").filter({ hasText: "اسم المنتج بالإنجليزية" })).toContainText("اختياري");
     await page.getByTestId("wz-brand-none").click();
+    // the optional fields wait in the closed «تفاصيل إضافية»
+    await expect(page.getByTestId("wz-more-details")).toHaveJSProperty("open", false);
+    await expect(page.getByTestId("wz-title-en")).toBeHidden();
+    await openMore(page, "wz-more-details");
+    await expect(page.locator("label").filter({ hasText: "اسم المنتج بالإنجليزية" })).toContainText("اختياري");
     await page.getByTestId("wz-spec-material").selectOption("شيفون");
     await page.getByTestId("wz-next").click();
 
@@ -197,12 +204,14 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.getByTestId("wz-size-system")).toHaveCount(0);
     await page.getByTestId("wz-next").click();
 
-    // Step 3 - sizes: the system first (EU suggested for dresses); then the measurements table.
+    // Step 3 - sizes: the system first (EU suggested for dresses); then the measurements table (closed until opened).
     await expect(page.getByTestId("wz-size-system-EU")).toContainText("مقترح لهذه الفئة");
     await page.getByTestId("wz-size-system-EU").click();
     for (const s of SIZES) await page.getByTestId(`wz-size-BROWN-${s}`).click();
     await page.getByTestId("wz-sizes-copy-BLACK").click();
     for (const s of SIZES.slice(1, 5)) await page.getByTestId(`wz-size-OLIVE-${s}`).click();
+    await expect(page.getByTestId("wz-more-measure")).toHaveJSProperty("open", false);
+    await openMore(page, "wz-more-measure");
     const measure = page.getByTestId("wz-measure");
     await expect(measure).toContainText("جدول القياسات (سم)");
     await expect(measure).toContainText("اختياري");
@@ -222,9 +231,8 @@ test.describe("Product-entry wizard (phase A+)", () => {
       await page.getByTestId(`wz-measure-${s}-LENGTH`).fill(String(130 + i) + ".5");
     }
     await expect(page.getByTestId("wz-measure-missing")).toHaveCount(0);
-    await page.getByTestId("wz-next").click();
 
-    // Step 4 - price and the stock grid (one table per branch).
+    // The same step - price and the stock grid (one table per branch).
     await expect(page.getByTestId("wz-panel")).not.toContainText("متغيرات");
     await page.getByTestId("wz-price").fill("180");
     await page.getByTestId(`wz-branch-${branchA}`).click();
@@ -263,7 +271,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.locator(".wz-sku")).toHaveCount(0);
     await page.getByTestId("wz-next").click();
 
-    // Step 5 - review: nothing missing, «نشر» on; two actions only.
+    // Step 4 - review: nothing missing, «نشر» on; two actions only.
     await expect(page.getByTestId("wz-summary-versions")).toHaveText("16");
     await expect(page.getByTestId("wz-summary-stock")).toContainText("54");
     await expect(page.getByTestId("wz-summary-stock")).toContainText("36");
@@ -323,16 +331,16 @@ test.describe("Product-entry wizard (phase A+)", () => {
     const before = await openDrafts();
     await page.getByTestId("store-add-product").click();
     await expect(page.getByTestId("wz-panel")).toBeVisible();
-    await expect(page.getByTestId("wz-context")).toHaveText("نساء › فساتين");
+    await expect(page.getByTestId("wz-context")).toHaveText("نساء › فستان");
     await expect(page.getByRole("radio", { name: "نساء" })).toBeChecked();
-    await expect(page.getByTestId("wz-category")).toHaveValue("DRESSES_WOMEN");
+    await expect(page.getByTestId("wz-category")).toHaveAttribute("data-value", "DRESSES_WOMEN");
     expect(await openDrafts()).toBe(before);
 
     await page.getByRole("radio", { name: "رجال" }).check();
-    await expect(page.getByTestId("wz-category")).toHaveValue("");
-    await expect(page.getByTestId("wz-category").locator('option[value="DRESSES_WOMEN"]')).toHaveCount(0);
-    await page.getByTestId("wz-category").selectOption("SHIRTS");
-    await expect(page.getByTestId("wz-context")).toHaveText("رجال › قمصان");
+    await expect(page.getByTestId("wz-category")).toHaveAttribute("data-value", "");
+    await expect(page.getByTestId("wz-type-option-DRESS")).toHaveCount(0);
+    await chooseCategory(page, "SHIRTS");
+    await expect(page.getByTestId("wz-context")).toHaveText("رجال › قميص");
     const name = `قميص كتان ${unique("m").slice(-5)}`;
     await page.getByTestId("wz-title-ar").fill(name);
     await saved(page);
@@ -358,7 +366,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.getByTestId("wz-panel")).toBeVisible();
     await expect(page.getByTestId("wz-title-ar")).toHaveValue(name);
     await expect(page.getByRole("radio", { name: "رجال" })).toBeChecked();
-    await expect(page.getByTestId("wz-category")).toHaveValue("SHIRTS");
+    await expect(page.getByTestId("wz-category")).toHaveAttribute("data-value", "SHIRTS");
   });
 
   test("the owner-only cards never reach the public: a visitor (and the owner outside the workspace) sees no draft or unpublished card", async ({ browser }) => {
@@ -434,7 +442,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.getByTestId("wz-publish")).toBeDisabled();
     // The marks follow the check: step 1 is the one with something missing.
     await expect(page.getByTestId("wz-step-1")).toHaveAttribute("data-status", "warn");
-    for (const n of [2, 3, 4]) await expect(page.getByTestId(`wz-step-${n}`)).toHaveAttribute("data-status", "done");
+    for (const n of [2, 3]) await expect(page.getByTestId(`wz-step-${n}`)).toHaveAttribute("data-status", "done");
     await page.getByTestId("wz-step-1").click();
     await expect(page.getByTestId("wz-brand-status")).toContainText("العلامة التجارية قيد المراجعة");
     await expect(page.getByTestId("wz-brand-chosen")).not.toContainText("بدون علامة");
@@ -473,7 +481,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await page.getByTestId("wz-brand-none").click();
     await expect(page.getByTestId("wz-brand-chosen")).toContainText("بدون علامة تجارية");
     await saved(page);
-    await page.getByTestId("wz-step-5").click();
+    await page.getByTestId("wz-step-4").click();
     await expect(page.getByTestId("wz-ready")).toBeVisible({ timeout: 15_000 });
     await page.getByTestId("wz-publish").click();
     await expect(page).toHaveURL(new RegExp(`/vendor/${vendorId}/offers/[0-9a-f-]{36}$`), { timeout: 30_000 });
@@ -481,7 +489,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     expect(offer.brand?.isNoBrandSentinel).toBe(true);
   });
 
-  test("missing information is listed in Arabic before publishing, each with «اذهبي إليه» to its own step (price -> step 4) - «نشر» off, never API English; without a table a gentle «إضافة جدول القياسات تقلل الإرجاع»", async ({ page }) => {
+  test("missing information is listed in Arabic before publishing, each with «اذهبي إليه» to its own step (price -> step 3, sizes, stock and price) - «نشر» off, never API English; without a table a gentle «إضافة جدول القياسات تقلل الإرجاع»", async ({ page }) => {
     const id = await apiDraft({ title_ar: "ناقص", layout: 5, step: 5 });
     await open(page, `/vendor/${vendorId}/offers/drafts/${id}`);
     const box = page.getByTestId("wz-missing");
@@ -493,7 +501,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.getByTestId("wz-publish")).toBeDisabled();
     await expect(page.locator("body")).not.toContainText(/Choose at least|DRAFT_|required/i);
     await box.locator('li[data-code="PRICE_REQUIRED"]').getByRole("button").click();
-    await expect(page.getByTestId("wz-step-4")).toHaveAttribute("aria-current", "step");
+    await expect(page.getByTestId("wz-step-3")).toHaveAttribute("aria-current", "step");
     await expect(page.getByTestId("wz-price")).toBeVisible();
 
     // Complete but no table: publishable, with the gentle hint linking to step 3.
@@ -504,6 +512,8 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(page.getByTestId("wz-publish")).toBeEnabled();
     await hint.getByRole("button").click();
     await expect(page.getByTestId("wz-step-3")).toHaveAttribute("aria-current", "step");
+    // «إضافة الجدول» opens the closed measurements section by itself
+    await expect(page.getByTestId("wz-more-measure")).toHaveJSProperty("open", true);
     await expect(page.getByTestId("wz-measure")).toBeVisible();
   });
 
@@ -570,36 +580,37 @@ test.describe("Product-entry wizard (phase A+)", () => {
     await expect(mark(2).locator(".wz-step-num")).toHaveText("2");
     await page.getByTestId("wz-step-1").click();
     await page.getByRole("radio", { name: "نساء" }).check();
-    await page.getByTestId("wz-category").selectOption("DRESSES_WOMEN");
+    await chooseCategory(page, "DRESSES_WOMEN");
     await page.getByTestId("wz-title-ar").fill("فستان للعلامات");
     await page.getByTestId("wz-brand-none").click();
     await page.getByTestId("wz-step-2").click();
     await expect(mark(1)).toHaveAttribute("data-status", "done");
     await expect(mark(1).locator(".wz-step-num")).toHaveText("✓");
-    await page.getByTestId("wz-step-5").click();
+    await page.getByTestId("wz-step-4").click();
     await expect(mark(2)).toHaveAttribute("data-status", "warn");
-    await expect(mark(4)).toHaveAttribute("data-status", "todo");
+    // screen 3 was visited first, with no price yet: a quiet «!»
+    await expect(mark(3)).toHaveAttribute("data-status", "warn");
     await expect(page.getByTestId("wz-missing")).toContainText("اختاري لوناً واحداً على الأقل.");
   });
 
-  test("older drafts open at the right step of the five: a four-step draft at its review -> 5, its sizes-and-stock step -> 3; a three-step (phase A) draft at its review -> 5; moving saves the new numbering", async ({ page }) => {
+  test("older drafts open at the right screen of the four: a four-step draft at its review -> 4, its sizes-and-stock step -> 3; a three-step (phase A) draft at its review -> 4; moving saves the five-step numbering the API keeps", async ({ page }) => {
     const img = await anImage();
     const old4 = await apiDraft({ step: 4, title_ar: "قديمة ٤", colors: [{ code: "BLACK", images: [img] }], sizes: { BLACK: ["EU_38"] }, default_stock: { [branchA]: 2 } });
     const old3 = await apiDraft({ step: 3, title_ar: "قديمة ٣", colors: [{ code: "BLACK", images: [img] }], sizes: { BLACK: ["EU_38"] }, default_stock: { [branchA]: 2 } });
     const phaseA = await apiDraft({ step: 3, title_ar: "المرحلة أ", size_system: "EU", colors: [{ code: "BLACK", images: [img] }], sizes: { BLACK: ["EU_38"] }, stock: { [branchA]: { "BLACK|EU_38": 1 } } });
     await open(page, `/vendor/${vendorId}/offers/drafts/${old4}`);
-    await expect(page.getByTestId("wz-step-5")).toHaveAttribute("aria-current", "step");
+    await expect(page.getByTestId("wz-step-4")).toHaveAttribute("aria-current", "step");
     await page.goto(`/vendor/${vendorId}/offers/drafts/${old3}`);
     await expect(page.getByTestId("wz-step-3")).toHaveAttribute("aria-current", "step");
     await page.goto(`/vendor/${vendorId}/offers/drafts/${phaseA}`);
-    await expect(page.getByTestId("wz-step-5")).toHaveAttribute("aria-current", "step");
-    await page.getByTestId("wz-step-4").click();
+    await expect(page.getByTestId("wz-step-4")).toHaveAttribute("aria-current", "step");
+    await page.getByTestId("wz-step-3").click();
     await expect
       .poll(async () => (await prisma.offerDraft.findUniqueOrThrow({ where: { id: phaseA } })).payload)
-      .toMatchObject({ layout: 5, step: 4 });
+      .toMatchObject({ layout: 5, step: 3 });
     // «مسوداتي» says the same step.
     await page.goto(`/vendor/${vendorId}/offers/new`);
-    await expect(page.getByTestId("wz-draft-item").filter({ hasText: "قديمة ٤" })).toContainText("الخطوة 5 من 5");
+    await expect(page.getByTestId("wz-draft-item").filter({ hasText: "قديمة ٤" })).toContainText("الخطوة 4 من 4");
   });
 
   test("one «مسوداتي»: open drafts and products created but not published (from the classic form too) together; such a product opens its own page, where the same check lists what is missing and the size table is added and edited (a new version each time) before publishing", async ({ page }) => {
@@ -670,7 +681,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     expect((await guideVersions(created.body.offer_id)).map((v) => [v.version, v.status])).toEqual([[1, "RETIRED"], [2, "PUBLISHED"]]);
   });
 
-  test("phone: the five steps show the current one's name and the others' numbers; the stock grid scrolls sideways inside itself with the colour column staying in view - the page never scrolls sideways", async ({ page }) => {
+  test("phone: the four steps show the current one's name and the others' numbers; the stock grid scrolls sideways inside itself with the colour column staying in view - the page never scrolls sideways", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await open(page, `/store/${slug}`);
     await deptTab(page, "نساء").click();
@@ -681,7 +692,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
     const change = await page.getByTestId("wz-context-change").boundingBox();
     expect(Math.abs(chip!.y + chip!.height / 2 - (change!.y + change!.height / 2))).toBeLessThan(4);
     await expect(page.getByTestId("wz-step-1").locator(".wz-step-label")).toBeVisible();
-    for (const n of [2, 3, 4, 5]) await expect(page.getByTestId(`wz-step-${n}`).locator(".wz-step-label")).toBeHidden();
+    for (const n of [2, 3, 4]) await expect(page.getByTestId(`wz-step-${n}`).locator(".wz-step-label")).toBeHidden();
     await expectNoHorizontalOverflow(page);
     await page.getByTestId("wz-panel-close").click();
 
@@ -691,7 +702,7 @@ test.describe("Product-entry wizard (phase A+)", () => {
       colors: [{ code: "BLACK", images: [img] }, { code: "WHITE", images: [img] }], size_system: "EU", sizes: { BLACK: SIZES, WHITE: SIZES },
     });
     await page.goto(`/vendor/${vendorId}/offers/drafts/${id}`);
-    await expect(page.getByTestId("wz-step-4").locator(".wz-step-label")).toBeVisible();
+    await expect(page.getByTestId("wz-step-3").locator(".wz-step-label")).toBeVisible();
     const wrap = page.getByTestId("wz-grid-wrap");
     await expect(wrap).toBeVisible();
     expect(await wrap.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
@@ -718,9 +729,10 @@ test.describe("Product-entry wizard (phase A+)", () => {
       await expect(page.getByRole("heading", { level: 2, name: "Details" })).toBeVisible();
       await expect(page.locator("label").filter({ hasText: "Product name in English" })).toContainText(/optional/i);
       await page.getByRole("radio", { name: "Women" }).check();
-      await expect(page.getByTestId("wz-category").locator('option[value="DRESSES_WOMEN"]')).toHaveCount(1);
+      // Phase 2: one tree - heels are sold for women, not for kids
+      await expect(page.getByTestId("wz-type-option-HEEL")).toHaveCount(1);
       await page.getByRole("radio", { name: "Kids" }).check();
-      await expect(page.getByTestId("wz-category").locator('option[value="DRESSES_WOMEN"]')).toHaveCount(0);
+      await expect(page.getByTestId("wz-type-option-HEEL")).toHaveCount(0);
       await expectNoHorizontalOverflow(page);
 
       expect(dressId).not.toBe("");

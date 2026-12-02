@@ -1,3 +1,4 @@
+import { sizeSystemFit } from '../taxonomy/size-systems';
 import { compositionForOffer, compositionView } from '../offers/composition';
 import {
   BadRequestException,
@@ -18,6 +19,7 @@ import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
   resolveUnifiedPrice,
   UnifiedPrice,
+  withBasePrice,
 } from '../offers/pricing/unified-price.util';
 import { bucketForStock } from '../common/availability.util';
 import { modelProblem } from '../offers/offer-presentation';
@@ -48,6 +50,7 @@ import {
   uploadsDir,
 } from '../uploads/uploads.util';
 import {
+  colorPrice,
   DraftPayload,
   discountFields,
   draftDisplayTitle,
@@ -1079,6 +1082,54 @@ export class OfferDraftsService {
    * 2 colours and images, 3 sizes and measurements, 4 stock and price);
    * hints are suggestions that never block.
    */
+  /**
+   * Phase 2: the draft's classification as it is stored - with a product
+   * type: the type, the legacy category it is stored under for the
+   * audience, the kids gender (refused with the taxonomy's own codes); a
+   * draft without one (saved before Phase 2, or from the Excel import):
+   * its legacy category and the one type that category unambiguously is.
+   */
+  async classify(p: DraftPayload): Promise<{
+    category: string | null;
+    productTypeCode: string | null;
+    kidsGender: 'GIRLS' | 'BOYS' | 'UNISEX' | null;
+  }> {
+    if (p.product_type && p.audience) {
+      const r = await this.taxonomy.resolveProductType({
+        type: p.product_type,
+        audience: p.audience,
+        kidsGender: p.kids_gender ?? null,
+      });
+      return {
+        category: r.category,
+        productTypeCode: p.product_type,
+        kidsGender: r.kidsGender,
+      };
+    }
+    const legacy = await this.taxonomy.typeOfLegacy(p.category);
+    return {
+      category: p.category ?? null,
+      productTypeCode: legacy?.typeCode ?? null,
+      kidsGender: p.audience === 'KIDS' ? (legacy?.kidsGender ?? null) : null,
+    };
+  }
+
+  /** Phase 3: the draft's size system against its product type (see sizeSystemFit). */
+  private async sizeFit(p: DraftPayload, isEditOfPublished: boolean) {
+    const typeCode =
+      p.product_type ??
+      (await this.taxonomy.typeOfLegacy(p.category))?.typeCode;
+    const systems = new Set(draftSizes(p).map(sizeSystemOf));
+    const system =
+      p.size_system ?? (systems.size === 1 ? [...systems][0] : null);
+    return sizeSystemFit(
+      await this.taxonomy.productTypeNode(typeCode),
+      p.audience,
+      system,
+      isEditOfPublished,
+    );
+  }
+
   async publishProblems(
     db: Prisma.TransactionClient | PrismaService,
     vendorId: string,
@@ -1089,6 +1140,27 @@ export class OfferDraftsService {
       (x) => !d.editOfOfferId || x.code !== 'STOCK_REQUIRED',
     );
     const hints: DraftProblem[] = [];
+
+    // Phase 2: the product type must be sold for the audience; a kids
+    // product needs its gender (a type with one possible gender has it).
+    if (p.product_type && p.audience) {
+      try {
+        await this.classify(p);
+      } catch (err) {
+        if (!(err instanceof BadRequestException)) throw err;
+        const code = (err.getResponse() as { code?: string }).code ?? '';
+        problems.push({ code, step: 1 });
+      }
+    }
+
+    // Phase 3: the size system must fit the type - EU shoe sizes only on
+    // footwear, footwear in EU shoe sizes (a draft of a product already
+    // sold in EU clothing sizes: a hint, never refused or converted)
+    {
+      const fit = await this.sizeFit(p, Boolean(d.editOfOfferId));
+      if (fit.problem) problems.push({ code: fit.problem, step: 3 });
+      if (fit.hint) hints.push({ code: fit.hint, step: 3 });
+    }
 
     // Brand: under review blocks publishing (named as such); rejected or
     // withdrawn: choose again; an existing brand must still exist.
@@ -1586,6 +1658,8 @@ export class OfferDraftsService {
       if (d.editOfOfferId) throw editUseApply();
       const p = readDraftPayload(d.payload, await this.familyNames());
       const problems = draftProblems(p);
+      const fit = await this.sizeFit(p, false);
+      if (fit.problem) problems.push({ code: fit.problem, step: 3 });
       if (problems.length > 0) {
         throw new ConflictException({
           code: 'DRAFT_INCOMPLETE',
@@ -1593,6 +1667,10 @@ export class OfferDraftsService {
           details: problems,
         });
       }
+      // Phase 2: the type decides the stored (legacy) category; the specs,
+      // template and size guide below then follow that same category
+      const classified = await this.classify(p);
+      p.category = classified.category;
       const { audiences, categories } =
         await this.taxonomy.validateClassification({
           audiences: [p.audience!],
@@ -1707,6 +1785,11 @@ export class OfferDraftsService {
               p.composition,
             ) as unknown as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
           countryOfOrigin: p.country_of_origin ?? null,
+          // colour prices: the default every colour without its own price sells at
+          defaultPrice: p.price!,
+          // Phase 2: the product type and (a kids product) its gender
+          productTypeCode: classified.productTypeCode,
+          kidsGender: classified.kidsGender,
         },
       });
       // «باركود المنتج للمحل»: the code chosen in the wizard, on the new
@@ -1854,12 +1937,19 @@ export class OfferDraftsService {
         tx,
       );
 
-      // Every colour x size: one sellable version at the product's one price.
-      // Phase A++: the discount through the same rules, on every version alike.
+      // Every colour x size: one sellable version at its colour's own price,
+      // else the product's default. Phase A++: the ONE discount through the
+      // same rules, on every version alike (a sale price below every price).
       const price = resolveUnifiedPrice({
         base_price: p.price!,
         ...discountFields(p.discount),
       });
+      const priceOf = new Map(
+        p.colors!.map((c) => [
+          c.key,
+          withBasePrice(price, colorPrice(p, c.key)!),
+        ]),
+      );
       const now = new Date();
       // The product's colours, in the seller's order (the first is the
       // default): the draft's key -> the new product colour id.
@@ -1877,6 +1967,7 @@ export class OfferDraftsService {
             hex: c.hex ?? null,
             swatchUrl: c.swatch ?? null,
             sortOrder: i,
+            priceOverride: p.color_prices?.[c.key] ?? null,
           },
         });
         colorIdOf.set(c.key, row.id);
@@ -1910,7 +2001,7 @@ export class OfferDraftsService {
             specsTextAr: p.description_ar?.trim() || null,
             specsTextEn: p.description_en?.trim() || null,
             matchProposalStatus: 'NONE',
-            ...price,
+            ...priceOf.get(v.color)!,
           },
         });
         await tx.priceHistory.create({

@@ -1,0 +1,122 @@
+التصنيفات
+إدارة المنصة
+تصنيف جديد
+الاسم بالعربية
+الاسم بالإنجليزية
+التصنيف الأب (اختياري)
+بدون - تصنيف رئيسي
+أزياء نسائية تجريبية
+فساتين
+قمصان
+فساتين بنات
+تيشيرتات
+بلايز
+بناطيل
+جينز
+بناطيل رسمية
+شورتات
+هوديز
+جكيتات
+معاطف
+قفاطين
+بليزرات
+كنزات وتريكو
+ليغينغز
+أطقم
+تنانير
+بدلات رسمية
+ملابس رياضية
+ملابس نوم
+أحذية
+ملابس مناسبات وأعياد
+محافظ
+ملابس مواليد
+ساعات
+بودي أطفال
+أحزمة
+سالوبيت
+قبعات وطواقي
+إكسسوارات الشعر
+كنزات
+كارديغان
+جاكيتات
+سويت شيرت
+بدلات
+أوفرولات
+عبايات
+حجابات
+حقائب
+مجوهرات
+نظارات
+قبعات
+جوارب
+إنشاء
+أزياء نسائية تجريبية Demo Women Fashion
+تعديل
+تقييد
+حذف
+فساتين Via Demo Women - Dresses
+قمصان Via Demo Men - SHIRTS
+فساتين بنات Via Demo Kids - GIRLS_DRESSES
+تيشيرتات Via Demo Men - TSHIRTS
+تيشيرتات Via Demo Kids - TSHIRTS
+بلايز Via Demo Men - BLOUSES_MEN
+قمصان Via Demo Kids - SHIRTS
+بناطيل Via Demo Men - TROUSERS
+جينز Via Demo Kids - JEANS
+جينز Via Demo Men - JEANS
+بناطيل Via Demo Kids - TROUSERS
+بناطيل رسمية Via Demo Men - FORMAL_TROUSERS
+شورتات Via Demo Kids - SHORTS
+شورتات Via Demo Men - SHORTS
+هوديز Via Demo Kids - HOODIES
+جكيتات Via Demo Men - JACKETS
+جكيتات Via Demo Kids - JACKETS
+معاطف Via Demo Men - COATS
+معاطف Via Demo Kids - COATS
+قفاطين Via Demo Women - Kaftans
+بليزرات Via Demo Men - BLAZERS
+كنزات وتريكو Via Demo Kids - KNITWEAR
+هوديز Via Demo Men - HOODIES
+ليغينغز Via Demo Kids - LEGGINGS
+أطقم Via Demo Women - Sets
+كنزات وتريكو Via Demo Men - KNITWEAR
+تنانير Via Demo Kids - SKIRTS
+قمصان Via Demo Women - Shirts
+بدلات رسمية Via Demo Men - FORMAL_SUITS
+ملابس رياضية Via Demo Kids - SPORTSWEAR
+بلايز Via Demo Women - Blouses
+ملابس رياضية Via Demo Men - SPORTSWEAR
+ملابس نوم Via Demo Kids - SLEEPWEAR
+أحذية Via Demo Men - SHOES
+ملابس مناسبات وأعياد Via Demo Kids - OCCASION_WEAR
+محافظ Via Demo Men - WALLETS
+ملابس مواليد Via Demo Kids - NEWBORN
+تيشيرتات Via Demo Women - T-Shirts
+ساعات Via Demo Men - WATCHES
+بودي أطفال Via Demo Kids - BABY_BODYSUITS
+أحزمة Via Demo Men - BELTS
+سالوبيت Via Demo Kids - DUNGAREES
+قبعات وطواقي Via Demo Men - HATS_CAPS
+إكسسوارات الشعر Via Demo Kids - HAIR_ACCESSORIES
+كنزات Via Demo Women - Knitwear
+كارديغان Via Demo Women - Cardigans
+جاكيتات Via Demo Women - Jackets
+هوديز Via Demo Women - Hoodies
+سويت شيرت Via Demo Women - Sweatshirts
+معاطف Via Demo Women - Coats
+جينز Via Demo Women - Jeans
+بليزرات Via Demo Women - Blazers
+بدلات Via Demo Women - Suits
+بناطيل Via Demo Women - Trousers
+تنانير Via Demo Women - Skirts
+أوفرولات Via Demo Women - Jumpsuits
+عبايات Via Demo Women - Abayas
+حجابات Via Demo Women - Hijabs
+أحذية Via Demo Women - Shoes
+حقائب Via Demo Women - Handbags
+مجوهرات Via Demo Women - Jewellery
+ساعات Via Demo Women - Watches
+نظارات Via Demo Women - Eyewear
+قبعات Via Demo Women - Hats
+جوارب Via Demo Women - Socks

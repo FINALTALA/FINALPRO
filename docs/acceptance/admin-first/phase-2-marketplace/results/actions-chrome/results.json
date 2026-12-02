@@ -1,0 +1,86 @@
+[
+ {
+  "id": "FIX fixtures created via API (rename request, review report)",
+  "v": "FAIL",
+  "sev": "",
+  "e": "rename=201 report=409 {\"error\":{\"code\":\"REVIEW_ALREADY_REPORTED\",\"message\":\"You have already reported this review\",\"detail"
+ },
+ {
+  "id": "UI-A1 stores list: status filter + search",
+  "v": "PASS",
+  "sev": "",
+  "e": "all=20 suspended=1 search=1"
+ },
+ {
+  "id": "UI-A2 one-letter search gives a readable message",
+  "v": "PASS",
+  "sev": "",
+  "e": "\"أدخلي حرفين على الأقل للبحث. | \""
+ },
+ {
+  "id": "UI-A3 suspend through the panel",
+  "v": "PASS",
+  "sev": "",
+  "e": "db=SUSPENDED shortReasonBlocked=true pageShowsSuspended=true"
+ },
+ {
+  "id": "UI-A4 reactivate through the panel",
+  "v": "PASS",
+  "sev": "",
+  "e": "db=ACTIVE"
+ },
+ {
+  "id": "UI-A5 verification tabs",
+  "v": "FAIL",
+  "sev": "",
+  "e": "pending=0 decided=15"
+ },
+ {
+  "id": "UI-A6 approve branch evidence in the UI",
+  "v": "UNVERIFIED",
+  "sev": "",
+  "e": "no pending branch left in the clone"
+ },
+ {
+  "id": "UI-B1 offers list renders with filters",
+  "v": "PASS",
+  "sev": "",
+  "e": "selects=2 rows=50"
+ },
+ {
+  "id": "UI-B2 hide an offer through the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "db=HIDE public=\"لا\""
+ },
+ {
+  "id": "UI-B3 restore through the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": ""
+ },
+ {
+  "id": "UI-B4 create canonical product in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "bc15956d-0b03-43e1-b632-6e75ef75e8c0|DRAFT"
+ },
+ {
+  "id": "UI-B5 DRAFT detail offers \"archive\" (the review bypass path)",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "buttons=[\"مساحة إدارة المنصة\\n▾\",\"خروج من مساحة العمل\",\"إرسال للمراجعة\",\"أرشفة\",\"تقييد\",\"دمج هذا المنتج في...\",\"تقسيم هذا المنتج\",\"حفظ\",\"حذف\",\"+ إضافة خاصية\",\"إضافة متغيّر\",\"EN\"]"
+ },
+ {
+  "id": "UI-B6 approve a rename request in the UI",
+  "v": "PASS",
+  "sev": "",
+  "e": "P2 UI name -> P2 UI name"
+ },
+ {
+  "id": "UI-Z no 5xx during the UI flows",
+  "v": "PASS",
+  "sev": "",
+  "e": "[]"
+ }
+]

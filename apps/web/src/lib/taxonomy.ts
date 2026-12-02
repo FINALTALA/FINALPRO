@@ -34,8 +34,34 @@ export interface TaxonomyColor extends TaxonomyOption {
 export interface TaxonomySize {
   code: string;
   label: string;
-  group: "ADULT" | "KIDS_AGE";
+  /** Phase 3: SHOE - the EU shoe sizes (16-48, with half sizes). */
+  group: "ADULT" | "KIDS_AGE" | "SHOE";
   sort_order: number;
+  /** Phase 2: the kids age group of an age size (null for adult sizes). */
+  age_group?: KidsAgeGroup | null;
+}
+
+/** Phase 2: the unified product taxonomy (group -> category -> product type). */
+export type KidsGender = "GIRLS" | "BOYS" | "UNISEX";
+export type KidsAgeGroup = "NEWBORN" | "BABY" | "TODDLER" | "CHILDREN" | "TEENS";
+
+export interface ProductCategoryNode extends TaxonomyOption {
+  group: string;
+}
+
+export interface ProductTypeNode extends TaxonomyOption {
+  category: string;
+  group: string;
+  /** Search words (Arabic and English) - matched, never shown. */
+  aliases: string[];
+  /** audience -> the legacy category such a product is stored under. */
+  audiences: Partial<Record<"WOMEN" | "MEN" | "KIDS", string>>;
+  /** The genders a kids product of this type can be. */
+  kids_genders: KidsGender[];
+  /** Phase 3: footwear takes EU shoe sizes; apparel the clothing systems. */
+  size_kind?: "APPAREL" | "FOOTWEAR";
+  /** Phase 3: may also be sold in one size (slippers). */
+  allows_one_size?: boolean;
 }
 
 export interface TaxonomyDto {
@@ -45,6 +71,13 @@ export interface TaxonomyDto {
   categories: TaxonomyCategory[];
   colors: TaxonomyColor[];
   sizes: TaxonomySize[];
+  groups?: TaxonomyOption[];
+  product_categories?: ProductCategoryNode[];
+  product_types?: ProductTypeNode[];
+  /** Legacy category -> the one type it is (products saved before Phase 2). */
+  legacy_types?: Record<string, { type: string; kids_gender: KidsGender | null }>;
+  kids_genders?: (TaxonomyOption & { code: KidsGender })[];
+  age_groups?: (TaxonomyOption & { code: KidsAgeGroup; sizes: string[] })[];
 }
 
 type TaxonomyState =

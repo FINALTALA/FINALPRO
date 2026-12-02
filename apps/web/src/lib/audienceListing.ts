@@ -129,7 +129,8 @@ function loadMore() {
         nextCursor: page.next_cursor,
         total: page.total,
         status: page.next_cursor ? "idle" : "done",
-        categoryCounts: page.category_counts ?? state.categoryCounts,
+        // Phase 2: the circles are taxonomy nodes - their counts are the node counts
+        categoryCounts: page.type_counts ?? page.category_counts ?? state.categoryCounts,
         allCount: page.all_count ?? state.allCount,
         bestsellerEnabled: page.bestseller_enabled ?? false,
       });

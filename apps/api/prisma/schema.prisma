@@ -32,12 +32,12 @@ enum PlatformRole {
 /// later password reset or login (those re-prove the password, not
 /// phone ownership).
 model User {
-  id              String        @id @default(uuid())
-  phone           String        @unique
-  passwordHash    String
-  email           String?
-  languagePref    String        @default("ar")
-  phoneVerifiedAt DateTime?
+  id               String        @id @default(uuid())
+  phone            String        @unique
+  passwordHash     String
+  email            String?
+  languagePref     String        @default("ar")
+  phoneVerifiedAt  DateTime?
   /// Bumped atomically alongside passwordHash on every password reset
   /// (Sprint 2 review fix). SessionData carries the version a session
   /// was issued under; SessionAuthGuard rejects a stale one even if the
@@ -45,10 +45,10 @@ model User {
   /// down at reset time) - Postgres, not Redis availability, is the
   /// actual security boundary for "did a password reset invalidate
   /// this session."
-  sessionVersion  Int           @default(0)
+  sessionVersion   Int           @default(0)
   /// Sprint 3 addition - see PlatformRole. Null (the default) for every
   /// regular customer/vendor account.
-  platformRole    PlatformRole?
+  platformRole     PlatformRole?
   /// Sprint 22 (FR-AUTH-014, PDR-034): null = active. Set by
   /// `DELETE /customers/me` (a deactivation, never a hard delete) in
   /// the SAME transaction as sessionVersion++ - every session issued
@@ -63,37 +63,37 @@ model User {
   /// Q11/OPEN-009) - deliberately NOT built here: no purge job, no
   /// anonymization, no PII-hiding. This column alone is the full extent
   /// of what Sprint 22 builds for retention.
-  deactivatedAt   DateTime?
-  createdAt       DateTime      @default(now())
+  deactivatedAt    DateTime?
+  createdAt        DateTime      @default(now())
   /// VIA phase 3: a platform administrator's suspension - separate from
   /// the user's own deactivation above (lifting one never lifts the
   /// other). While set, SessionAuthGuard and login refuse the account.
   suspendedAt      DateTime?
   suspensionReason String?
   suspendedById    String?
-  suspendedBy      User?     @relation("UserSuspendedBy", fields: [suspendedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  usersSuspended   User[]    @relation("UserSuspendedBy")
-  mediaUploaded    MediaAsset[] @relation("MediaUploadedBy")
-  mediaArchived    MediaAsset[] @relation("MediaArchivedBy")
+  suspendedBy      User?         @relation("UserSuspendedBy", fields: [suspendedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  usersSuspended   User[]        @relation("UserSuspendedBy")
+  mediaUploaded    MediaAsset[]  @relation("MediaUploadedBy")
+  mediaArchived    MediaAsset[]  @relation("MediaArchivedBy")
 
   customerProfile              CustomerProfile?
   vendorUsers                  VendorUser[]
   auditLogs                    AuditLog[]
-  reviewedBranches             StoreBranch[]                   @relation("BranchReviewer")
+  reviewedBranches             StoreBranch[]                     @relation("BranchReviewer")
   createdBranchClosures        BranchClosure[]
   /// Sprint 15 (PDR-035): a platform reviewer's decisions on
   /// WarehouseVerificationEvidence snapshots - the ONLINE_ONLY
   /// counterpart to reviewedBranches above.
-  warehouseVerificationReviews WarehouseVerificationEvidence[] @relation("WarehouseReviewer")
-  vendorSuspensionsMade        VendorSuspension[]              @relation("SuspensionActor")
-  vendorReactivationsMade      VendorSuspension[]              @relation("ReactivationActor")
-  sentStaffInvites             StaffInvite[]                   @relation("StaffInviter")
+  warehouseVerificationReviews WarehouseVerificationEvidence[]   @relation("WarehouseReviewer")
+  vendorSuspensionsMade        VendorSuspension[]                @relation("SuspensionActor")
+  vendorReactivationsMade      VendorSuspension[]                @relation("ReactivationActor")
+  sentStaffInvites             StaffInvite[]                     @relation("StaffInviter")
   stockMovements               StockMovement[]
   /// 2026-11-24: branch orders this person started preparing / marked ready,
   /// and the prep checklist items they completed
-  branchOrdersPrepStarted      BranchOrder[]                   @relation("BranchOrderPreparationStartedBy")
-  branchOrdersMarkedReady      BranchOrder[]                   @relation("BranchOrderReadyBy")
-  branchOrderPrepChecks        BranchOrderPrepCheck[]          @relation("BranchOrderPrepCheckDoneBy")
+  branchOrdersPrepStarted      BranchOrder[]                     @relation("BranchOrderPreparationStartedBy")
+  branchOrdersMarkedReady      BranchOrder[]                     @relation("BranchOrderReadyBy")
+  branchOrderPrepChecks        BranchOrderPrepCheck[]            @relation("BranchOrderPrepCheckDoneBy")
   decidedNameChangeRequests    CanonicalNameChangeRequest[]
   storeFollows                 StoreFollow[]
   priceChangesMade             PriceHistory[]
@@ -108,10 +108,10 @@ model User {
   hiddenReviewMedia            ReviewMedia[]
   /// PD-4: size guides this administrator created / versions published,
   /// and the guide requests an owner sent / an administrator decided.
-  sizeGuidesCreated            SizeGuide[]                     @relation("SizeGuideCreatedBy")
-  sizeGuideVersionsPublished   SizeGuideVersion[]              @relation("SizeGuideVersionPublishedBy")
-  sizeGuideRequestsSent        SizeGuideRequest[]              @relation("SizeGuideRequestRequestedBy")
-  sizeGuideRequestsDecided     SizeGuideRequest[]              @relation("SizeGuideRequestDecidedBy")
+  sizeGuidesCreated            SizeGuide[]                       @relation("SizeGuideCreatedBy")
+  sizeGuideVersionsPublished   SizeGuideVersion[]                @relation("SizeGuideVersionPublishedBy")
+  sizeGuideRequestsSent        SizeGuideRequest[]                @relation("SizeGuideRequestRequestedBy")
+  sizeGuideRequestsDecided     SizeGuideRequest[]                @relation("SizeGuideRequestDecidedBy")
   /// PD-5.2: sales-rank rebuilds an administrator triggered.
   salesRankRunsTriggered       SalesRankRun[]
   /// PD-5b: platform editorial collections an administrator created / items added.
@@ -125,26 +125,26 @@ model User {
   notificationPreferences      NotificationPreference[]
   /// TB-12.2: the platform-alert categories this administrator receives,
   /// and the subscriptions this administrator added for others.
-  platformAlertSubscriptions   PlatformAlertRecipient[]        @relation("PlatformAlertRecipientUser")
-  platformAlertRecipientsAdded PlatformAlertRecipient[]        @relation("PlatformAlertRecipientAddedBy")
+  platformAlertSubscriptions   PlatformAlertRecipient[]          @relation("PlatformAlertRecipientUser")
+  platformAlertRecipientsAdded PlatformAlertRecipient[]          @relation("PlatformAlertRecipientAddedBy")
 
   offerDrafts    OfferDraft[]   @relation("OfferDraftCreator")
   brandRequests  BrandRequest[] @relation("BrandRequestRequester")
   brandDecisions BrandRequest[] @relation("BrandRequestDecider")
 
   /// Barcodes and in-store sales (2026-11-20).
-  offerBarcodesCreated OfferBarcode[] @relation("OfferBarcodeCreator")
-  storeSalesSold       StoreSale[]    @relation("StoreSaleSeller")
-  storeSalesVoided     StoreSale[]    @relation("StoreSaleVoider")
-
-  @@map("users")
-  offerDraftsLastEdited OfferDraft[] @relation("OfferDraftLastEditor")
+  offerBarcodesCreated  OfferBarcode[] @relation("OfferBarcodeCreator")
+  storeSalesSold        StoreSale[]    @relation("StoreSaleSeller")
+  storeSalesVoided      StoreSale[]    @relation("StoreSaleVoider")
+  offerDraftsLastEdited OfferDraft[]   @relation("OfferDraftLastEditor")
 
   // VIA phase 2C: platform moderation holds on offers.
   offerHoldsPlaced              OfferPlatformHold[] @relation("OfferHoldPlacedBy")
   offerHoldsReleased            OfferPlatformHold[] @relation("OfferHoldReleasedBy")
   offerHoldCorrectionsSubmitted OfferPlatformHold[] @relation("OfferHoldCorrectionBy")
   offerHoldCorrectionsReturned  OfferPlatformHold[] @relation("OfferHoldCorrectionReturnedBy")
+
+  @@map("users")
 }
 
 /// Part 3, G.3: one-to-one with User. Split out (rather than folding
@@ -1910,6 +1910,17 @@ model VendorOffer {
   composition        Json?
   /// Country of origin: ISO 3166-1 alpha-2 (CHECK in the migration). Null = not given.
   countryOfOrigin    String?
+  /// Colour prices (2026-11-28): the product's default price - every colour
+  /// without its own OfferColor.priceOverride sells at it. Null = a product
+  /// priced before colour prices (one price, read from its variants).
+  defaultPrice       Decimal?                  @db.Decimal(10, 2)
+  /// Phase 2 (unified taxonomy): the product type (one tree for every
+  /// audience). Null = saved before Phase 2 - read through
+  /// LegacyCategoryType from its legacy category.
+  productTypeCode    String?
+  productType        TaxonomyProductType?      @relation(fields: [productTypeCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  /// Phase 2: girls / boys / unisex - only for a KIDS product.
+  kidsGender         KidsGender?
 
   variants                OfferVariant[]
   /// Phase A++ (item 6): images shared by every colour (after the colour's own).
@@ -1949,8 +1960,8 @@ model VendorOffer {
   /// record pointing at vendor B's offer) rejected by Postgres itself
   /// rather than merely by application code.
   /// The wizard draft this product was created from, if any.
-  offerDraft    OfferDraft?
-  brandRequests BrandRequest[]
+  offerDraft     OfferDraft?
+  brandRequests  BrandRequest[]
   /// The product's barcodes (2026-11-20) - store-scoped, operational, never
   /// shown to shoppers, never part of an edit draft.
   barcodes       OfferBarcode[]
@@ -1962,6 +1973,7 @@ model VendorOffer {
   @@index([sizeGuideId])
   @@index([brandId])
   @@index([season])
+  @@index([productTypeCode])
   @@map("vendor_offers")
 }
 
@@ -2049,22 +2061,22 @@ enum ImportBatchKind {
 }
 
 model ImportBatch {
-  id            String            @id @default(uuid())
-  vendorId      String
-  vendor        Vendor            @relation(fields: [vendorId], references: [id])
-  fileName      String
-  status        ImportBatchStatus @default(PROCESSING)
-  totalRows     Int
-  importedCount Int?
-  skippedCount  Int?
-  invalidCount  Int?
-  conflictCount Int?
-  createdBy     String
-  createdByUser User              @relation(fields: [createdBy], references: [id])
-  createdAt     DateTime          @default(now())
-  completedAt   DateTime?
+  id               String            @id @default(uuid())
+  vendorId         String
+  vendor           Vendor            @relation(fields: [vendorId], references: [id])
+  fileName         String
+  status           ImportBatchStatus @default(PROCESSING)
+  totalRows        Int
+  importedCount    Int?
+  skippedCount     Int?
+  invalidCount     Int?
+  conflictCount    Int?
+  createdBy        String
+  createdByUser    User              @relation(fields: [createdBy], references: [id])
+  createdAt        DateTime          @default(now())
+  completedAt      DateTime?
   /// The product import (2026-11-18).
-  kind             ImportBatchKind @default(LEGACY_FLAT)
+  kind             ImportBatchKind   @default(LEGACY_FLAT)
   /// SHA-256 of the uploaded file: the same file again is warned about.
   fileSha256       String?
   /// The check's result, kept on the server until confirmed (the built
@@ -2241,22 +2253,22 @@ model OfferVariant {
   storeInventoryBarcode      String
   createdAt                  DateTime                 @default(now())
 
-  branchStocks             BranchStock[]
-  stockMovements           StockMovement[]
-  media                    OfferVariantMedia[]
-  matchReviewCandidates    MatchReviewCandidate[]
-  branchOrderItems         BranchOrderItem[]
-  cartItems                CartItem[]
-  checkoutReservationItems CheckoutReservationItem[]
-  priceHistory             PriceHistory[]
+  branchStocks              BranchStock[]
+  stockMovements            StockMovement[]
+  media                     OfferVariantMedia[]
+  matchReviewCandidates     MatchReviewCandidate[]
+  branchOrderItems          BranchOrderItem[]
+  cartItems                 CartItem[]
+  checkoutReservationItems  CheckoutReservationItem[]
+  priceHistory              PriceHistory[]
   /// Sprint 21b: exchange requests whose chosen replacement is THIS
   /// variant (Return.replacementOfferVariantId) - never the original
   /// returned item's own variant (that relation is BranchOrderItem's,
   /// via branchOrderItems above).
-  exchangeReplacementFor   Return[]                  @relation("ReturnReplacementVariant")
+  exchangeReplacementFor    Return[]                          @relation("ReturnReplacementVariant")
   /// Sprint 24 (FR-FAV-001): OFFER-level favorites of this exact
   /// listing.
-  favorites                Favorite[]
+  favorites                 Favorite[]
   availabilitySubscriptions VariantAvailabilitySubscription[]
   /// In-store sale lines of this colour x size (2026-11-20).
   storeSaleItems            StoreSaleItem[]
@@ -2302,6 +2314,14 @@ enum ProductSeason {
 enum SizeGroup {
   ADULT
   KIDS_AGE
+  /// Phase 3: EU shoe sizes (SHOE_EU_*) - never EU clothing sizes.
+  SHOE
+}
+
+/// Phase 3: which size systems a product type takes.
+enum ProductSizeKind {
+  APPAREL
+  FOOTWEAR
 }
 
 /// One code per distinct category; a category whose Arabic name is the
@@ -2313,10 +2333,121 @@ model TaxonomyCategory {
   nameEn    String
   sortOrder Int
 
-  audiences TaxonomyCategoryAudience[]
-  offers    VendorOfferCategory[]
+  audiences            TaxonomyCategoryAudience[]
+  offers               VendorOfferCategory[]
+  /// Phase 2: the product types stored under this legacy category, per audience.
+  productTypeAudiences ProductTypeAudience[]
+  /// Phase 2: the one product type this legacy category unambiguously is (if any).
+  legacyType           LegacyCategoryType?
 
   @@map("taxonomy_categories")
+}
+
+/// Phase 2 (2026-11-28): the unified product taxonomy - Product group ->
+/// category -> product type, ONE tree for every audience. Seeded by the
+/// unified_product_taxonomy migration (bilingual, stable codes).
+enum KidsGender {
+  GIRLS
+  BOYS
+  UNISEX
+}
+
+enum KidsAgeGroup {
+  NEWBORN
+  BABY
+  TODDLER
+  CHILDREN
+  TEENS
+}
+
+model ProductGroup {
+  code       String            @id
+  nameAr     String
+  nameEn     String
+  sortOrder  Int
+  categories ProductCategory[]
+
+  @@map("product_groups")
+}
+
+model ProductCategory {
+  code      String                @id
+  groupCode String
+  group     ProductGroup          @relation(fields: [groupCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  nameAr    String
+  nameEn    String
+  sortOrder Int
+  types     TaxonomyProductType[]
+
+  @@index([groupCode])
+  @@map("product_categories")
+}
+
+model TaxonomyProductType {
+  code         String                @id
+  categoryCode String
+  category     ProductCategory       @relation(fields: [categoryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  nameAr       String
+  nameEn       String
+  sortOrder    Int
+  /// Search words (Arabic and English spellings, common styles) - matched, never shown.
+  aliases      String[]              @default([])
+  /// The genders a KIDS product of this type can be (empty: not sold for kids).
+  kidsGenders  KidsGender[]          @default([])
+  /// Phase 3: FOOTWEAR types take EU shoe sizes; APPAREL the clothing systems.
+  sizeKind      ProductSizeKind @default(APPAREL)
+  /// Phase 3: a footwear type that may also be one size (slippers).
+  allowsOneSize Boolean         @default(false)
+  audiences    ProductTypeAudience[]
+  legacyOf     LegacyCategoryType[]
+  offers       VendorOffer[]
+
+  @@index([categoryCode])
+  @@map("product_types")
+}
+
+/// The audiences a product type is sold for, each with the LEGACY category
+/// such a product is stored under (vendor_offer_categories) - templates,
+/// size guides, sales rank, catalogues and the Excel import keep working.
+model ProductTypeAudience {
+  typeCode           String
+  type               TaxonomyProductType @relation(fields: [typeCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  audience           ProductAudience
+  legacyCategoryCode String
+  legacyCategory     TaxonomyCategory    @relation(fields: [legacyCategoryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+
+  @@id([typeCode, audience])
+  @@map("product_type_audiences")
+}
+
+/// A legacy category that is unambiguously one product type (a product
+/// saved before Phase 2, or from the Excel import, is read through it).
+model LegacyCategoryType {
+  legacyCategoryCode String              @id
+  legacyCategory     TaxonomyCategory    @relation(fields: [legacyCategoryCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  typeCode           String
+  type               TaxonomyProductType @relation(fields: [typeCode], references: [code], onDelete: Restrict, onUpdate: Cascade)
+  kidsGender         KidsGender?
+
+  @@map("legacy_category_types")
+}
+
+model KidsGenderLabel {
+  code      KidsGender @id
+  nameAr    String
+  nameEn    String
+  sortOrder Int
+
+  @@map("kids_genders")
+}
+
+model KidsAgeGroupLabel {
+  code      KidsAgeGroup @id
+  nameAr    String
+  nameEn    String
+  sortOrder Int
+
+  @@map("kids_age_groups")
 }
 
 model TaxonomyCategoryAudience {
@@ -2361,7 +2492,7 @@ model TaxonomyColor {
   hex       String?
   sortOrder Int
 
-  variants OfferVariant[]
+  variants    OfferVariant[]
   /// Product colours of this family (filters and discovery).
   offerColors OfferColor[]
 
@@ -2369,10 +2500,12 @@ model TaxonomyColor {
 }
 
 model TaxonomySize {
-  code      String    @id
+  code      String        @id
   label     String
   group     SizeGroup
   sortOrder Int
+  /// Phase 2: the kids age group of an age size (null for adult sizes).
+  ageGroup  KidsAgeGroup?
 
   variants      OfferVariant[]
   /// PD-4: guide rows describing this size.
@@ -3265,23 +3398,23 @@ model BranchOrder {
   /// path: it must be marked ready before it can be sent / handed over.
   /// The role is the actor's store role at that moment (OWNER |
   /// BRANCH_EMPLOYEE; CHECK in SQL).
-  preparationStartedAt               DateTime?
-  preparationStartedById             String?
-  preparationStartedBy               User?       @relation("BranchOrderPreparationStartedBy", fields: [preparationStartedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  preparationStartedByRole           String?
+  preparationStartedAt     DateTime?
+  preparationStartedById   String?
+  preparationStartedBy     User?     @relation("BranchOrderPreparationStartedBy", fields: [preparationStartedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  preparationStartedByRole String?
   /// «جاهز»: a sub-state of PREPARING (no new status) - set by mark-ready,
   /// only once the mandatory prep checks are done (server-checked).
-  readyAt                            DateTime?
-  readyById                          String?
-  readyBy                            User?       @relation("BranchOrderReadyBy", fields: [readyById], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  readyByRole                        String?
+  readyAt                  DateTime?
+  readyById                String?
+  readyBy                  User?     @relation("BranchOrderReadyBy", fields: [readyById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  readyByRole              String?
   /// When the order became COMPLETED (any path: hand-over, the customer's
   /// confirmation, the 72h auto-confirm) - written by the one transition
   /// service; null on older orders (no backfill).
-  completedAt                        DateTime?
+  completedAt              DateTime?
 
-  items   BranchOrderItem[]
-  refunds BranchOrderRefund[]
+  items          BranchOrderItem[]
+  refunds        BranchOrderRefund[]
   /// 2026-11-22: its stock log lines (ORDER_SALE / ORDER_CANCEL_RESTOCK)
   stockMovements StockMovement[]
   /// 2026-11-24: the saved prep checklist (one row per completed item)
@@ -3751,7 +3884,7 @@ model Return {
   /// yet EXCHANGED.
   exchangeSettlement ExchangeSettlement?
   /// 2026-11-22: its stock log lines (RETURN_RESTOCK / EXCHANGE_FULFILLED)
-  stockMovements StockMovement[]
+  stockMovements     StockMovement[]
 
   /// Composite-relation target for BranchOrderRefund.returnId above -
   /// plain `id` already uniquely identifies a row; this additionally
@@ -3859,21 +3992,21 @@ enum ExchangeSettlementMethod {
 /// constraint below) is exact integer-range math, never string/
 /// timezone-parsing-dependent.
 model DeliveryWindow {
-  id          String      @id @default(uuid())
-  vendorId    String
-  vendor      Vendor      @relation(fields: [vendorId], references: [id])
-  branchId    String
-  branch      StoreBranch @relation(fields: [vendorId, branchId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
-  dayOfWeek   Int
-  startMinute Int
-  endMinute   Int
-  capacity    Int
-  createdAt   DateTime    @default(now())
+  id           String      @id @default(uuid())
+  vendorId     String
+  vendor       Vendor      @relation(fields: [vendorId], references: [id])
+  branchId     String
+  branch       StoreBranch @relation(fields: [vendorId, branchId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  dayOfWeek    Int
+  startMinute  Int
+  endMinute    Int
+  capacity     Int
+  createdAt    DateTime    @default(now())
   /// «نوافذ التوصيل v1»: a paused window is not offered for booking; its
   /// history and orders stay, and the owner can resume it (a window with
   /// any order history can never be deleted). pausedReason is required
   /// while paused (CHECK delivery_windows_paused_reason_check).
-  pausedAt     DateTime? @db.Timestamptz(3)
+  pausedAt     DateTime?   @db.Timestamptz(3)
   pausedReason String?
 
   exceptions               DeliveryWindowException[]
@@ -4833,6 +4966,9 @@ model OfferColor {
   hex           String?
   swatchUrl     String?
   sortOrder     Int
+  /// Colour prices (2026-11-28): this colour's own price for all its sizes.
+  /// Null = the colour inherits VendorOffer.defaultPrice.
+  priceOverride Decimal?       @db.Decimal(10, 2)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @default(now()) @updatedAt
   variants      OfferVariant[]
@@ -4955,45 +5091,45 @@ model PlatformCollectionItem {
 /// (classification, price, every colour x size, stock, images) in ONE
 /// transaction; the draft then points at it (status SUBMITTED).
 model OfferDraft {
-  id              String           @id @default(uuid())
-  vendorId        String
-  vendor          Vendor           @relation(fields: [vendorId], references: [id])
-  createdByUserId String
-  createdBy       User             @relation("OfferDraftCreator", fields: [createdByUserId], references: [id])
+  id                 String            @id @default(uuid())
+  vendorId           String
+  vendor             Vendor            @relation(fields: [vendorId], references: [id])
+  createdByUserId    String
+  createdBy          User              @relation("OfferDraftCreator", fields: [createdByUserId], references: [id])
   /// What the seller entered so far (see offer-drafts/draft-payload.ts).
-  payload         Json             @default("{}")
+  payload            Json              @default("{}")
   /// Every own upload URL this draft ever held - what the upload clean-up
   /// may consider (never anything else).
-  uploads         Json             @default("[]")
-  revision        Int              @default(1)
-  status          OfferDraftStatus @default(OPEN)
-  offerId         String?          @unique
-  offer           VendorOffer?     @relation(fields: [offerId], references: [id])
+  uploads            Json              @default("[]")
+  revision           Int               @default(1)
+  status             OfferDraftStatus  @default(OPEN)
+  offerId            String?           @unique
+  offer              VendorOffer?      @relation(fields: [offerId], references: [id])
   /// Edit drafts (migration 20261119120000): the published product this
   /// draft edits (composite FK with vendorId in the database), the product's
   /// contentRevision and content when the draft was opened, and presence.
   /// At most one OPEN edit draft per product; never SUBMITTED (trigger).
   editOfOfferId      String?
-  editOf             VendorOffer?     @relation("OfferEditDrafts", fields: [editOfOfferId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  editOf             VendorOffer?      @relation("OfferEditDrafts", fields: [editOfOfferId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   baseRevision       Int?
   baseSnapshot       Json?
   lastEditedByUserId String?
-  lastEditedBy       User?            @relation("OfferDraftLastEditor", fields: [lastEditedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  lastEditedBy       User?             @relation("OfferDraftLastEditor", fields: [lastEditedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   lastEditedAt       DateTime?
-  brandRequests   BrandRequest[]
+  brandRequests      BrandRequest[]
   /// The product import that created this draft (null = entered in the wizard).
-  importBatchId   String?
-  importBatch     ImportBatch?     @relation(fields: [importBatchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  bulkPublishItems BulkPublishItem[]
+  importBatchId      String?
+  importBatch        ImportBatch?      @relation(fields: [importBatchId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  bulkPublishItems   BulkPublishItem[]
   /// The product's number in the import file - links its rows there only; never an SKU.
-  importRef       String?
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
-  submittedAt     DateTime?
-  closedAt        DateTime?
+  importRef          String?
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+  submittedAt        DateTime?
+  closedAt           DateTime?
 
-  @@index([vendorId, status, updatedAt])
   @@unique([importBatchId, importRef])
+  @@index([vendorId, status, updatedAt])
   @@map("offer_drafts")
 }
 
@@ -5240,18 +5376,18 @@ model StoreSale {
 /// One colour x size line of an in-store sale. The price and names are
 /// snapshots taken at confirmation, never re-read.
 model StoreSaleItem {
-  id                  String        @id @default(uuid())
+  id                  String         @id @default(uuid())
   vendorId            String
-  vendor              Vendor        @relation(fields: [vendorId], references: [id])
+  vendor              Vendor         @relation(fields: [vendorId], references: [id])
   storeSaleId         String
-  storeSale           StoreSale     @relation(fields: [vendorId, storeSaleId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  storeSale           StoreSale      @relation(fields: [vendorId, storeSaleId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
   vendorOfferId       String
-  vendorOffer         VendorOffer   @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  vendorOffer         VendorOffer    @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
   offerVariantId      String
-  offerVariant        OfferVariant  @relation(fields: [vendorId, offerVariantId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  offerVariant        OfferVariant   @relation(fields: [vendorId, offerVariantId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
   quantity            Int
-  unitPrice           Decimal       @db.Decimal(10, 2)
-  lineTotal           Decimal       @db.Decimal(10, 2)
+  unitPrice           Decimal        @db.Decimal(10, 2)
+  lineTotal           Decimal        @db.Decimal(10, 2)
   titleArSnapshot     String
   titleEnSnapshot     String
   colorNameArSnapshot String?
@@ -5261,11 +5397,11 @@ model StoreSaleItem {
   /// The code the line was added by (plain text, no FK) - null when the
   /// line was picked without a scan.
   scannedCode         String?
-  saleMovementId      String        @unique
-  saleMovement        StockMovement @relation("StoreSaleItemSaleMovement", fields: [saleMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  voidMovementId      String?       @unique
+  saleMovementId      String         @unique
+  saleMovement        StockMovement  @relation("StoreSaleItemSaleMovement", fields: [saleMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  voidMovementId      String?        @unique
   voidMovement        StockMovement? @relation("StoreSaleItemVoidMovement", fields: [voidMovementId], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  createdAt           DateTime      @default(now())
+  createdAt           DateTime       @default(now())
 
   @@index([storeSaleId])
   @@index([vendorId, vendorOfferId])
@@ -5363,29 +5499,29 @@ enum MediaStatus {
 }
 
 model MediaAsset {
-  id              String               @id @default(uuid())
-  name            String
-  category        MediaCategory
-  kind            PlatformMediaKind
-  mimeType        String?
-  storageKey      String?              @unique
-  sizeBytes       Int?
-  width           Int?
-  height          Int?
-  durationMs      Int?
-  videoCodec      String?
-  audioCodec      String?
-  sha256          String?
-  validationState MediaValidationState @default(PENDING)
-  status          MediaStatus          @default(ACTIVE)
-  uploadedById    String
-  uploadedBy      User                 @relation("MediaUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
-  archivedAt      DateTime?
-  archivedById    String?
-  archivedBy      User?                @relation("MediaArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  id               String               @id @default(uuid())
+  name             String
+  category         MediaCategory
+  kind             PlatformMediaKind
+  mimeType         String?
+  storageKey       String?              @unique
+  sizeBytes        Int?
+  width            Int?
+  height           Int?
+  durationMs       Int?
+  videoCodec       String?
+  audioCodec       String?
+  sha256           String?
+  validationState  MediaValidationState @default(PENDING)
+  status           MediaStatus          @default(ACTIVE)
+  uploadedById     String
+  uploadedBy       User                 @relation("MediaUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  archivedAt       DateTime?
+  archivedById     String?
+  archivedBy       User?                @relation("MediaArchivedBy", fields: [archivedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
   purgeRequestedAt DateTime?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
   usages MediaUsage[]
 

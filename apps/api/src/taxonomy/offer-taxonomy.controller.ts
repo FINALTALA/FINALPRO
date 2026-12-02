@@ -36,6 +36,7 @@ import {
   priceKey,
   resolveUnifiedPrice,
   UnifiedPrice,
+  withBasePrice,
 } from '../offers/pricing/unified-price.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -571,9 +572,21 @@ export class OfferTaxonomyController {
         }
         const now = new Date();
         const rows: CreatedRow[] = [];
+        // colour prices: a combination sells at its colour's own price, else the
+        // product's recorded default, else (priced before colour prices) its one price
+        const { defaultPrice } = await tx.vendorOffer.findUniqueOrThrow({
+          where: { id: offerId },
+          select: { defaultPrice: true },
+        });
         for (const [n, i] of items.entries()) {
           const id = randomUUID();
           const color = colors.find((c) => c.id === i.offerColorId) ?? null;
+          const base =
+            color?.priceOverride != null
+              ? Number(color.priceOverride)
+              : defaultPrice !== null
+                ? Number(defaultPrice)
+                : price.basePrice;
           // the default SKU as before; a second shade of a family gets its number
           const shade = color
             ? colors
@@ -607,7 +620,7 @@ export class OfferTaxonomyController {
               specsTextEn: i.src.specs_text_en,
               proposedCanonicalVariantId: proposed,
               matchProposalStatus: proposed ? 'PENDING' : 'NONE',
-              ...price,
+              ...withBasePrice(price, base),
             },
           });
           await tx.priceHistory.create({

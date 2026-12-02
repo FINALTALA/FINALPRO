@@ -1,3 +1,4 @@
+import { resolveSize } from '../taxonomy/size-systems';
 import { ProductAudience } from '../../generated/prisma/client';
 import { normalizeColorName } from '../offers/color-name';
 import { normalizeBarcode } from '../common/barcode.util';
@@ -100,6 +101,11 @@ export interface BuildContext {
   brands: { id: string; name: string }[];
   collections: { id: string; name: string; nameEn: string | null }[];
   audiences: { code: ProductAudience; nameAr: string; nameEn: string }[];
+  /**
+   * Phase 3: the (legacy) categories that are footwear - every product type
+   * stored under them takes EU shoe sizes (absent: not checked).
+   */
+  footwearCategories?: ReadonlySet<string>;
   /** the store's codes in use (products, and its other open drafts): normalized code -> product name */
   usedBarcodes: Map<string, string>;
 }
@@ -463,6 +469,22 @@ export function buildDrafts(
       : null;
     if (!systemRaw) err('size_system', 'REQUIRED');
     else if (!system) err('size_system', 'UNKNOWN_VALUE', systemRaw);
+    // Phase 3: EU shoe sizes only for footwear; footwear written in EU
+    // clothing sizes is kept as written (never reinterpreted) with a row
+    // warning - the merchant converts it in the wizard, on confirmation
+    if (system && category && ctx.footwearCategories) {
+      const footwear = ctx.footwearCategories.has(category.code);
+      if (system === 'SHOE_EU' && !footwear)
+        err('size_system', 'SIZE_SYSTEM_NOT_ALLOWED', systemRaw);
+      else if (footwear && system === 'EU')
+        warnings.push({
+          sheet: 'products',
+          row: r.row,
+          column: PC('size_system'),
+          code: 'LEGACY_SHOE_SIZES',
+          value: systemRaw!,
+        });
+    }
 
     // specifications: only the category's own fields; closed lists by their words
     const specs: Record<string, string> = {};
@@ -599,8 +621,14 @@ export function buildDrafts(
         verr('size', 'REQUIRED');
         continue;
       }
+      // Phase 3: read in the declared system with the shared rules (digits,
+      // decimal comma, ½, an EU prefix, XXL = 2XL...), then by its words
+      const resolved = system
+        ? resolveSize(system, sizeRaw, sizesOfSystem)
+        : null;
       const size = system
-        ? byWords(sizesOfSystem, sizeRaw, (s) => [s.label])
+        ? (sizesOfSystem.find((s) => s.code === resolved) ??
+          byWords(sizesOfSystem, sizeRaw, (s) => [s.label]))
         : null;
       if (!size) {
         const elsewhere = ctx.sizes.find((s) =>

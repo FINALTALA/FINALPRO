@@ -1,0 +1,217 @@
+[
+ {
+  "id": "D01 anon /admin redirects to login with next",
+  "verdict": "PASS",
+  "evidence": "/login?next=%2Fadmin"
+ },
+ {
+  "id": "D02 admin UI login lands on /admin dashboard",
+  "verdict": "PASS",
+  "evidence": "url=/admin in 7275ms"
+ },
+ {
+  "id": "D03 rendered KPI values match API",
+  "verdict": "PASS",
+  "evidence": "{\"gmv\":\"4525.00\",\"net\":\"3356.00\",\"refunds\":\"1169.00\",\"registered\":\"12\",\"orders_total\":\"94\",\"public_offers\":\"186\",\"canonical\":\"144\",\"customers\":\"28\"}"
+ },
+ {
+  "id": "D04 period line shows from/to/days/tz + as-of",
+  "verdict": "PASS",
+  "evidence": "الفترة 2026-10-29 – 2026-11-27 (30 يومًا، Asia/Hebron) · حتى 27‏/11‏/2026، 5:27 م"
+ },
+ {
+  "id": "D05 revenue-unavailable note shown (no fake VIA revenue)",
+  "verdict": "PASS",
+  "evidence": "إيراد VIA: غير متاح حتى يوجد مصدر مُسوّى. إجمالي المبيعات (GMV) ليس إيراد VIA."
+ },
+ {
+  "id": "D06 change % with empty previous period not fabricated",
+  "verdict": "PASS",
+  "evidence": "api change_pct.gmv=null; KPI card texts sample: [\"مساحة إدارة المنصة\\n▾\",\"إجمالي المبيعات المكتمل (GMV)\\n4,525.00 ₪\\nلا مقارنة\\nأسطر الطلبات المكتملة في الفترة بسعرها عند الشراء، دون رسوم التوصيل ودون الكاشير.\"]"
+ },
+ {
+  "id": "D07 orders-by-status bars rendered (8 statuses, translated)",
+  "verdict": "PASS",
+  "evidence": "مكتمل | 32 | ملغى | 16 | قيد التجهيز | 16 | جديد | 13 | تم الاستلام | 11 | تم التوصيل | 2 | مسترد | 2 | خرج للتوصيل | 2"
+ },
+ {
+  "id": "D08 daily trend chart rendered",
+  "verdict": "PASS",
+  "evidence": "figure count=1, api daily rows=30"
+ },
+ {
+  "id": "D09 approvals panel total + sources",
+  "verdict": "PASS",
+  "evidence": "ما ينتظر قرارك |  | 6 بانتظار القرار |  | تحقق الفروع | 2 | تحقق المستودعات | 0 | تغيير أسماء المنتجات | 0 | طلبات العلامات التجارية | 0 | مراجعات مُبلّغ عنها | 4 | إرجاعات متصاعدة | 0 | طلبات أدلة المقاسات | 0 |  | مركز الموافقات"
+ },
+ {
+  "id": "D10 recent admin activity list",
+  "verdict": "PASS",
+  "evidence": "workspace.entered | Platform | 27‏/11‏/2026، 5:27 م | user.login | User | 27‏/11‏/2026، 5:27 م | workspace.entered | Platform | 27‏/11‏/2026، 5:27 م | user.login | User | 27‏/11‏/2026، 5:26 م | user.login | User | 27‏/11‏/2026، 5:26 م | user.login | User | 27‏/11‏/2026، 5:17 م | user.login | User | "
+ },
+ {
+  "id": "D11 sidebar lists sections, hub is aria-current",
+  "verdict": "PASS",
+  "evidence": "نظرة عامة=/admin*, مركز الموافقات=/admin/approvals, طابور التحقق=/admin/verification, التحليلات=/admin/analytics, المتاجر=/admin/vendors, إشراف العروض=/admin/offers, الطلبات=/admin/orders, مكتبة الوسائط=/admin/media, استوديو المحتوى=/admin/content, المستخدمون=/admin/users, الإعدادات والفريق=/admin/settings, طلبات تغيير الاسم=/admin/name-change-requests, طلبات العلامات التجارية=/admin/brands/requests, التصنيفات=/admin/categories, العلامات التجارية=/admin/brands, المنتجات المرجعية=/admin/canonical-products, إلغاء/استرداد الطلبات=/admin/branch-orders, الإرجاعات المتصاعدة=/admin/returns, بلاغات المراجعات=/admin/reviews, سجل التدقيق=/admin/audit-logs, أعلام الميزات=/admin/feature-flags, أداء المتاجر=/admin/vendors/performance, أدلة المقاسات=/admin/size-guides, مجموعات المنصة=/admin/collections, مستلمو تنبيهات المنصة=/admin/alert-recipients"
+ },
+ {
+  "id": "D12 shortcut tiles match sidebar sections",
+  "verdict": "PASS",
+  "evidence": "24 tiles: مركز الموافقات=/admin/approvals, طابور التحقق=/admin/verification, التحليلات=/admin/analytics, المتاجر=/admin/vendors, إشراف العروض=/admin/offers, الطلبات=/admin/orders, مكتبة الوسائط=/admin/media, استوديو المحتوى=/admin/content, المستخدمون=/admin/users, الإعدادات والفريق=/admin/settings, طلبات تغيير الاسم=/admin/name-change-requests, طلبات العلامات التجارية=/admin/brands/requests, التصنيفات=/admin/categories, العلامات التجارية=/admin/brands, المنتجات المرجعية=/admin/canonical-products, إلغاء/استرداد الطلبات=/admin/branch-orders, الإرجاعات المتصاعدة=/admin/returns, بلاغات المراجعات=/admin/reviews, سجل التدقيق=/admin/audit-logs, أعلام الميزات=/admin/feature-flags, أداء المتاجر=/admin/vendors/performance, أدلة المقاسات=/admin/size-guides, مجموعات المنصة=/admin/collections, مستلمو تنبيهات المنصة=/admin/alert-recipients"
+ },
+ {
+  "id": "D13 link \"التحليلات\" -> /admin/analytics",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/analytics apiFails=[] consoleErr=0 shot=chrome-link-_admin_analytics.png"
+ },
+ {
+  "id": "D13 link \"الطلبات\" -> /admin/orders",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/orders apiFails=[] consoleErr=0 shot=chrome-link-_admin_orders.png"
+ },
+ {
+  "id": "D13 link \"مركز الموافقات\" -> /admin/approvals",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/approvals apiFails=[] consoleErr=0 shot=chrome-link-_admin_approvals.png"
+ },
+ {
+  "id": "D13 link \"سجل التدقيق\" -> /admin/audit-logs",
+  "verdict": "FAIL",
+  "evidence": "landed=/admin/audit-logs apiFails=[] consoleErr=0 shot=chrome-link-_admin_audit-logs.png"
+ },
+ {
+  "id": "D13 link \"طابور التحقق\" -> /admin/verification",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/verification apiFails=[] consoleErr=0 shot=chrome-link-_admin_verification.png"
+ },
+ {
+  "id": "D13 link \"المتاجر\" -> /admin/vendors",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/vendors apiFails=[] consoleErr=0 shot=chrome-link-_admin_vendors.png"
+ },
+ {
+  "id": "D13 link \"إشراف العروض\" -> /admin/offers",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/offers apiFails=[] consoleErr=0 shot=chrome-link-_admin_offers.png"
+ },
+ {
+  "id": "D13 link \"مكتبة الوسائط\" -> /admin/media",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/media apiFails=[] consoleErr=0 shot=chrome-link-_admin_media.png"
+ },
+ {
+  "id": "D13 link \"استوديو المحتوى\" -> /admin/content",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/content apiFails=[] consoleErr=0 shot=chrome-link-_admin_content.png"
+ },
+ {
+  "id": "D13 link \"المستخدمون\" -> /admin/users",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/users apiFails=[] consoleErr=0 shot=chrome-link-_admin_users.png"
+ },
+ {
+  "id": "D13 link \"الإعدادات والفريق\" -> /admin/settings",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/settings apiFails=[] consoleErr=0 shot=chrome-link-_admin_settings.png"
+ },
+ {
+  "id": "D13 link \"طلبات تغيير الاسم\" -> /admin/name-change-requests",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/name-change-requests apiFails=[] consoleErr=0 shot=chrome-link-_admin_name-change-requests.png"
+ },
+ {
+  "id": "D13 link \"طلبات العلامات التجارية\" -> /admin/brands/requests",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/brands/requests apiFails=[] consoleErr=0 shot=chrome-link-_admin_brands_requests.png"
+ },
+ {
+  "id": "D13 link \"التصنيفات\" -> /admin/categories",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/categories apiFails=[] consoleErr=0 shot=chrome-link-_admin_categories.png"
+ },
+ {
+  "id": "D13 link \"العلامات التجارية\" -> /admin/brands",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/brands apiFails=[] consoleErr=0 shot=chrome-link-_admin_brands.png"
+ },
+ {
+  "id": "D13 link \"المنتجات المرجعية\" -> /admin/canonical-products",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/canonical-products apiFails=[] consoleErr=0 shot=chrome-link-_admin_canonical-products.png"
+ },
+ {
+  "id": "D13 link \"إلغاء/استرداد الطلبات\" -> /admin/branch-orders",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/branch-orders apiFails=[] consoleErr=0 shot=chrome-link-_admin_branch-orders.png"
+ },
+ {
+  "id": "D13 link \"الإرجاعات المتصاعدة\" -> /admin/returns",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/returns apiFails=[] consoleErr=0 shot=chrome-link-_admin_returns.png"
+ },
+ {
+  "id": "D13 link \"بلاغات المراجعات\" -> /admin/reviews",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/reviews apiFails=[] consoleErr=0 shot=chrome-link-_admin_reviews.png"
+ },
+ {
+  "id": "D13 link \"أعلام الميزات\" -> /admin/feature-flags",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/feature-flags apiFails=[] consoleErr=0 shot=chrome-link-_admin_feature-flags.png"
+ },
+ {
+  "id": "D13 link \"أداء المتاجر\" -> /admin/vendors/performance",
+  "verdict": "PARTIAL",
+  "evidence": "landed=/admin/vendors/performance apiFails=[\"404 /admin/vendors/performance?limit=20\"] consoleErr=1 shot=chrome-link-_admin_vendors_performance.png"
+ },
+ {
+  "id": "D13 link \"أدلة المقاسات\" -> /admin/size-guides",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/size-guides apiFails=[] consoleErr=0 shot=chrome-link-_admin_size-guides.png"
+ },
+ {
+  "id": "D13 link \"مجموعات المنصة\" -> /admin/collections",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/collections apiFails=[] consoleErr=0 shot=chrome-link-_admin_collections.png"
+ },
+ {
+  "id": "D13 link \"مستلمو تنبيهات المنصة\" -> /admin/alert-recipients",
+  "verdict": "PASS",
+  "evidence": "landed=/admin/alert-recipients apiFails=[] consoleErr=0 shot=chrome-link-_admin_alert-recipients.png"
+ },
+ {
+  "id": "D14 dashboard API 500 shows error, Retry recovers",
+  "verdict": "FAIL",
+  "evidence": "alert=\"\" recovered=true"
+ },
+ {
+  "id": "D15 approvals summary failure is reported",
+  "verdict": "FAIL",
+  "evidence": "after 6s skeleton=1 text=\"ما ينتظر قرارك\" (no error, no retry)"
+ },
+ {
+  "id": "D16 workspaces 503 for an admin is not shown as \"forbidden\"",
+  "verdict": "FAIL",
+  "evidence": "body=\"ViA | مساحة إدارة المنصة | ▾ | هذه الصفحة لموظفي المنصة فقط | حسابي | EN\""
+ },
+ {
+  "id": "D17 English UI: no raw keys, no Arabic leftovers, dir=ltr",
+  "verdict": "PARTIAL",
+  "evidence": "dir=rtl rawKeys=[] arabic=[\"مساحة إدارة المنصة\",\"إدارة المنصة\",\"مدير المنصة\",\"نظرة عامة\",\"مركز الموافقات\",\"طابور التحقق\",\"التحليلات\",\"المتاجر\"]"
+ },
+ {
+  "id": "D18 mobile 390px: no horizontal overflow",
+  "verdict": "PASS",
+  "evidence": "{\"sw\":390,\"cw\":390,\"wide\":[\"A.admin-shell-module__Kpsbja__navLink\",\"A.admin-shell-module__Kpsbja__navLink\",\"A.admin-shell-module__Kpsbja__navLink\",\"A.admin-shell-module__Kpsbja__navLink\",\"A.admin-shell-module__Kpsbja__navLink\",\"A.admin-shell-module__Kpsbja__navLink\"]}"
+ },
+ {
+  "id": "D19 reviewer sees plain hub, no figures",
+  "verdict": "PASS",
+  "evidence": "url=/admin tiles=2 analyticsCalls=0 text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | إدارة المنصة | مراجع التحقق | مركز الموافقات | كل ما ين\""
+ },
+ {
+  "id": "D20 customer sees forbidden state",
+  "verdict": "FAIL",
+  "evidence": "url=/workspaces/enter?type=platform&next=%2Fadmin tiles=0 analyticsCalls=0 text=\"F | FINALPRO | الرئيسية | اكتشف | السلة1 | طلباتي | أتابعه | 26 |  | لا تملكين صلاحية الدخول إلى مساحة العمل هذه. |  | إلغاء والعودة للتسوق | EN\""
+ }
+]

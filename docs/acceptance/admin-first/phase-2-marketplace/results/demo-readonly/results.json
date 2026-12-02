@@ -1,0 +1,82 @@
+[
+ {
+  "id": "DEMO-vendors",
+  "v": "PASS",
+  "e": "h1=\"المتاجر\" api=[]"
+ },
+ {
+  "id": "DEMO-vendor-detail",
+  "v": "PASS",
+  "e": "h1=\"دار الأزياء التجريبية للاستيراد والتصدير\" api=[]"
+ },
+ {
+  "id": "DEMO-verification",
+  "v": "PASS",
+  "e": "h1=\"طابور التحقق\" api=[]"
+ },
+ {
+  "id": "DEMO-verification-detail",
+  "v": "PASS",
+  "e": "h1=\"مراجعة دليل التحقق\" api=[]"
+ },
+ {
+  "id": "DEMO-offers",
+  "v": "PASS",
+  "e": "h1=\"إشراف العروض\" api=[]"
+ },
+ {
+  "id": "DEMO-offer-detail",
+  "v": "PASS",
+  "e": "h1=\"حذاء لوفر بإبزيم\" api=[]"
+ },
+ {
+  "id": "DEMO-canonical",
+  "v": "PASS",
+  "e": "h1=\"المنتجات المرجعية\" api=[]"
+ },
+ {
+  "id": "DEMO-canonical-detail",
+  "v": "PASS",
+  "e": "h1=\"قميص أولاد\" api=[]"
+ },
+ {
+  "id": "DEMO-name-change",
+  "v": "PASS",
+  "e": "h1=\"طلبات تغيير الاسم\" api=[]"
+ },
+ {
+  "id": "DEMO-categories",
+  "v": "PASS",
+  "e": "h1=\"التصنيفات\" api=[]"
+ },
+ {
+  "id": "DEMO-brands",
+  "v": "PASS",
+  "e": "h1=\"العلامات التجارية\" api=[]"
+ },
+ {
+  "id": "DEMO-collections",
+  "v": "PASS",
+  "e": "h1=\"مجموعات المنصة\" api=[]"
+ },
+ {
+  "id": "DEMO-size-guides",
+  "v": "PASS",
+  "e": "h1=\"أدلة المقاسات\" api=[]"
+ },
+ {
+  "id": "DEMO-reviews",
+  "v": "PASS",
+  "e": "h1=\"بلاغات المراجعات\" api=[]"
+ },
+ {
+  "id": "DEMO-performance",
+  "v": "PASS",
+  "e": "h1=\"أداء المتاجر\" api=[\"404 /admin/vendors/performance?limit=20\"]"
+ },
+ {
+  "id": "DEMO-unchanged business data (vendors/offers/categories/brands/holds/admin language)",
+  "v": "PASS",
+  "e": "before=12/189/66/10/0/ar after=12/189/66/10/0/ar non-GET requests=[]"
+ }
+]

@@ -1,4 +1,9 @@
 import {
+  SIZE_SYSTEMS,
+  sizeSystemOf,
+  type SizeSystem,
+} from '../taxonomy/size-systems';
+import {
   compositionProblems,
   normaliseComposition,
   normaliseCountry,
@@ -80,6 +85,28 @@ export function discountFields(d: DraftDiscount | null | undefined): {
       };
 }
 
+/**
+ * Colour prices: the base price of every size of a colour - the colour's own
+ * price, else the product's default (null while no default is typed).
+ */
+export function colorPrice(
+  p: Pick<DraftPayload, 'price' | 'color_prices'>,
+  colorKey: string,
+): number | null {
+  return p.color_prices?.[colorKey] ?? p.price ?? null;
+}
+
+/** Every distinct base price the product's colours will carry (the default included while a colour uses it). */
+export function productPrices(
+  p: Pick<DraftPayload, 'price' | 'color_prices' | 'colors'>,
+): number[] {
+  const prices = (p.colors ?? []).map((c) => colorPrice(p, c.key));
+  if (prices.length === 0 && p.price) prices.push(p.price);
+  return [...new Set(prices.filter((x): x is number => x !== null))].sort(
+    (a, b) => a - b,
+  );
+}
+
 /** Phase A++ (item 5): the model in the photos - optional; unfinished values are kept. */
 export interface DraftModel {
   height_cm: number | null;
@@ -109,26 +136,23 @@ export interface DraftColor {
 }
 
 /**
- * Wizard phase A: the size system the seller picks first (the existing
- * platform sizes, grouped) - every size of a product belongs to it.
+ * Wizard phase A: the size system the seller picks first - every size of a
+ * product belongs to it. Phase 3: defined once in taxonomy/size-systems
+ * (with SHOE_EU), re-exported here for the existing imports.
  */
-export const SIZE_SYSTEMS = ['LETTER', 'EU', 'KIDS_AGE', 'ONE_SIZE'] as const;
-export type SizeSystem = (typeof SIZE_SYSTEMS)[number];
-
-/** Which system a platform size code belongs to. */
-export function sizeSystemOf(code: string): SizeSystem {
-  if (code === 'ONE_SIZE') return 'ONE_SIZE';
-  if (code.startsWith('EU_')) return 'EU';
-  if (code.startsWith('AGE_')) return 'KIDS_AGE';
-  return 'LETTER';
-}
+export { SIZE_SYSTEMS, sizeSystemOf, type SizeSystem };
 
 export interface DraftPayload {
   step?: number;
   /** Phase A+: 5 = the five-step wizard's numbering (a draft without it used an older one). */
   layout?: 5;
   audience?: ProductAudience | null;
+  /** The legacy category (still stored; with a product type it is derived from it). */
   category?: string | null;
+  /** Phase 2: the product type (unified taxonomy code). */
+  product_type?: string | null;
+  /** Phase 2: girls / boys / unisex - a KIDS product only. */
+  kids_gender?: 'GIRLS' | 'BOYS' | 'UNISEX' | null;
   title_ar?: string;
   title_en?: string;
   brand?: DraftBrand | null;
@@ -140,11 +164,16 @@ export interface DraftPayload {
   /** The size system every size of this product belongs to (phase A). */
   size_system?: SizeSystem | null;
   /**
-   * The ONE price of every colour x size: a classified product has one
-   * price for the whole product (Sprint 27 rule, also enforced by the
-   * database) - prices per colour would need that rule changed (phase B).
+   * The product's DEFAULT price: every colour x size sells at it unless its
+   * colour has its own price in `color_prices` (2026-11-28; the database's
+   * price rule checks the same - migration offer_color_prices).
    */
   price?: number | null;
+  /**
+   * Colour prices: colour key -> that colour's own price, for ALL its sizes.
+   * A colour not listed inherits `price`. Removing a colour removes its price.
+   */
+  color_prices?: Record<string, number>;
   /**
    * Phase A - the opening stock, explicitly: branch id -> "COLOR|SIZE" ->
    * quantity. When present it is the ONLY stock source (an absent entry is 0).
@@ -345,6 +374,22 @@ export function normaliseDraftPayload(
   if (raw.category !== undefined && raw.category !== null) {
     out.category = text(raw.category, 'category', 64);
   }
+  // Phase 2: a code only (the taxonomy itself is checked when publishing)
+  if (raw.product_type !== undefined && raw.product_type !== null) {
+    if (
+      typeof raw.product_type !== 'string' ||
+      !/^[A-Z][A-Z0-9_]{1,39}$/.test(raw.product_type)
+    ) {
+      throw invalid('product_type must be a product type code');
+    }
+    out.product_type = raw.product_type;
+  }
+  if (raw.kids_gender !== undefined && raw.kids_gender !== null) {
+    if (!['GIRLS', 'BOYS', 'UNISEX'].includes(raw.kids_gender as string)) {
+      throw invalid('kids_gender must be GIRLS, BOYS or UNISEX');
+    }
+    out.kids_gender = raw.kids_gender as 'GIRLS' | 'BOYS' | 'UNISEX';
+  }
   out.title_ar = text(raw.title_ar, 'title_ar', MAX_TITLE);
   out.title_en = text(raw.title_en, 'title_en', MAX_TITLE);
   out.description_ar = text(
@@ -500,6 +545,18 @@ export function normaliseDraftPayload(
 
   if (raw.price !== undefined && raw.price !== null) {
     out.price = money(raw.price, 'price');
+  }
+  if (raw.color_prices !== undefined && raw.color_prices !== null) {
+    if (!isRecord(raw.color_prices))
+      throw invalid('color_prices must be an object');
+    // only the product's own colours: a removed colour's price goes with it
+    const keys = new Set((out.colors ?? []).map((c) => c.key));
+    const prices: Record<string, number> = {};
+    for (const [key, v] of Object.entries(raw.color_prices)) {
+      if (!keys.has(key)) continue;
+      prices[key] = money(v, `color_prices.${key}`);
+    }
+    if (Object.keys(prices).length > 0) out.color_prices = prices;
   }
   if (raw.size_system !== undefined && raw.size_system !== null) {
     if (!SIZE_SYSTEMS.includes(raw.size_system as SizeSystem)) {
@@ -854,16 +911,21 @@ export function draftProblems(
   } else if (p.discount) {
     // The system's own price rules decide (resolveUnifiedPrice) - the same
     // check PUT .../price and the creation itself apply (an unfinished
-    // window is its INCOMPLETE_DISCOUNT_WINDOW).
-    try {
-      resolveUnifiedPrice({
-        base_price: p.price,
-        ...discountFields(p.discount),
-      });
-    } catch (err) {
-      if (!(err instanceof BadRequestException)) throw err;
-      const code = (err.getResponse() as { code?: string }).code ?? 'INVALID';
-      problems.push({ code: `DISCOUNT:${code}`, step: 4 });
+    // window is its INCOMPLETE_DISCOUNT_WINDOW). Colour prices: the ONE
+    // discount must hold for every colour's price (a sale price below the
+    // lowest), so each distinct price is checked; the first problem is named.
+    for (const base of productPrices(p)) {
+      try {
+        resolveUnifiedPrice({
+          base_price: base,
+          ...discountFields(p.discount),
+        });
+      } catch (err) {
+        if (!(err instanceof BadRequestException)) throw err;
+        const code = (err.getResponse() as { code?: string }).code ?? 'INVALID';
+        problems.push({ code: `DISCOUNT:${code}`, step: 4 });
+        break;
+      }
     }
   }
   // the composition, once entered: each part complete and totalling 100%

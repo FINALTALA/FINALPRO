@@ -1,0 +1,128 @@
+[
+ {
+  "id": "C-V3 uphold hides the review publicly",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 visible true->false"
+ },
+ {
+  "id": "C-V5 dismiss keeps the review public",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 visible true->true"
+ },
+ {
+  "id": "C-V7 hide review media",
+  "verdict": "UNVERIFIED",
+  "sev": "",
+  "evidence": "DEMO has no review media (0 rows)"
+ },
+ {
+  "id": "C-G2 create size guide",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201  keys=id,code,name_ar,name_en,kind,canonical_product,applicability,published_version,draft_version,versions,draft,published"
+ },
+ {
+  "id": "C-G3 duplicate code refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 SIZE_GUIDE_CODE_TAKEN"
+ },
+ {
+  "id": "C-G4 guide detail with a draft version",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "keys=id,code,name_ar,name_en,kind,canonical_product,applicability,published_version,draft_version,versions,draft,published versions=DRAFT"
+ },
+ {
+  "id": "C-G5 save draft table",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-G6 min > max refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_RANGE"
+ },
+ {
+  "id": "C-G6b duplicate size row refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 DUPLICATE_SIZE"
+ },
+ {
+  "id": "C-G7 publish version",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-G7b a published version is immutable",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 SIZE_GUIDE_VERSION_IMMUTABLE"
+ },
+ {
+  "id": "C-G7c new draft version from the published one",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "201 "
+ },
+ {
+  "id": "C-G8 applicability (category x audience default)",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200  category=ABAYAS"
+ },
+ {
+  "id": "C-G9 coverage reflects the default",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": ""
+ },
+ {
+  "id": "C-G8b unknown category code refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 UNKNOWN_CATEGORY_AUDIENCE"
+ },
+ {
+  "id": "C-G12 rename guide",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200"
+ },
+ {
+  "id": "C-G10 retire guide",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-G11 renaming a retired guide",
+  "verdict": "PARTIAL",
+  "sev": "",
+  "evidence": "200 "
+ },
+ {
+  "id": "C-G13 retired guide no longer the default in coverage",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": ""
+ },
+ {
+  "id": "C-C9 published collection in public list and by slug",
+  "verdict": "FAIL",
+  "sev": "",
+  "evidence": "publish=200"
+ },
+ {
+  "id": "C-C8 a DRAFT product in a collection stays out of the public view",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "public item count=2"
+ }
+]

@@ -144,6 +144,13 @@ export function reviewLines(
       const [b, a] = [g.before as unknown[], g.after as unknown[]];
       if (b?.[0] !== a?.[0]) out.push({ key: "price", text: fill(t("wz.edit.price"), { from: price(b?.[0]), to: price(a?.[0]) }) });
       if (JSON.stringify(b?.[1] ?? null) !== JSON.stringify(a?.[1] ?? null)) out.push({ key: "discount", text: t("wz.edit.discount") });
+      // colour prices: one line per colour whose own price changed («الافتراضي» when it has none)
+      const [cb, ca] = [(b?.[2] ?? {}) as Record<string, number>, (a?.[2] ?? {}) as Record<string, number>];
+      for (const key of [...new Set([...Object.keys(cb), ...Object.keys(ca)])]) {
+        if (cb[key] === ca[key]) continue;
+        const side = (v: number | undefined) => (v === undefined ? t("wz.edit.color_price_default") : price(v));
+        out.push({ key: `color-price-${key}`, text: fill(t("wz.edit.color_price"), { color: colorName(key), from: side(cb[key]), to: side(ca[key]) }) });
+      }
       continue;
     }
     if (g.group === "colors") {

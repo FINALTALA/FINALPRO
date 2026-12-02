@@ -6,6 +6,7 @@ import { makeVendorEligible, prisma } from "./helpers/db";
 import { expectNoHorizontalOverflow } from "./helpers/layout";
 import { enterWorkspace, loginAs } from "./helpers/session";
 import { loadSharedFixtures } from "./helpers/shared-fixtures";
+import { openMore } from "./helpers/wizard";
 
 // Phase A++ of the product-entry wizard, as a seller and a shopper use it:
 // phone numbers typed the way people type them (item 8); the discount in
@@ -130,7 +131,8 @@ test.describe("Phase A++: product entry", () => {
       measurements: { keys: ["CHEST", "LENGTH"], values: { S: { CHEST: 86, LENGTH: 120 }, M: { CHEST: 90, LENGTH: 121 }, L: { CHEST: 96, LENGTH: 122.5 } } },
     });
     await open(page, `/vendor/${vendorId}/offers/drafts/${id}`);
-    // Step 1: closed lists - one occasion, several care codes.
+    // Step 1: closed lists - one occasion, several care codes (in the closed «تفاصيل إضافية»).
+    await openMore(page, "wz-more-details");
     await page.getByTestId("wz-spec-occasion").selectOption("EVENING");
     await page.getByTestId("wz-spec-care-HAND_WASH").click();
     await page.getByTestId("wz-spec-care-NO_BLEACH").click();
@@ -143,13 +145,14 @@ test.describe("Phase A++: product entry", () => {
     await expect(warn).toContainText("دقة الصورة منخفضة");
     await expect(warn).toContainText("النسبة بعيدة عن 3:4");
     await page.getByTestId("wz-next").click();
-    // Step 3: the model - a size of this product only.
+    // Step 3 (sizes, stock and price): the model - a size of this product only.
+    await openMore(page, "wz-more-model");
     await expect(page.getByTestId("wz-model-size").locator("option")).toHaveText(["اختاري المقاس", "S", "M", "L"]);
     await page.getByTestId("wz-model-height").fill(arabicDigits("172"));
     await expect(page.getByTestId("wz-model-height")).toHaveValue("172");
     await page.getByTestId("wz-model-size").selectOption("M");
-    await page.getByTestId("wz-next").click();
-    // Step 4: a sale price (immediate, no dates).
+    // the same screen: a sale price (immediate, no dates), in the closed «خصم».
+    await openMore(page, "wz-more-discount");
     await page.getByTestId("discount-mode-sale").click();
     await page.getByTestId("discount-sale-price").fill("150");
     await page.getByTestId("wz-next").click();
@@ -231,7 +234,7 @@ test.describe("Phase A++: product entry", () => {
     await page.getByTestId("wz-model-height").fill("170");
     await page.getByTestId("wz-model-clear").click();
     await saved(page);
-    await page.getByTestId("wz-step-5").click();
+    await page.getByTestId("wz-step-4").click();
     await expect(page.getByTestId("wz-publish")).toBeEnabled({ timeout: 15_000 });
   });
 
@@ -317,7 +320,7 @@ test.describe("Phase A++: product entry", () => {
     const copy = await prisma.offerDraft.findFirstOrThrow({ where: { vendorId, status: "OPEN" }, orderBy: { createdAt: "desc" } });
     expect(copy.payload).toMatchObject({ title_ar: `${title} (نسخة)`, specs: { occasion: "WORK" }, colors: [{ key: "FUCHSIA", family: "FUCHSIA", name_ar: "فوشي", images: [] }], shared_images: [] });
     expect((copy.payload as { stock?: unknown }).stock).toBeUndefined();
-    await page.getByTestId("wz-step-5").click();
+    await page.getByTestId("wz-step-4").click();
     await expect(page.getByTestId("wz-publish")).toBeDisabled({ timeout: 15_000 });
   });
 

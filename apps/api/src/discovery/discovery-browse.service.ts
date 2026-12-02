@@ -39,6 +39,12 @@ export interface BrowseParams {
     offerWhereWithoutCategory: Prisma.OfferVariantWhereInput;
     /** Only these codes are counted (the page's audience categories). */
     categoryCodes: string[];
+    /**
+     * Phase 2: an offer's product type (null: saved before Phase 2) and its
+     * legacy categories -> the taxonomy nodes it counts under (its type,
+     * category and group). Absent: no node counts.
+     */
+    nodesOf?: (typeCode: string | null, legacyCodes: string[]) => string[];
   };
   /** Identifies the whole query, so a cursor is never reused across it. */
   queryKey: string;
@@ -189,10 +195,10 @@ export class DiscoveryBrowseService {
           : null,
       ...(params.facets
         ? {
-            category_counts: await this.categoryCounts(
+            ...(await this.categoryCounts(
               baseFacts.map((f) => f.id),
               params.facets,
-            ),
+            )),
             all_count: baseFacts.length,
           }
         : {}),
@@ -228,11 +234,26 @@ export class DiscoveryBrowseService {
   async categoryCounts(
     productIds: string[],
     facets: NonNullable<BrowseParams['facets']>,
-  ): Promise<Record<string, number>> {
+  ): Promise<{
+    category_counts: Record<string, number>;
+    type_counts?: Record<string, number>;
+  }> {
     const counts: Record<string, number> = Object.fromEntries(
       facets.categoryCodes.map((code) => [code, 0]),
     );
-    if (productIds.length === 0) return counts;
+    // Phase 2: products per taxonomy node (only nodes holding at least one)
+    const nodeProducts = new Map<string, Set<string>>();
+    const result = () => ({
+      category_counts: counts,
+      ...(facets.nodesOf
+        ? {
+            type_counts: Object.fromEntries(
+              [...nodeProducts].map(([code, set]) => [code, set.size]),
+            ),
+          }
+        : {}),
+    });
+    if (productIds.length === 0) return result();
     const rows = await this.prisma.offerVariant.findMany({
       where: {
         AND: [
@@ -252,7 +273,10 @@ export class DiscoveryBrowseService {
       select: {
         canonicalVariant: { select: { canonicalProductId: true } },
         vendorOffer: {
-          select: { categories: { select: { categoryCode: true } } },
+          select: {
+            productTypeCode: true,
+            categories: { select: { categoryCode: true } },
+          },
         },
       },
     });
@@ -260,6 +284,17 @@ export class DiscoveryBrowseService {
     for (const row of rows) {
       const productId = row.canonicalVariant?.canonicalProductId;
       if (!productId) continue;
+      if (facets.nodesOf) {
+        const nodes = facets.nodesOf(
+          row.vendorOffer.productTypeCode,
+          row.vendorOffer.categories.map((c) => c.categoryCode),
+        );
+        for (const node of nodes) {
+          const set = nodeProducts.get(node) ?? new Set<string>();
+          set.add(productId);
+          nodeProducts.set(node, set);
+        }
+      }
       for (const { categoryCode } of row.vendorOffer.categories) {
         if (!(categoryCode in counts)) continue;
         const set = productsByCode.get(categoryCode) ?? new Set<string>();
@@ -268,7 +303,7 @@ export class DiscoveryBrowseService {
       }
     }
     for (const [code, set] of productsByCode) counts[code] = set.size;
-    return counts;
+    return result();
   }
 
   /**

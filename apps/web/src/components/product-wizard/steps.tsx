@@ -2,14 +2,15 @@
 
 import { autoColorName, COLOR_NAME_MAX, MAX_PRODUCT_COLORS, nextColorKey, normalizeColorName, swatchBackground } from "@/lib/colorName";
 import { ImageAdviceBadge, imageAdvice, ModelInputs, MODEL_HEIGHT_MAX_CM, MODEL_HEIGHT_MIN_CM, SharedImagesEditor, type ImageAdvice } from "./presentation";
-import { type ReactNode, useId, useMemo, useState } from "react";
-import { uploadVendorImage } from "@/lib/api";
+import { type ReactNode, useId, useState } from "react";
+import { apiFetch, uploadVendorImage } from "@/lib/api";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import {
   type DraftColor,
   AUDIENCES,
   type DraftBrandRequest,
   type DraftProblem,
+  draftProblems,
   draftSizes,
   MAX_IMAGES_PER_COLOR,
   MEASURE_LIMITS_CM,
@@ -20,12 +21,15 @@ import {
   SPEC_OPTIONS,
   sizeSystemOf,
   sizeSystemsFor,
+  legacyShoeSizeMap,
+  convertDraftSizes,
   specFieldsFor,
   stockFor,
   suggestedSizeSystem,
   versionKey,
   withQuantities,
   pruneVersions,
+  screenOf,
   type Audience,
   type DraftEdit,
   type DraftPayload,
@@ -37,6 +41,8 @@ import { discountProblem } from "@/lib/discountWindow";
 import { countryName, partText } from "@/lib/composition";
 import type { Lang } from "@/lib/i18n";
 import { CompositionField } from "./CompositionField";
+import { ProductTypePicker } from "./ProductTypePicker";
+import { effectiveType, kidsGenderFor, legacyCategoryOf, typeByCode } from "@/lib/productTypes";
 import { fill } from "@/lib/offerWizardText";
 import type { TaxonomyDto } from "@/lib/taxonomy";
 import type { SaveState } from "@/lib/useDraftAutosave";
@@ -73,30 +79,97 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
   );
 }
 
+/**
+ * Simplified entry: an OPTIONAL group of fields, closed by default. It opens
+ * by itself when it already holds something (a reopened draft shows what was
+ * entered) or when one of its fields has a problem to fix; the seller can
+ * always open or close it. Nothing inside is removed when it is closed.
+ */
+export function MoreSection({
+  id,
+  title,
+  note,
+  filled,
+  forceOpen = false,
+  t,
+  children,
+}: {
+  id: string;
+  title: string;
+  note: string;
+  /** How many of its fields hold something (0: «لم يُضف شيء بعد»). */
+  filled: number;
+  forceOpen?: boolean;
+  t: (k: string) => string;
+  children: ReactNode;
+}) {
+  // The seller's own open/close wins; until she chooses, it follows what it holds.
+  // A problem to fix keeps it open.
+  const [userOpen, setUserOpen] = useState<boolean | null>(null);
+  const open = forceOpen || (userOpen ?? filled > 0);
+  return (
+    <details className="wz-more" open={open} onToggle={(e) => setUserOpen(e.currentTarget.open)} data-testid={id} data-filled={filled}>
+      <summary className="wz-more-summary" data-testid={`${id}-toggle`}>
+        <span className="wz-more-title">
+          {title} <span className="wz-opt">({t("wz.optional")})</span>
+        </span>
+        <span className="wz-more-note">{filled > 0 ? fill(t("wz.more.filled"), { n: filled }) : note}</span>
+      </summary>
+      <div className="wz-more-body">{children}</div>
+    </details>
+  );
+}
+
 // ------------------------------------------------------------- step 1
 
 export function StepDetails({ payload, update, taxonomy, lang, t, showProblems, brands, brandRequest, edit, onCopyAsNew }: CommonProps & { brands: BrandOption[]; brandRequest: DraftBrandRequest | null; onCopyAsNew?: () => void }) {
   const uid = useId();
-  const categories = useMemo(
-    () =>
-      (taxonomy?.categories ?? [])
-        .filter((c) => payload.audience && c.audiences.includes(payload.audience))
-        .sort((a, b) => a.sort_order - b.sort_order),
-    [taxonomy, payload.audience],
-  );
   const fields = specFieldsFor(payload.category);
   const err = (cond: boolean, key: string) => (showProblems && cond ? t(key) : null);
+  // «تفاصيل إضافية»: what it already holds, and whether one of its fields must be fixed before publishing
+  const extrasFilled =
+    ((payload.title_en ?? "").trim() ? 1 : 0) +
+    fields.filter((f) => (payload.specs?.[f] ?? "").trim()).length +
+    ((payload.composition?.parts?.length ?? 0) > 0 ? 1 : 0) +
+    (payload.country_of_origin ? 1 : 0);
+  const extrasProblem = draftProblems(payload).some((p) => p.code.startsWith("COMPOSITION_") || p.code.startsWith("SPEC_INVALID"));
 
   function chooseAudience(a: Audience) {
     update((p) => {
-      const fits = (taxonomy?.categories ?? []).some((c) => c.code === p.category && c.audiences.includes(a));
       if (a === p.audience) return p;
-      // Another audience: a category that does not fit it is cleared (never kept silently),
-      // and sizes go when the size systems differ (children's ages vs adult sizes).
+      // Phase 2: the product type stays when it is sold for the new audience
+      // (its legacy category follows); otherwise type and category are cleared
+      // (never kept silently). Sizes go when the size systems differ.
+      const type = effectiveType(taxonomy, p.product_type, p.category);
+      const fits = Boolean(type?.audiences[a]);
       const keepSizes = (a === "KIDS") === (p.audience === "KIDS");
-      return pruneVersions({ ...p, audience: a, category: fits ? p.category : null, ...(keepSizes ? {} : { sizes: {}, size_system: null }) });
+      return pruneVersions({
+        ...p,
+        audience: a,
+        product_type: fits ? type!.code : null,
+        category: fits ? legacyCategoryOf(type, a) : null,
+        kids_gender: fits && a === "KIDS" ? kidsGenderFor(type, p.kids_gender) : null,
+        ...(keepSizes ? {} : { sizes: {}, size_system: null }),
+      });
     });
   }
+
+  /** Phase 2: a product type -> its legacy category for the audience, and the kids gender. */
+  function chooseType(code: string) {
+    update((p) => {
+      const type = typeByCode(taxonomy, code);
+      if (!type || !p.audience) return p;
+      return pruneVersions({
+        ...p,
+        product_type: code,
+        category: legacyCategoryOf(type, p.audience),
+        kids_gender: p.audience === "KIDS" ? kidsGenderFor(type, p.kids_gender) : null,
+      });
+    });
+  }
+  const chosenType = effectiveType(taxonomy, payload.product_type, payload.category);
+  const genderMissing =
+    payload.audience === "KIDS" && chosenType !== null && (chosenType.kids_genders.length ?? 0) > 1 && !payload.kids_gender;
 
   return (
     <div className="wz-fields">
@@ -116,24 +189,27 @@ export function StepDetails({ payload, update, taxonomy, lang, t, showProblems, 
       </fieldset>
 
       <div className="wz-field">
-        <label htmlFor={`${uid}-cat`}>
-          {t("wz.category")} <span className="wz-req">*</span>
-        </label>
-        <select
-          id={`${uid}-cat`}
-          data-testid="wz-category"
-          value={payload.category ?? ""}
-          disabled={!payload.audience || !!edit}
-          onChange={(e) => update((p) => pruneVersions({ ...p, category: e.target.value || null }))}
-        >
-          <option value="">{payload.audience ? t("wz.category.pick") : t("wz.category.audience_first")}</option>
-          {categories.map((c) => (
-            <option key={c.code} value={c.code}>
-              {lang === "en" ? c.name_en || c.name_ar : c.name_ar}
-            </option>
-          ))}
-        </select>
-        <FieldError id={`${uid}-cat-err`} text={err(!payload.category, "wz.p.CATEGORY_REQUIRED")} />
+        <ProductTypePicker
+          taxonomy={taxonomy}
+          audience={payload.audience ?? null}
+          productType={payload.product_type ?? null}
+          category={payload.category ?? null}
+          kidsGender={payload.kids_gender ?? null}
+          locked={!!edit}
+          lang={lang}
+          t={t}
+          error={err(!payload.category, "wz.p.CATEGORY_REQUIRED")}
+          genderError={err(genderMissing, "wz.p.KIDS_GENDER_REQUIRED")}
+          onChoose={chooseType}
+          onGender={(g) =>
+            update((p) => ({
+              ...p,
+              // the type the draft is (a legacy draft gets its type with the gender)
+              product_type: p.product_type ?? effectiveType(taxonomy, null, p.category)?.code ?? null,
+              kids_gender: g,
+            }))
+          }
+        />
         {edit && (
           <p className="wz-hint wz-edit-locked" data-testid="wz-edit-locked-context">
             {t("wz.edit.locked_context")}{" "}
@@ -154,6 +230,18 @@ export function StepDetails({ payload, update, taxonomy, lang, t, showProblems, 
         <p id={`${uid}-tar-ex`} className="wz-hint">{t("wz.title_ar.example")}</p>
         <FieldError id={`${uid}-tar-err`} text={err(!(payload.title_ar ?? "").trim(), "wz.p.TITLE_AR_REQUIRED")} />
       </div>
+
+      <BrandField payload={payload} update={update} brands={brands} t={t} error={err(!payload.brand, "wz.p.BRAND_REQUIRED")} brandRequest={brandRequest} />
+
+      {/* Simplified entry: everything below is optional - one closed group. */}
+      <MoreSection
+        id="wz-more-details"
+        title={t("wz.more.details")}
+        note={t("wz.more.details_note")}
+        filled={extrasFilled}
+        forceOpen={showProblems && extrasProblem}
+        t={t}
+      >
       <div className="wz-field">
         <label htmlFor={`${uid}-ten`}>
           {t("wz.title_en")} <span className="wz-opt">({t("wz.optional")})</span>
@@ -161,8 +249,6 @@ export function StepDetails({ payload, update, taxonomy, lang, t, showProblems, 
         <input id={`${uid}-ten`} dir="ltr" data-testid="wz-title-en" value={payload.title_en ?? ""} onChange={(e) => update((p) => ({ ...p, title_en: e.target.value }))} aria-describedby={`${uid}-ten-ex`} />
         <p id={`${uid}-ten-ex`} className="wz-hint">{t("wz.title_en.optional_note")} {t("wz.title_en.example")}</p>
       </div>
-
-      <BrandField payload={payload} update={update} brands={brands} t={t} error={err(!payload.brand, "wz.p.BRAND_REQUIRED")} brandRequest={brandRequest} />
 
       <fieldset className="wz-field" data-testid="wz-specs">
         <legend>
@@ -195,6 +281,7 @@ export function StepDetails({ payload, update, taxonomy, lang, t, showProblems, 
         showProblems={showProblems}
         onChange={(next) => update((p) => ({ ...p, ...next }))}
       />
+      </MoreSection>
     </div>
   );
 }
@@ -704,23 +791,86 @@ export function StepModel({ payload, update, taxonomy, t, showProblems }: Common
   );
 }
 
+type ShoeConversionPreview = {
+  mapping: { from: string; to: string; label: string }[];
+  open_carts: number;
+  blockers: string[];
+  can_convert: boolean;
+};
+
+/**
+ * Phase 3: a published shoe in EU clothing sizes - converted to shoe sizes
+ * only by this button and the merchant's confirmation of the sizes shown;
+ * blocked (said why) while a checkout holds it or the edit has changes.
+ */
+function LegacyShoeConvert({ vendorId, offerId, lang, t }: { vendorId: string; offerId: string; lang: string; t: (key: string) => string }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  async function run() {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const base = `/vendors/${vendorId}/offer-drafts/shoe-sizes-of/${offerId}`;
+      const s = await apiFetch<ShoeConversionPreview>(base);
+      if (!s.can_convert) {
+        setMessage(t(`wz.size_system.blocked.${s.blockers[0]}`));
+        return;
+      }
+      const list = s.mapping.map((m) => m.label).join(lang === "en" ? ", " : "، ");
+      const carts = s.open_carts > 0 ? ` ${fill(t("wz.size_system.convert_carts"), { n: String(s.open_carts) })}` : "";
+      if (!window.confirm(`${fill(t("wz.size_system.convert_confirm"), { list })}${carts}`)) return;
+      await apiFetch(`${base}/convert`, { method: "POST", body: { confirm: true, mapping: Object.fromEntries(s.mapping.map((m) => [m.from, m.to])) } });
+      // the edit continues in shoe sizes (the untouched edit draft was closed)
+      const d = await apiFetch<{ id: string }>(`/vendors/${vendorId}/offer-drafts/edit-of/${offerId}`, { method: "POST" });
+      window.location.assign(`/vendor/${vendorId}/offers/drafts/${d.id}`);
+    } catch (err) {
+      setMessage(apiErrorMessage(err, lang === "en" ? "en" : "ar"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="wz-mini-actions">
+      <button type="button" className="button" disabled={busy} onClick={run} data-testid="wz-legacy-shoe-convert-published">
+        {t("wz.size_system.legacy_shoe_convert")}
+      </button>
+      {message && <p className="wz-field-error" role="alert" data-testid="wz-legacy-shoe-convert-message">{message}</p>}
+    </div>
+  );
+}
+
 /** The sizes of the chosen system only - one system for the whole product. */
-export function StepSizes({ payload, update, taxonomy, t, showProblems, colorName, edit }: CommonProps) {
+export function StepSizes({ payload, update, taxonomy, lang, t, showProblems, colorName, edit, vendorId }: CommonProps & { vendorId?: string }) {
   const existingVersion = (color: string, size: string) => !!edit?.existing_versions.includes(versionKey(color, size));
   const uid = useId();
   const [query, setQuery] = useState("");
   const colors = payload.colors ?? [];
-  const systems = sizeSystemsFor(payload.audience);
-  const suggested = suggestedSizeSystem(payload.audience, payload.category);
+  // Phase 3: the product type decides (footwear: EU shoe sizes; slippers may be one size)
+  const typeCode = payload.product_type ?? taxonomy?.legacy_types?.[payload.category ?? ""]?.type ?? null;
+  const typeNode = taxonomy?.product_types?.find((x) => x.code === typeCode) ?? null;
+  const offered = sizeSystemsFor(payload.audience, typeNode);
+  const suggested = suggestedSizeSystem(payload.audience, payload.category, typeNode);
   const inferred = Object.values(payload.sizes ?? {}).flat().map(sizeSystemOf)[0];
   const chosen = payload.size_system ?? inferred ?? null;
+  // an edit keeps the product's own system (locked) - even one sold before Phase 3
+  const systems = edit && chosen && !offered.includes(chosen) ? [chosen] : offered;
   const system: SizeSystem = chosen && systems.includes(chosen) ? chosen : suggested;
+  // a draft whose sizes are in a system its type no longer takes (e.g. a shoe
+  // saved in EU clothing sizes): nothing changes until the seller decides
+  const picksElsewhere = !edit && Object.values(payload.sizes ?? {}).some((l) => l.some((code) => sizeSystemOf(code) !== system));
+  const shoeCodes = new Set((taxonomy?.sizes ?? []).filter((s) => sizeSystemOf(s.code) === "SHOE_EU").map((s) => s.code));
+  const legacyShoe = typeNode?.size_kind === "FOOTWEAR" && chosen === "EU" ? legacyShoeSizeMap(payload, shoeCodes) : new Map<string, string>();
+  function convertLegacyShoe() {
+    const list = [...legacyShoe.values()].map((code) => taxonomy?.sizes.find((s) => s.code === code)?.label ?? code).join("، ");
+    if (!window.confirm(fill(t("wz.size_system.legacy_shoe_confirm"), { list }))) return;
+    update((p) => convertDraftSizes(p, legacyShoe, "SHOE_EU"));
+  }
   const all = (taxonomy?.sizes ?? []).filter((s) => sizeSystemOf(s.code) === system).sort((a, b) => a.sort_order - b.sort_order);
   const q = query.trim().toLowerCase();
   const shown = q ? all.filter((s) => s.label.toLowerCase().includes(q) || s.code.toLowerCase().includes(q)) : all;
 
   function chooseSystem(next: SizeSystem) {
-    if (next === system && payload.size_system === next) return;
+    if (next === system && payload.size_system === next && !picksElsewhere) return;
     const hasSizes = Object.values(payload.sizes ?? {}).some((l) => l.some((code) => sizeSystemOf(code) !== next));
     if (hasSizes && !window.confirm(t(measurementsEmpty(payload.measurements) ? "wz.size_system.change_confirm" : "wz.size_system.change_confirm_measures"))) return;
     update((p) =>
@@ -738,21 +888,70 @@ export function StepSizes({ payload, update, taxonomy, t, showProblems, colorNam
 
   if (colors.length === 0) return <p className="wz-hint" data-testid="wz-sizes-colors-first">{t("wz.sizes.colors_first")}</p>;
 
+  // Simplified entry: ONE action gives every colour the first colour's sizes
+  // (the same rule as each colour's own «نسخ من…»: an edit keeps existing versions).
+  const firstSizes = payload.sizes?.[colors[0].key] ?? [];
+  const sameKey = (l: string[]) => [...l].sort().join("|");
+  const allSame = colors.every((c) => sameKey(payload.sizes?.[c.key] ?? []) === sameKey(firstSizes));
+  const copyToAll = () =>
+    update((p) =>
+      pruneVersions({
+        ...p,
+        size_system: system,
+        sizes: Object.fromEntries(
+          colors.map((c, i) => {
+            const own = p.sizes?.[c.key] ?? [];
+            const first = p.sizes?.[colors[0].key] ?? [];
+            return [c.key, i === 0 ? own : [...new Set([...(edit ? own.filter((x) => existingVersion(c.key, x)) : []), ...first])]];
+          }),
+        ),
+      }),
+    );
+
+  const systemField = (
+    <fieldset className="wz-field">
+      <legend>{t("wz.size_system")}</legend>
+      <p className="wz-hint">{t("wz.size_system.note")}</p>
+      <div className="wz-choice-row" role="radiogroup" data-testid="wz-size-system">
+        {systems.map((sys) => (
+          <label key={sys} className={`wz-choice${system === sys ? " wz-choice-on" : ""}`} data-testid={`wz-size-system-${sys}`}>
+            <input type="radio" name={`${uid}-system`} checked={system === sys && !picksElsewhere} disabled={!!edit} onChange={() => chooseSystem(sys)} />
+            {t(`wz.size_system.${sys}`)}
+            {sys === suggested && <span className="wz-badge">{t("wz.size_system.suggested")}</span>}
+          </label>
+        ))}
+      </div>
+      {edit && typeNode?.size_kind === "FOOTWEAR" && system === "EU" && (
+        <div data-testid="wz-legacy-shoe-edit">
+          <p className="wz-hint">{t("wz.size_system.legacy_shoe_edit")}</p>
+          {vendorId && <LegacyShoeConvert vendorId={vendorId} offerId={edit.offer_id} lang={lang} t={t} />}
+        </div>
+      )}
+    </fieldset>
+  );
+
+  // Phase 3: sizes saved in a system the type no longer takes - shown, never
+  // changed silently: convert (shoes in EU clothing sizes, same numbers) or
+  // choose a system (its own confirmation, which clears the sizes)
+  if (picksElsewhere) {
+    return (
+      <div className="wz-fields">
+        {systemField}
+        <div className="wz-field wz-edit-banner" role="status" data-testid="wz-size-system-stale">
+          <p>{legacyShoe.size > 0 ? t("wz.size_system.legacy_shoe") : t("wz.p.SIZE_SYSTEM_NOT_ALLOWED")}</p>
+          {legacyShoe.size > 0 && (
+            <button type="button" className="button" onClick={convertLegacyShoe} data-testid="wz-legacy-shoe-convert">
+              {t("wz.size_system.legacy_shoe_convert")}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="wz-fields">
-      <fieldset className="wz-field">
-        <legend>{t("wz.size_system")}</legend>
-        <p className="wz-hint">{t("wz.size_system.note")}</p>
-        <div className="wz-choice-row" role="radiogroup" data-testid="wz-size-system">
-          {systems.map((sys) => (
-            <label key={sys} className={`wz-choice${system === sys ? " wz-choice-on" : ""}`} data-testid={`wz-size-system-${sys}`}>
-              <input type="radio" name={`${uid}-system`} checked={system === sys} disabled={!!edit} onChange={() => chooseSystem(sys)} />
-              {t(`wz.size_system.${sys}`)}
-              {sys === suggested && <span className="wz-badge">{t("wz.size_system.suggested")}</span>}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {systemField}
 
       {all.length > 8 && (
         <div className="wz-field wz-search">
@@ -789,6 +988,22 @@ export function StepSizes({ payload, update, taxonomy, t, showProblems, colorNam
               </div>
             )}
             {showProblems && picked.length === 0 && <p className="wz-field-error" role="alert">{fill(t("wz.p.COLOR_SIZE_REQUIRED"), { color: colorName(c.key) })}</p>}
+            {i === 0 && colors.length > 1 && system !== "ONE_SIZE" && firstSizes.length > 0 && (
+              <div className="wz-mini-actions">
+                <button
+                  type="button"
+                  className="button wz-same-sizes"
+                  aria-pressed={allSame}
+                  disabled={allSame}
+                  title={fill(t("wz.sizes.same_for_all_note"), { color: colorName(c.key) })}
+                  onClick={copyToAll}
+                  data-testid="wz-sizes-same-all"
+                >
+                  {allSame ? "✓ " : ""}
+                  {t("wz.sizes.same_for_all")}
+                </button>
+              </div>
+            )}
           </fieldset>
         );
       })}
@@ -957,6 +1172,95 @@ export function StepMeasurements({ payload, update, taxonomy, t, showProblems }:
 
 // ------------------------------------------------------------- step 4: stock and price
 
+/**
+ * Colour prices: every colour sells at the default price; a colour may have
+ * its own price, which every size of that colour inherits. An empty field
+ * (or «إرجاع للسعر الافتراضي») is the default again. Closed until used;
+ * shown only for a product with two colours or more (one colour: the
+ * default IS its price).
+ */
+function ColorPrices({ payload, update, taxonomy, t, colorName }: Pick<CommonProps, "payload" | "update" | "taxonomy" | "t" | "colorName">) {
+  const uid = useId();
+  /** What is being typed per colour (kept as typed until it is a valid price). */
+  const [typing, setTyping] = useState<Record<string, string>>({});
+  const colors = payload.colors ?? [];
+  const own = payload.color_prices ?? {};
+  if (colors.length < 2 && Object.keys(own).length === 0) return null;
+  const setOwn = (key: string, price: number | null) =>
+    update((p) => {
+      const next = { ...(p.color_prices ?? {}) };
+      if (price === null) delete next[key];
+      else next[key] = price;
+      const out: DraftPayload = { ...p, color_prices: next };
+      if (Object.keys(next).length === 0) delete out.color_prices;
+      return out;
+    });
+  const onType = (key: string, raw: string) => {
+    setTyping((x) => ({ ...x, [key]: raw }));
+    const text = raw.replace(",", ".").trim();
+    if (text === "") return setOwn(key, null);
+    const n = Number(text);
+    if (Number.isFinite(n) && n > 0 && n <= 1_000_000) setOwn(key, Math.round(n * 100) / 100);
+  };
+  const reset = (key: string) => {
+    setTyping((x) => {
+      const n = { ...x };
+      delete n[key];
+      return n;
+    });
+    setOwn(key, null);
+  };
+  return (
+    <MoreSection
+      id="wz-more-color-prices"
+      title={t("wz.cprice.title")}
+      note={t("wz.cprice.note")}
+      filled={Object.keys(own).length}
+      t={t}
+    >
+      <ul className="wz-cprice-list" data-testid="wz-color-prices">
+        {colors.map((c) => {
+          const custom = own[c.key] !== undefined;
+          const family = taxonomy?.colors.find((f) => f.code === c.family);
+          return (
+            <li key={c.key} className="wz-cprice-row" data-testid={`wz-color-price-row-${c.key}`} data-state={custom ? "custom" : "default"}>
+              <span className="wz-grid-swatch" style={{ background: swatchBackground({ swatch_url: c.swatch, hex: c.hex, family_hex: family?.hex }) }} aria-hidden="true" />
+              <label htmlFor={`${uid}-${c.key}`} className="wz-cprice-name">{colorName(c.key)}</label>
+              <input
+                id={`${uid}-${c.key}`}
+                type="text"
+                inputMode="decimal"
+                dir="ltr"
+                className="wz-cell-input wz-cprice-input"
+                aria-label={fill(t("wz.cprice.label"), { color: colorName(c.key) })}
+                aria-describedby={`${uid}-${c.key}-state`}
+                placeholder={payload.price ? String(payload.price) : ""}
+                value={typing[c.key] ?? (custom ? String(own[c.key]) : "")}
+                onChange={(e) => onType(c.key, e.target.value)}
+                onBlur={() => setTyping((x) => {
+                  const n = { ...x };
+                  delete n[c.key];
+                  return n;
+                })}
+                data-testid={`wz-color-price-${c.key}`}
+              />
+              <span id={`${uid}-${c.key}-state`} className={`wz-cprice-state${custom ? " is-custom" : ""}`} data-testid={`wz-color-price-state-${c.key}`}>
+                {custom ? t("wz.cprice.custom") : payload.price ? fill(t("wz.cprice.default"), { price: payload.price }) : t("wz.cprice.default_none")}
+              </span>
+              {custom && (
+                <button type="button" className="button-link wz-cprice-reset" onClick={() => reset(c.key)} data-testid={`wz-color-price-reset-${c.key}`}>
+                  {t("wz.cprice.reset")}
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {payload.discount && Object.keys(own).length > 0 && <p className="wz-hint">{t("wz.cprice.discount_note")}</p>}
+    </MoreSection>
+  );
+}
+
 type CellState = "unsaved" | "saving" | "saved" | "stored" | "error";
 
 /**
@@ -1025,6 +1329,7 @@ export function StepStock({
     update((p) => withQuantities(p, branchIds, open.map((c) => ({ ...c, branchId, q }))));
   };
   const fillQ = fillValue.trim() === "" ? null : qty(fillValue);
+  const discountCode = discountProblem(payload.price, payload.discount);
   const cellId = (r: number, c: number) => `${uid}-cell-${r}-${c}`;
   /** Moves to the nearest cell that exists in that direction (a «—» is skipped). */
   function move(r: number, c: number, dr: number, dc: number) {
@@ -1086,16 +1391,7 @@ export function StepStock({
         <p id={`${uid}-price-ex`} className="wz-hint">{t("wz.price.one_note")}</p>
         {showProblems && !payload.price && <p className="wz-field-error" role="alert">{t("wz.p.PRICE_REQUIRED")}</p>}
       </div>
-      <DiscountFields
-        price={payload.price ?? null}
-        value={payload.discount ?? null}
-        onChange={(discount) => update((p) => ({ ...p, discount }))}
-        t={t}
-        error={showProblems ? (() => {
-          const code = discountProblem(payload.price, payload.discount);
-          return code ? t(`wz.p.DISCOUNT.${code}`) : null;
-        })() : null}
-      />
+      <ColorPrices payload={payload} update={update} taxonomy={taxonomy} t={t} colorName={colorName} />
 
       {colors.length === 0 ? (
         <p className="wz-hint" data-testid="wz-stock-sizes-first">{t("wz.stock.sizes_first")}</p>
@@ -1313,6 +1609,24 @@ export function StepStock({
 
         </>
       )}
+
+      {/* Simplified entry: the discount is optional - closed until used (the same fields and rules). */}
+      <MoreSection
+        id="wz-more-discount"
+        title={t("wz.more.discount")}
+        note={t("wz.more.discount_note")}
+        filled={payload.discount ? 1 : 0}
+        forceOpen={showProblems && discountCode !== null}
+        t={t}
+      >
+        <DiscountFields
+          price={payload.price ?? null}
+          value={payload.discount ?? null}
+          onChange={(discount) => update((p) => ({ ...p, discount }))}
+          t={t}
+          error={showProblems && discountCode ? t(`wz.p.DISCOUNT.${discountCode}`) : null}
+        />
+      </MoreSection>
     </div>
   );
 }
@@ -1353,7 +1667,7 @@ export function StepReview({
             {problems.map((p) => (
               <li key={p.code} data-code={p.code}>
                 {problemText(p.code)}{" "}
-                <button type="button" className="button-link" onClick={() => goToProblem(p)} data-testid={`wz-go-${p.step}`}>{t("wz.missing.go")}</button>
+                <button type="button" className="button-link" onClick={() => goToProblem(p)} data-testid={`wz-go-${screenOf(p.step)}`}>{t("wz.missing.go")}</button>
               </li>
             ))}
           </ul>
@@ -1365,19 +1679,28 @@ export function StepReview({
       {hints.map((h) => (
         <p key={h.code} className="wz-gentle-hint" data-testid={`wz-hint-${h.code}`}>
           {t(`wz.hint.${h.code}`)}{" "}
-          <button type="button" className="button-link" onClick={() => goToProblem(h)}>{t("wz.hint.add")}</button>
+          <button type="button" className="button-link" onClick={() => goToProblem(h)}>{t(h.code === "LEGACY_SHOE_SIZES" ? "wz.hint.view_sizes" : "wz.hint.add")}</button>
         </p>
       ))}
 
-      <div className="wz-field">
-        <label htmlFor={`${uid}-dar`}>{t("wz.desc_ar")} <span className="wz-opt">({t("wz.optional")})</span></label>
-        <textarea id={`${uid}-dar`} dir="rtl" rows={3} value={payload.description_ar ?? ""} onChange={(e) => update((p) => ({ ...p, description_ar: e.target.value }))} aria-describedby={`${uid}-dex`} data-testid="wz-desc-ar" />
-        <p id={`${uid}-dex`} className="wz-hint">{t("wz.desc.example")}</p>
-      </div>
-      <div className="wz-field">
-        <label htmlFor={`${uid}-den`}>{t("wz.desc_en")} <span className="wz-opt">({t("wz.optional")})</span></label>
-        <textarea id={`${uid}-den`} dir="ltr" rows={3} value={payload.description_en ?? ""} onChange={(e) => update((p) => ({ ...p, description_en: e.target.value }))} />
-      </div>
+      {/* Simplified entry: the description is optional - closed until used. */}
+      <MoreSection
+        id="wz-more-description"
+        title={t("wz.more.description")}
+        note={t("wz.more.description_note")}
+        filled={((payload.description_ar ?? "").trim() ? 1 : 0) + ((payload.description_en ?? "").trim() ? 1 : 0)}
+        t={t}
+      >
+        <div className="wz-field">
+          <label htmlFor={`${uid}-dar`}>{t("wz.desc_ar")} <span className="wz-opt">({t("wz.optional")})</span></label>
+          <textarea id={`${uid}-dar`} dir="rtl" rows={3} value={payload.description_ar ?? ""} onChange={(e) => update((p) => ({ ...p, description_ar: e.target.value }))} aria-describedby={`${uid}-dex`} data-testid="wz-desc-ar" />
+          <p id={`${uid}-dex`} className="wz-hint">{t("wz.desc.example")}</p>
+        </div>
+        <div className="wz-field">
+          <label htmlFor={`${uid}-den`}>{t("wz.desc_en")} <span className="wz-opt">({t("wz.optional")})</span></label>
+          <textarea id={`${uid}-den`} dir="ltr" rows={3} value={payload.description_en ?? ""} onChange={(e) => update((p) => ({ ...p, description_en: e.target.value }))} data-testid="wz-desc-en" />
+        </div>
+      </MoreSection>
 
       <section className="wz-summary" aria-labelledby={`${uid}-sum`} data-testid="wz-summary">
         <h3 id={`${uid}-sum`}>{t("wz.summary")}</h3>
@@ -1410,6 +1733,16 @@ export function StepReview({
           <dt>{t("wz.summary.price")}</dt>
           <dd data-testid="wz-summary-price">
             {payload.price ? `${payload.price} ₪` : "—"}
+            {payload.price && payload.color_prices && Object.keys(payload.color_prices).length > 0 && (
+              <span className="wz-summary-cprices" data-testid="wz-summary-color-prices">
+                {" ("}
+                {(payload.colors ?? [])
+                  .filter((c) => payload.color_prices?.[c.key] !== undefined)
+                  .map((c) => fill(t("wz.cprice.summary"), { color: colorName(c.key), price: payload.color_prices![c.key] }))
+                  .join("، ")}
+                {")"}
+              </span>
+            )}
             {payload.price && payload.discount?.mode === "sale" && payload.discount.sale_price !== null
               ? ` - ${fill(t("discount.summary.sale"), { to: payload.discount.sale_price })}`
               : payload.price && payload.discount?.mode === "window" && payload.discount.percent !== null

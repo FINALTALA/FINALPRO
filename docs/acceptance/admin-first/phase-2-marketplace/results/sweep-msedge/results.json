@@ -1,0 +1,716 @@
+[
+ {
+  "id": "U-vendors ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"المتاجر\" 2605ms api=[] console=[] shot=vendors-ar-desktop.png"
+ },
+ {
+  "id": "U-vendors AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-vendor-detail ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"دار الأزياء التجريبية للاستيراد والتصدير\" 2605ms api=[] console=[] shot=vendor-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-vendor-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-verification ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"طابور التحقق\" 2367ms api=[] console=[] shot=verification-ar-desktop.png"
+ },
+ {
+  "id": "U-verification AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-verification-detail ar desktop loads",
+  "v": "FAIL",
+  "sev": "",
+  "e": "h1=\"مراجعة دليل التحقق\" 2677ms api=[\"404 GET /vendors/8c464364-0017-4743-a9b6-71ea22ffa06b/branches/a8c9eb6b-7003-49ab-a8dd-43927925a066/verification-evidence?r=0\"] console=[\"Failed to load resource: the server responded with a status of 404 (Not Found)\"] shot=verification-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-verification-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-offers ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"إشراف العروض\" 2479ms api=[] console=[] shot=offers-ar-desktop.png"
+ },
+ {
+  "id": "U-offers AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-offer-detail ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"كنزة تريكو مخرّمة\" 2565ms api=[] console=[] shot=offer-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-offer-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-canonical ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"المنتجات المرجعية\" 2630ms api=[] console=[] shot=canonical-ar-desktop.png"
+ },
+ {
+  "id": "U-canonical AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-canonical-detail ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"P2 Lifecycle 1795797077083\" 2820ms api=[] console=[] shot=canonical-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-canonical-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-name-change ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"طلبات تغيير الاسم\" 2516ms api=[] console=[] shot=name-change-ar-desktop.png"
+ },
+ {
+  "id": "U-name-change AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-categories ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"التصنيفات\" 2547ms api=[] console=[] shot=categories-ar-desktop.png"
+ },
+ {
+  "id": "U-categories AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-brands ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"العلامات التجارية\" 2534ms api=[] console=[] shot=brands-ar-desktop.png"
+ },
+ {
+  "id": "U-brands AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-collections ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"مجموعات المنصة\" 2481ms api=[] console=[] shot=collections-ar-desktop.png"
+ },
+ {
+  "id": "U-collections AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-collection-detail ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"مجموعة P2\" 2472ms api=[] console=[] shot=collection-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-collection-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-size-guides ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"أدلة المقاسات\" 2533ms api=[] console=[] shot=size-guides-ar-desktop.png"
+ },
+ {
+  "id": "U-size-guides AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-size-guide-detail ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"بعد التقاعد\" 2400ms api=[] console=[] shot=size-guide-detail-ar-desktop.png"
+ },
+ {
+  "id": "U-size-guide-detail AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-reviews ar desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"بلاغات المراجعات\" 2406ms api=[] console=[] shot=reviews-ar-desktop.png"
+ },
+ {
+  "id": "U-reviews AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-performance ar desktop loads",
+  "v": "FAIL",
+  "sev": "",
+  "e": "h1=\"أداء المتاجر\" 2424ms api=[\"404 GET /admin/vendors/performance?limit=20\"] console=[\"Failed to load resource: the server responded with a status of 404 (Not Found)\"] shot=performance-ar-desktop.png"
+ },
+ {
+  "id": "U-performance AR dir",
+  "v": "PASS",
+  "sev": "",
+  "e": "dir=rtl"
+ },
+ {
+  "id": "U-vendors en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"Stores\" 2394ms api=[] console=[] shot=vendors-en-desktop.png"
+ },
+ {
+  "id": "U-vendors EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=15 sample=[\"دار الأزياء التجريبية للاستيراد والتصدير\\tPhysical\\tActive\\tNov 27, 2026, 3:00 PM\\tDetails\",\"ركن الأناقة التجريبي للتجارة العامة\\tPhysical\\tActive\\tNov 27, 2026, 3:00 PM\\tDetails\",\"متجر اختبار applied\\tPhysical\\tApplied\\tNov 27, 2026, 3:00 PM\\tDetails\",\"متجر اختبار review\\tPhysical\\tApproved\\tNov 27, 2026, 3:00 PM\\tDetails\",\"متجر اختبار rejected\\tPhysical\\tRejected\\tNov 27, 2026, 3:00 PM\\tDetails\",\"متجر اختبار approved\\tPhysical\\tApproved\\tNov 27, 2026, 3:00 PM\\tDetails\"]"
+ },
+ {
+  "id": "U-vendor-detail en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"دار الأزياء التجريبية للاستيراد والتصدير\" 2617ms api=[] console=[] shot=vendor-detail-en-desktop.png"
+ },
+ {
+  "id": "U-vendor-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=13 sample=[\"دار الأزياء التجريبية للاستيراد والتصدير\",\"قائمة المتاجر\",\"نشط فعلي - أُنشئ في 27‏/11‏/2026، 3:00 م\",\"الطلبات الجارية لهذا المتجر: 23\",\"تعليق المتجر\",\"سجل التعليق\"]"
+ },
+ {
+  "id": "U-verification en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"Verification queue\" 2581ms api=[] console=[] shot=verification-en-desktop.png"
+ },
+ {
+  "id": "U-verification EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=0 sample=[]"
+ },
+ {
+  "id": "U-verification-detail en desktop loads",
+  "v": "FAIL",
+  "sev": "",
+  "e": "h1=\"مراجعة دليل التحقق\" 2647ms api=[\"404 GET /vendors/8c464364-0017-4743-a9b6-71ea22ffa06b/branches/a8c9eb6b-7003-49ab-a8dd-43927925a066/verification-evidence?r=0\"] console=[\"Failed to load resource: the server responded with a status of 404 (Not Found)\"] shot=verification-detail-en-desktop.png"
+ },
+ {
+  "id": "U-verification-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=5 sample=[\"مراجعة دليل التحقق\",\"الطابور\",\"لا يوجد دليل معلّق\",\"ربما بُتّ فيه بالفعل أو أعاد صاحب المتجر إرساله. راجعي الطابور.\",\"العودة إلى الطابور\"]"
+ },
+ {
+  "id": "U-offers en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"Offer moderation\" 2385ms api=[] console=[] shot=offers-en-desktop.png"
+ },
+ {
+  "id": "U-offers EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=3 sample=[\"متجر الإشراف\",\"ركن الأناقة التجريبي\",\"دار الأزياء التجريبية\"]"
+ },
+ {
+  "id": "U-offer-detail en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"Open-Knit Jumper\" 2528ms api=[] console=[] shot=offer-detail-en-desktop.png"
+ },
+ {
+  "id": "U-offer-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=4 sample=[\"دار الأزياء التجريبية\",\"بيج · S\",\"بيج · M\",\"بيج · L\"]"
+ },
+ {
+  "id": "U-canonical en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"المنتجات المرجعية\" 2659ms api=[] console=[] shot=canonical-en-desktop.png"
+ },
+ {
+  "id": "U-canonical EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=249 sample=[\"المنتجات المرجعية\",\"إدارة المنصة\",\"منتج مرجعي جديد (يبدأ كمسودة)\",\"العلامة التجارية\",\"اختاري علامة تجارية\",\"بدون علامة تجارية\"]"
+ },
+ {
+  "id": "U-canonical-detail en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"P2 Lifecycle 1795797077083\" 2615ms api=[] console=[] shot=canonical-detail-en-desktop.png"
+ },
+ {
+  "id": "U-canonical-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=25 sample=[\"قائمة المنتجات المرجعية\",\"منشور\",\"أرشفة\",\"تقييد\",\"دمج هذا المنتج في...\",\"تقسيم هذا المنتج\"]"
+ },
+ {
+  "id": "U-name-change en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"طلبات تغيير الاسم\" 2485ms api=[] console=[] shot=name-change-en-desktop.png"
+ },
+ {
+  "id": "U-name-change EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=7 sample=[\"طلبات تغيير الاسم\",\"إدارة المنصة\",\"اسم واجهة P2 - P2 UI name\",\"طُلب في 27‏/11‏/2026، 6:47 م\",\"ملاحظة (اختيارية)\",\"اعتماد\"]"
+ },
+ {
+  "id": "U-categories en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"التصنيفات\" 2383ms api=[] console=[] shot=categories-en-desktop.png"
+ },
+ {
+  "id": "U-categories EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=165 sample=[\"التصنيفات\",\"إدارة المنصة\",\"تصنيف جديد\",\"الاسم بالعربية\",\"الاسم بالإنجليزية\",\"التصنيف الأب (اختياري)\"]"
+ },
+ {
+  "id": "U-brands en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"العلامات التجارية\" 2784ms api=[] console=[] shot=brands-en-desktop.png"
+ },
+ {
+  "id": "U-brands EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=8 sample=[\"العلامات التجارية\",\"إدارة المنصة\",\"علامة تجارية جديدة\",\"الاسم\",\"إنشاء\",\"تعديل\"]"
+ },
+ {
+  "id": "U-collections en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"مجموعات المنصة\" 2581ms api=[] console=[] shot=collections-en-desktop.png"
+ },
+ {
+  "id": "U-collections EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=34 sample=[\"مجموعات المنصة\",\"إدارة المنصة\",\"مجموعات تحريرية من المنتجات الموحّدة. تظهر للعملاء المجموعة المنشورة ضمن نافذة نشرها فقط، ويظهر منها فقط ما يمكن شراؤه لحظة العرض وفق منطقة العميل.\",\"مسودة جديدة\",\"الرابط (حروف إنجليزية صغيرة وأرقام وشرطات)\",\"العنوان بالعربية\"]"
+ },
+ {
+  "id": "U-collection-detail en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"مجموعة P2\" 2728ms api=[] console=[] shot=collection-detail-en-desktop.png"
+ },
+ {
+  "id": "U-collection-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=30 sample=[\"مجموعة P2\",\"مسودة\",\"مجموعات المنصة\",\"الحالة\",\"نشر\",\"أرشفة\"]"
+ },
+ {
+  "id": "U-size-guides en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"أدلة المقاسات\" 2782ms api=[] console=[] shot=size-guides-en-desktop.png"
+ },
+ {
+  "id": "U-size-guides EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=87 sample=[\"أدلة المقاسات\",\"طلبات المتاجر\",\"إدارة المنصة\",\"لا يظهر للعميل أي رابط لدليل المقاسات قبل نشر دليل حقيقي ينطبق على المنتج. القياسات تُدخَل وتُراجَع هنا فقط، بالسنتيمتر.\",\"الأدلة\",\"الدليل\\tالنوع\\tالمنشور\\tمسودة\\tيطبَّق على\"]"
+ },
+ {
+  "id": "U-size-guide-detail en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"بعد التقاعد\" 2642ms api=[] console=[] shot=size-guide-detail-en-desktop.png"
+ },
+ {
+  "id": "U-size-guide-detail EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=96 sample=[\"بعد التقاعد\",\"قياسي\",\"غير منشور\",\"أدلة المقاسات\",\"الاسم\",\"بالعربية\"]"
+ },
+ {
+  "id": "U-reviews en desktop loads",
+  "v": "PASS",
+  "sev": "",
+  "e": "h1=\"بلاغات المراجعات\" 2707ms api=[] console=[] shot=reviews-en-desktop.png"
+ },
+ {
+  "id": "U-reviews EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=13 sample=[\"بلاغات المراجعات\",\"إدارة المنصة\",\"عميل موثّق\",\"3 / 5 - منتج - دار الأزياء التجريبية\",\"27‏/11‏/2026، 11:06 ص\",\"البلاغات (1):\"]"
+ },
+ {
+  "id": "U-performance en desktop loads",
+  "v": "FAIL",
+  "sev": "",
+  "e": "h1=\"أداء المتاجر\" 2297ms api=[\"404 GET /admin/vendors/performance?limit=20\"] console=[\"Failed to load resource: the server responded with a status of 404 (Not Found)\"] shot=performance-en-desktop.png"
+ },
+ {
+  "id": "U-performance EN text",
+  "v": "REVIEW",
+  "sev": "",
+  "e": "dir=ltr arabicLines=5 sample=[\"أداء المتاجر\",\"إدارة المنصة\",\"ميزة لوحة أداء المتاجر غير مفعّلة حالياً\",\"يمكن تفعيلها من صفحة أعلام الميزات.\",\"أعلام الميزات\"]"
+ },
+ {
+  "id": "U-vendors ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=vendors-ar-phone.png"
+ },
+ {
+  "id": "U-vendor-detail ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=vendor-detail-ar-phone.png"
+ },
+ {
+  "id": "U-verification ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=verification-ar-phone.png"
+ },
+ {
+  "id": "U-verification-detail ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=verification-detail-ar-phone.png"
+ },
+ {
+  "id": "U-offers ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=offers-ar-phone.png"
+ },
+ {
+  "id": "U-offer-detail ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=offer-detail-ar-phone.png"
+ },
+ {
+  "id": "U-canonical ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=canonical-ar-phone.png"
+ },
+ {
+  "id": "U-canonical-detail ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=canonical-detail-ar-phone.png"
+ },
+ {
+  "id": "U-name-change ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=name-change-ar-phone.png"
+ },
+ {
+  "id": "U-categories ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=categories-ar-phone.png"
+ },
+ {
+  "id": "U-brands ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=brands-ar-phone.png"
+ },
+ {
+  "id": "U-collections ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=collections-ar-phone.png"
+ },
+ {
+  "id": "U-collection-detail ar phone 390px",
+  "v": "FAIL",
+  "sev": "",
+  "e": "{\"sw\":399,\"cw\":390,\"wide\":[]} shot=collection-detail-ar-phone.png"
+ },
+ {
+  "id": "U-size-guides ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=size-guides-ar-phone.png"
+ },
+ {
+  "id": "U-size-guide-detail ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=size-guide-detail-ar-phone.png"
+ },
+ {
+  "id": "U-reviews ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=reviews-ar-phone.png"
+ },
+ {
+  "id": "U-performance ar phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=performance-ar-phone.png"
+ },
+ {
+  "id": "U-vendors en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=vendors-en-phone.png"
+ },
+ {
+  "id": "U-vendor-detail en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=vendor-detail-en-phone.png"
+ },
+ {
+  "id": "U-verification en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=verification-en-phone.png"
+ },
+ {
+  "id": "U-verification-detail en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=verification-detail-en-phone.png"
+ },
+ {
+  "id": "U-offers en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=offers-en-phone.png"
+ },
+ {
+  "id": "U-offer-detail en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=offer-detail-en-phone.png"
+ },
+ {
+  "id": "U-canonical en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=canonical-en-phone.png"
+ },
+ {
+  "id": "U-canonical-detail en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=canonical-detail-en-phone.png"
+ },
+ {
+  "id": "U-name-change en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=name-change-en-phone.png"
+ },
+ {
+  "id": "U-categories en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=categories-en-phone.png"
+ },
+ {
+  "id": "U-brands en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=brands-en-phone.png"
+ },
+ {
+  "id": "U-collections en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=collections-en-phone.png"
+ },
+ {
+  "id": "U-collection-detail en phone 390px",
+  "v": "FAIL",
+  "sev": "",
+  "e": "{\"sw\":399,\"cw\":390,\"wide\":[\"DIV.field\",\"LABEL.\",\"INPUT.\",\"DIV.field\"]} shot=collection-detail-en-phone.png"
+ },
+ {
+  "id": "U-size-guides en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=size-guides-en-phone.png"
+ },
+ {
+  "id": "U-size-guide-detail en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=size-guide-detail-en-phone.png"
+ },
+ {
+  "id": "U-reviews en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=reviews-en-phone.png"
+ },
+ {
+  "id": "U-performance en phone 390px",
+  "v": "PASS",
+  "sev": "",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":[]} shot=performance-en-phone.png"
+ },
+ {
+  "id": "U-role reviewer vendors",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer vendor-detail",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer verification",
+  "v": "FAIL",
+  "sev": "",
+  "e": "expected access api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | طابور التحقق | \""
+ },
+ {
+  "id": "U-role reviewer verification-detail",
+  "v": "FAIL",
+  "sev": "",
+  "e": "expected access api=[\"403 GET /admin/notifications/unread-count\",\"404 GET /vendors/8c464364-0017-4743-a9b6-71ea22ffa06b/branches/a8c9eb6b-7003-49ab-a8dd-43927925a066/verification-evidence?r=0\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | مراجعة دليل الت\""
+ },
+ {
+  "id": "U-role reviewer offers",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer offer-detail",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer canonical",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer canonical-detail",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer name-change",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer categories",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer brands",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer collections",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer collection-detail",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer size-guides",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer size-guide-detail",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ },
+ {
+  "id": "U-role reviewer reviews",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لموظ\""
+ },
+ {
+  "id": "U-role reviewer performance",
+  "v": "PASS",
+  "sev": "",
+  "e": "expected refusal api=[\"403 GET /admin/notifications/unread-count\"] text=\"ViA | مساحة إدارة المنصة | ▾ | إدارة المنصة | مراجع التحقق | نظرة عامة | مركز الموافقات | طابور التحقق | هذه الصفحة لمدي\""
+ }
+]

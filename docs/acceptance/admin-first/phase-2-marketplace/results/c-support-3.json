@@ -1,0 +1,20 @@
+[
+ {
+  "id": "C-C9 published collection appears in HOME and its audience placement only",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "before=false home=true women=true men=false"
+ },
+ {
+  "id": "C-C9b bad placement -> 400",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "400 INVALID_PLACEMENT"
+ },
+ {
+  "id": "C-C13b archived collection leaves HOME",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": ""
+ }
+]

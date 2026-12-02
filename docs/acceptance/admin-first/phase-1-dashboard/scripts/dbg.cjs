@@ -1,0 +1,15 @@
+const { chromium } = require('C:/fpwt/FINALPRO-v1-local/node_modules/playwright-core');
+const fs=require('fs'); const roster=JSON.parse(fs.readFileSync('C:/fpwt/via-acceptance-demo/docs/demo-scenarios.json','utf8')).accounts;
+(async()=>{const b=await chromium.launch({channel:'chrome'}); const p=await (await b.newContext()).newPage();
+p.on('response',r=>{if(r.url().includes('/api/v1/')&&!r.url().includes('health'))console.log('RESP',r.status(),r.request().method(),r.url().replace(/^.*api\/v1/,''))});
+p.on('console',m=>m.type()==='error'&&console.log('CONSOLE',m.text().slice(0,200)));
+await p.goto('http://127.0.0.1:3213/login?next=%2Fadmin',{waitUntil:'networkidle'}); await p.waitForTimeout(1500);
+await p.fill('#phone',roster[3].phone); await p.fill('#password',roster[3].password); await p.click('button[type=submit]');
+await p.waitForURL(u=>u.pathname!=='/login',{timeout:60000}); console.log('URL1',p.url());
+await p.waitForLoadState('networkidle').catch(()=>{}); await p.waitForTimeout(2000);
+const btn=p.getByTestId('ws-enter-confirm'); console.log('btn visible',await btn.isVisible(),'disabled',await btn.isDisabled().catch(()=>null));
+await btn.click(); await p.waitForTimeout(3000); console.log('URL2',p.url());
+await p.waitForURL(u=>u.pathname==='/admin',{timeout:120000}).catch(()=>{}); console.log('URL3',p.url());
+await p.getByTestId('an-kpi-gmv').waitFor({timeout:120000}).catch(()=>{}); console.log('kpi',await p.getByTestId('an-kpi-gmv').isVisible().catch(()=>false));
+console.log('storage',await p.evaluate(()=>({ls:Object.keys(localStorage),ss:Object.keys(sessionStorage)})));
+await b.close();})();

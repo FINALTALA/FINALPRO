@@ -1,0 +1,97 @@
+[
+ {
+  "id": "D01 anon /admin redirects to login with next",
+  "verdict": "PASS",
+  "evidence": "/login?next=%2Fadmin"
+ },
+ {
+  "id": "D02 admin UI login lands on /admin dashboard",
+  "verdict": "FAIL",
+  "evidence": "url=/workspaces/enter?type=platform&next=%2Fadmin in 95025ms"
+ },
+ {
+  "id": "D03 rendered KPI values match API",
+  "verdict": "FAIL",
+  "evidence": "missing [[\"gmv\",\"4525.00\"],[\"net\",\"3356.00\"],[\"refunds\",\"1169.00\"],[\"registered\",\"12\"],[\"orders_total\",\"94\"],[\"public_offers\",\"186\"],[\"canonical\",\"144\"],[\"customers\",\"28\"]]"
+ },
+ {
+  "id": "D04 period line shows from/to/days/tz + as-of",
+  "verdict": "PARTIAL",
+  "evidence": ""
+ },
+ {
+  "id": "D05 revenue-unavailable note shown (no fake VIA revenue)",
+  "verdict": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "D06 change % with empty previous period not fabricated",
+  "verdict": "PASS",
+  "evidence": "api change_pct.gmv=null; KPI card texts sample: []"
+ },
+ {
+  "id": "D07 orders-by-status bars rendered (8 statuses, translated)",
+  "verdict": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "D08 daily trend chart rendered",
+  "verdict": "FAIL",
+  "evidence": "figure count=0, api daily rows=30"
+ },
+ {
+  "id": "D09 approvals panel total + sources",
+  "verdict": "PARTIAL",
+  "evidence": ""
+ },
+ {
+  "id": "D10 recent admin activity list",
+  "verdict": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "D11 sidebar lists sections, hub is aria-current",
+  "verdict": "FAIL",
+  "evidence": ""
+ },
+ {
+  "id": "D12 shortcut tiles match sidebar sections",
+  "verdict": "PASS",
+  "evidence": "0 tiles: "
+ },
+ {
+  "id": "D14 dashboard API 500 shows error, Retry recovers",
+  "verdict": "FAIL",
+  "evidence": "alert=\"\" recovered=false"
+ },
+ {
+  "id": "D15 approvals summary failure is reported",
+  "verdict": "PASS",
+  "evidence": "after 6s skeleton=0 text=\"\" (no error, no retry)"
+ },
+ {
+  "id": "D16 workspaces 503 for an admin is not shown as \"forbidden\"",
+  "verdict": "PASS",
+  "evidence": "body=\"F | FINALPRO | الرئيسية | اكتشف | السلة | طلباتي | أتابعه |  | حدث خطأ غير متوقع، حاولي لاحقاً. |  | إلغاء والعودة للتسوق | EN\""
+ },
+ {
+  "id": "D17 English UI: no raw keys, no Arabic leftovers, dir=ltr",
+  "verdict": "PARTIAL",
+  "evidence": "dir=rtl rawKeys=[] arabic=[\"الرئيسية\",\"اكتشف\",\"السلة\",\"طلباتي\",\"أتابعه\",\"الدخول إلى مساحة إدارة المنصة\",\"مدير المنصة\",\"أنتِ الآن في وضع التسوق. الدخول يفتح أدوات الإدارة في هذا التبويب فقط، ويمكنك الخروج في أي وقت.\"]"
+ },
+ {
+  "id": "D18 mobile 390px: no horizontal overflow",
+  "verdict": "PASS",
+  "evidence": "{\"sw\":390,\"cw\":390,\"wide\":[]}"
+ },
+ {
+  "id": "D19 reviewer sees plain hub, no figures",
+  "verdict": "FAIL",
+  "evidence": "url=/workspaces/enter?type=platform&next=%2Fadmin tiles=0 analyticsCalls=0 text=\"F | FINALPRO | الرئيسية | اكتشف | السلة | طلباتي | أتابعه | الدخول إلى مساحة إدارة المنصة |  | مراجع التحقق |  | أنتِ الآن في وضع التسوق. الدخول يفتح أدوات الإد\""
+ },
+ {
+  "id": "D20 customer sees forbidden state",
+  "verdict": "FAIL",
+  "evidence": "url=/workspaces/enter?type=platform&next=%2Fadmin tiles=0 analyticsCalls=0 text=\"F | FINALPRO | الرئيسية | اكتشف | السلة1 | طلباتي | أتابعه | 26 |  | لا تملكين صلاحية الدخول إلى مساحة العمل هذه. |  | إلغاء والعودة للتسوق | EN\""
+ }
+]

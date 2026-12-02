@@ -6,7 +6,7 @@ import WomenCategorySection from "@/components/women/WomenCategorySection";
 import WomenDiscoverySection from "@/components/women/WomenDiscoverySection";
 import { ErrorBanner } from "@/components/States";
 import { takeListingRestore, useAudienceListing } from "@/lib/audienceListing";
-import { listingCategories, listingFilterOptions } from "@/lib/listingCategories";
+import { listingCategories, listingFilterOptions, withSectionSizes } from "@/lib/listingCategories";
 import { useTaxonomy } from "@/lib/taxonomy";
 import { useListingFilters } from "@/lib/useListingFilters";
 import homeStyles from "@/app/home-via.module.css";
@@ -33,9 +33,14 @@ export default function MenPage() {
 function MenPageBody() {
   const ed = useAudienceEditorial("MEN", AUDIENCE_BUILT_IN.MEN);
   // The filters are the page URL (refresh, back/forward, shared links).
-  const { filters, setFilters } = useListingFilters();
+  const { filters, setFilters: setListingFilters } = useListingFilters();
   const [restoreScrollY] = useState(() => takeListingRestore("MEN"));
   const taxonomy = useTaxonomy();
+  // Phase 3: a new section keeps only the sizes of its own size group (shoe vs clothing)
+  const setFilters = useCallback(
+    (next: Parameters<typeof setListingFilters>[0]) => setListingFilters(withSectionSizes("MEN", taxonomy.data, next)),
+    [setListingFilters, taxonomy.data],
+  );
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -46,7 +51,7 @@ function MenPageBody() {
     () => listingCategories("MEN", taxonomy.data, listing.categoryCounts, lang),
     [taxonomy.data, listing.categoryCounts, lang],
   );
-  const filterOptions = useMemo(() => listingFilterOptions("MEN", taxonomy.data, lang), [taxonomy.data, lang]);
+  const filterOptions = useMemo(() => listingFilterOptions("MEN", taxonomy.data, lang, filters.category), [taxonomy.data, lang, filters.category]);
   const chooseCategory = useCallback((value: string) => {
     setFilters({ ...filters, category: value });
     if (value) document.getElementById("men-products")?.scrollIntoView({ behavior: "smooth" });

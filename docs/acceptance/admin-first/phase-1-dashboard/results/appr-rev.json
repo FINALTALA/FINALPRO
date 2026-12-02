@@ -1,0 +1,20 @@
+{
+ "role": "VERIFICATION_REVIEWER",
+ "generated_at": "2026-11-27T15:03:31.553Z",
+ "sources": [
+  {
+   "source": "BRANCH_VERIFICATION",
+   "status": "AVAILABLE",
+   "pending": 2,
+   "oldest_at": "2026-11-27T13:00:35.536Z"
+  },
+  {
+   "source": "WAREHOUSE_VERIFICATION",
+   "status": "AVAILABLE",
+   "pending": 0,
+   "oldest_at": null
+  }
+ ],
+ "total": 2,
+ "partial": false
+}

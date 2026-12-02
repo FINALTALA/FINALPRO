@@ -1,0 +1,13 @@
+import { req, rec, save, sql } from './h.mjs';
+const A = 'admin'; const brand = sql('select id from brands order by name limit 1'); const cat = sql('select id from categories where "isRestricted"=false order by id limit 1');
+const cp = await req('POST', '/canonical-products', A, { brand_id: brand, category_id: cat, model_name: 'M03 Verify2 ' + Date.now(), confirm_despite_duplicate_warning: true });
+const id = cp.b.id; await req('POST', `/canonical-products/${id}/variants`, A, { structural_attributes: { size: 'S' } });
+for (const to of ['PENDING_REVIEW', 'PUBLISHED', 'ARCHIVED']) await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: to });
+const e1 = await req('PATCH', `/canonical-products/${id}`, A, { tags: ['changed-after-archive'], seo_title_ar: 'معدل بعد الأرشفة', warranty_period: '2y' });
+const e2 = await req('POST', `/canonical-products/${id}/variants`, A, { structural_attributes: { size: 'XXL' } });
+rec('V2 an ARCHIVED product accepts content edits and new variants', e1.s < 300 && e2.s < 300 ? 'CONFIRMED' : 'NOT-REPRODUCED', `patch=${e1.s} variant=${e2.s}`);
+const rp = await req('POST', `/canonical-products/${id}/status-transition`, A, { to_status: 'PUBLISHED' });
+rec('V3 re-published without review after those changes', rp.s < 300 ? 'CONFIRMED' : 'NOT-REPRODUCED', `${rp.s}`);
+const va = sql(`select action||' entity='||"entityType"||' after='||coalesce("afterState"::text,'') from audit_logs where action='canonical_product_variant.created' and "entityId"='${e2.b.id}'`);
+rec('V5 variant audit row (how to tie it to its product)', 'INFO', va.slice(0, 300));
+save('m03-verify-2');

@@ -1,6 +1,7 @@
 import { normalizeColorName } from '../offers/color-name';
 import { BadRequestException } from '@nestjs/common';
 import {
+  KidsGender,
   Prisma,
   ProductAudience,
   ProductSeason,
@@ -107,6 +108,51 @@ export function textMatch(q: string): Prisma.CanonicalProductWhereInput {
   };
 }
 
+/**
+ * Phase 2: the product-type and kids-gender conditions on one offer.
+ * - type: the offer's own type, or - saved before Phase 2, no type - a
+ *   legacy category that IS one of the asked types;
+ * - kids gender: girls = girls + unisex, boys = boys + unisex, unisex =
+ *   unisex only; a kids product saved without a gender counts as unisex,
+ *   except a legacy girls-only category (girls' dresses), which is girls.
+ */
+export function productTaxonomyWhere(
+  f: TaxonomyFilterCodes,
+): Prisma.VendorOfferWhereInput[] {
+  const and: Prisma.VendorOfferWhereInput[] = [];
+  if (f.types && f.types.size > 0) {
+    and.push({
+      OR: [
+        { productTypeCode: { in: [...f.types] } },
+        {
+          productTypeCode: null,
+          categories: {
+            some: { categoryCode: { in: [...(f.legacyOfTypes ?? [])] } },
+          },
+        },
+      ],
+    });
+  }
+  if (f.kidsGenders && f.kidsGenders.size > 0) {
+    const girlsLegacy = [...(f.girlsLegacy ?? [])];
+    const genders = new Set<KidsGender>(['UNISEX']);
+    for (const g of f.kidsGenders) genders.add(g as KidsGender);
+    const or: Prisma.VendorOfferWhereInput[] = [
+      { kidsGender: { in: [...genders] } },
+    ];
+    if (f.kidsGenders.has('GIRLS')) {
+      or.push({ kidsGender: null });
+    } else {
+      or.push({
+        kidsGender: null,
+        NOT: { categories: { some: { categoryCode: { in: girlsLegacy } } } },
+      });
+    }
+    and.push({ OR: or });
+  }
+  return and;
+}
+
 /** The confirmed offer variant a taxonomy filter must hold for. */
 export async function taxonomyOfferFilter(
   prisma: PrismaService,
@@ -115,13 +161,26 @@ export async function taxonomyOfferFilter(
   f: TaxonomyFilterCodes,
   vendorFilter: Prisma.VendorWhereInput,
 ): Promise<Prisma.OfferVariantWhereInput> {
-  const has = (x: Set<string>) => x.size > 0;
-  if (![f.audiences, f.categories, f.seasons, f.colors, f.sizes].some(has)) {
+  const has = (x: Set<string> | undefined): x is Set<string> =>
+    x !== undefined && x.size > 0;
+  if (
+    ![
+      f.audiences,
+      f.categories,
+      f.seasons,
+      f.colors,
+      f.sizes,
+      f.types,
+      f.kidsGenders,
+      f.ageGroups,
+    ].some(has)
+  ) {
     return {};
   }
   const offer: Prisma.OfferVariantWhereInput = {
     vendorOffer: {
       taxonomyVersion: { not: null },
+      AND: productTaxonomyWhere(f),
       ...(has(f.audiences)
         ? {
             audiences: {
@@ -141,7 +200,15 @@ export async function taxonomyOfferFilter(
         : {}),
     },
   };
-  if (!has(f.colors) && !has(f.sizes)) return offer;
+  // Phase 2: an age group is the sizes it holds (combined with any size asked)
+  let sizes: Set<string> | null = has(f.sizes) ? f.sizes : null;
+  if (has(f.ageGroups)) {
+    const ageSizes = f.ageSizes ?? new Set<string>();
+    sizes = sizes
+      ? new Set([...sizes].filter((s) => ageSizes.has(s)))
+      : ageSizes;
+  }
+  if (!has(f.colors) && sizes === null) return offer;
 
   const candidates = await prisma.offerVariant.findMany({
     where: {
@@ -158,7 +225,7 @@ export async function taxonomyOfferFilter(
             ],
           },
           ...(has(f.colors) ? { colorCode: { in: [...f.colors] } } : {}),
-          ...(has(f.sizes) ? { sizeCode: { in: [...f.sizes] } } : {}),
+          ...(sizes !== null ? { sizeCode: { in: [...sizes] } } : {}),
         },
       ],
     },

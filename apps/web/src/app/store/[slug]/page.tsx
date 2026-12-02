@@ -1062,7 +1062,7 @@ export default function StorefrontPage() {
   function sizesValidIn(department: "all" | ListingAudience, sizes: string[]) {
     if (department === "all" || !taxonomy.data) return sizes;
     const group = sizeGroupFor(department);
-    const valid = new Set(taxonomy.data.sizes.filter((size) => size.group === group).map((size) => size.code));
+    const valid = new Set(taxonomy.data.sizes.filter((size) => size.group === group || size.group === "SHOE").map((size) => size.code));
     return sizes.filter((code) => valid.has(code));
   }
 

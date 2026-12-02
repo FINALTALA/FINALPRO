@@ -4,16 +4,21 @@ import { AuditLogService } from '../../audit/audit-log.service';
 import { enqueueFavoriteNotification } from '../../favorites/favorite-alerts.util';
 import { OutboxEventService } from '../../outbox/outbox-event.service';
 import { computeEffectivePrice } from './effective-price.util';
-import { priceKey, UnifiedPrice } from './unified-price.util';
+import { priceKey, UnifiedPrice, withBasePrice } from './unified-price.util';
 
 /**
- * The ONE price of a whole product, inside the caller's transaction (the
- * offer row already locked by the caller): every variant is rewritten (rows
- * locked in id order), each changed one gets its own PriceHistory row, and
- * an immediate drop notifies favourites and followers through the outbox -
- * written in the SAME transaction, so a rollback leaves no notification and
- * the relay delivers only what was committed. Used by PUT .../price (the
- * quick price screen) and by applying an edit draft - one price path.
+ * The price of a whole product, inside the caller's transaction (the offer
+ * row already locked by the caller): `price` is the product's DEFAULT price
+ * and its one discount. Colour prices (2026-11-28): a colour with its own
+ * price (OfferColor.priceOverride) keeps it - changing the default never
+ * overwrites it; `colorPrices` (colour id -> price, null = back to the
+ * default) changes those first. Every variant is then rewritten at its
+ * colour's price or the default (rows locked in id order), each changed one
+ * gets its own PriceHistory row, and an immediate drop notifies favourites
+ * and followers through the outbox - written in the SAME transaction, so a
+ * rollback leaves no notification and the relay delivers only what was
+ * committed. Used by PUT .../price (the quick price screen) and by applying
+ * an edit draft - one price path.
  */
 export async function applyOfferPrice(
   tx: Prisma.TransactionClient,
@@ -24,6 +29,7 @@ export async function applyOfferPrice(
     price: UnifiedPrice;
     userId: string;
     correlationId: string;
+    colorPrices?: Map<string, number | null>;
   },
 ) {
   const { vendorId, offerId, price, userId, correlationId } = args;
@@ -40,12 +46,34 @@ export async function applyOfferPrice(
     });
   }
 
+  // the colours' own prices (only this product's colours), then the default
+  for (const [colorId, own] of args.colorPrices ?? []) {
+    await tx.offerColor.updateMany({
+      where: { id: colorId, vendorOfferId: offerId },
+      data: { priceOverride: own },
+    });
+  }
+  await tx.vendorOffer.update({
+    where: { id: offerId },
+    data: { defaultPrice: price.basePrice },
+  });
+  const ownPrice = new Map(
+    (
+      await tx.offerColor.findMany({
+        where: { vendorOfferId: offerId, priceOverride: { not: null } },
+        select: { id: true, priceOverride: true },
+      })
+    ).map((c) => [c.id, Number(c.priceOverride)]),
+  );
+
   const now = new Date();
   let dropped = false;
   for (const v of variants) {
+    const own = v.offerColorId ? ownPrice.get(v.offerColorId) : undefined;
     const updated = await tx.offerVariant.update({
       where: { id: v.id },
-      data: price,
+      // the one discount on this colour's price (a sale price must stay below it)
+      data: withBasePrice(price, own ?? price.basePrice),
     });
     if (priceKey(v) === priceKey(updated)) continue;
     const oldEffective = computeEffectivePrice(v, now);
@@ -102,7 +130,12 @@ export async function applyOfferPrice(
     `;
   }
 
-  const body = offerPriceDto(price, variants.length);
+  const body = {
+    ...offerPriceDto(price, variants.length),
+    color_prices: Object.fromEntries(
+      [...ownPrice].map(([id, p]) => [id, p.toFixed(2)]),
+    ),
+  };
   await deps.auditLog.record(
     {
       actorId: userId,

@@ -1,0 +1,32 @@
+[
+ {
+  "id": "B-P13 merge with matching variants",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "200  loser=MERGED"
+ },
+ {
+  "id": "B-P14 merging an already MERGED product refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 LOSER_ALREADY_MERGED"
+ },
+ {
+  "id": "B-P14c merging into a MERGED product refused",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "409 SURVIVOR_ALREADY_MERGED"
+ },
+ {
+  "id": "B-P14b MERGED is terminal",
+  "verdict": "PASS",
+  "sev": "",
+  "evidence": "422"
+ },
+ {
+  "id": "B-P11 duplicate variants (same attributes) are accepted",
+  "verdict": "FAIL",
+  "sev": "MINOR",
+  "evidence": "winner variants with size L = 2; later merge -> 422 MERGE_VARIANT_UNMATCHED"
+ }
+]

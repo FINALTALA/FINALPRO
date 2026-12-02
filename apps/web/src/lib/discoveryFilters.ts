@@ -9,8 +9,16 @@ export type ListingSort = "newest" | "price-asc" | "price-desc" | "discounts" | 
 export type ListingTab = "all" | "trend" | "discounts";
 
 export interface DiscoveryFilters {
-  /** One taxonomy category code ("" = all). */
+  /**
+   * The selected section ("" = all): a unified-taxonomy node (a category or
+   * a product type - Phase 2), sent as `type`. A legacy category code from
+   * an older link still works (the API keeps it as that category).
+   */
   category: string;
+  /** Phase 2, kids only: girls / boys / unisex (girls and boys include unisex). */
+  kidsGenders: string[];
+  /** Phase 2, kids only: newborn / baby / toddler / children / teens. */
+  ageGroups: string[];
   /** Taxonomy codes; OR inside each list, AND across them. */
   colors: string[];
   sizes: string[];
@@ -24,6 +32,8 @@ export interface DiscoveryFilters {
 
 export const EMPTY_FILTERS: DiscoveryFilters = {
   category: "",
+  kidsGenders: [],
+  ageGroups: [],
   colors: [],
   sizes: [],
   seasons: [],
@@ -64,6 +74,8 @@ export function parseFilters(search: string | URLSearchParams): DiscoveryFilters
   }
   return {
     category,
+    kidsGenders: codes(params.get("kids_gender")),
+    ageGroups: codes(params.get("age_group")),
     colors: codes(params.get("color")),
     sizes: codes(params.get("size")),
     seasons: codes(params.get("season")),
@@ -80,6 +92,8 @@ export function parseFilters(search: string | URLSearchParams): DiscoveryFilters
 export function filtersToSearch(filters: DiscoveryFilters): string {
   const params = new URLSearchParams();
   if (filters.category) params.set("category", filters.category);
+  if (filters.kidsGenders.length) params.set("kids_gender", filters.kidsGenders.join(","));
+  if (filters.ageGroups.length) params.set("age_group", filters.ageGroups.join(","));
   if (filters.colors.length) params.set("color", filters.colors.join(","));
   if (filters.sizes.length) params.set("size", filters.sizes.join(","));
   if (filters.seasons.length) params.set("season", filters.seasons.join(","));
@@ -103,7 +117,10 @@ export function filtersToApiParams(
     sort: filters.sort,
     page_size: String(options.pageSize),
   });
-  if (filters.category) params.set("category", filters.category);
+  // Phase 2: the section is a taxonomy node (the API maps an old legacy code itself)
+  if (filters.category) params.set("type", filters.category);
+  if (audience === "KIDS" && filters.kidsGenders.length) params.set("kids_gender", filters.kidsGenders.join(","));
+  if (audience === "KIDS" && filters.ageGroups.length) params.set("age_group", filters.ageGroups.join(","));
   if (filters.colors.length) params.set("color", filters.colors.join(","));
   if (filters.sizes.length) params.set("size", filters.sizes.join(","));
   if (filters.seasons.length) params.set("season", filters.seasons.join(","));
@@ -124,6 +141,8 @@ export function filtersKey(audience: ListingAudience, filters: DiscoveryFilters)
 /** How many drawer filters are set (colour/size/season/price/availability). */
 export function activeDrawerFilterCount(filters: DiscoveryFilters): number {
   return (
+    filters.kidsGenders.length +
+    filters.ageGroups.length +
     filters.colors.length +
     filters.sizes.length +
     filters.seasons.length +

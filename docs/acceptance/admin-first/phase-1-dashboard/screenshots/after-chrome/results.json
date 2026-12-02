@@ -1,0 +1,57 @@
+[
+ {
+  "id": "A01 dashboard figures = API (after data correction)",
+  "v": "PASS",
+  "e": "{\"gmv\":\"4925.00\",\"completed\":\"32\",\"cancelled_lines\":\"16\",\"orders_total\":\"94\"}"
+ },
+ {
+  "id": "A02 activity names translated (AR), raw code kept in data/title",
+  "v": "PASS",
+  "e": "[{\"code\":\"workspace.entered\",\"shown\":\"الدخول إلى مساحة العمل\",\"entity\":\"المنصة\"},{\"code\":\"user.login\",\"shown\":\"تسجيل دخول\",\"entity\":\"مستخدم\"},{\"code\":\"workspace.entered\",\"shown\":\"الدخول إلى مساحة العمل\",\"entity\":\"المنصة\"}] rows=10 untranslated=0"
+ },
+ {
+  "id": "D15 approvals failure -> message + Retry recovers",
+  "v": "PASS",
+  "e": "msg=\"تعذّر تحميل ملخص الموافقات. حدث خطأ غير متوقع، حاولي لاحقاً. إعادة المحاولة\" calls=2 after=\"ما ينتظر قرارك \""
+ },
+ {
+  "id": "D16 workspaces 503 -> error + Retry (not \"forbidden\")",
+  "v": "PASS",
+  "e": "msg=\"تعذّر التحقق من صلاحيات حسابك الآن. حدث خطأ غير متوقع، حاولي لاحقاً. إعادة المحاولة\" forbiddenShown=false recoveredAfterRetry=true"
+ },
+ {
+  "id": "D17 EN: 24 descriptions English, no Arabic left, dir=ltr",
+  "v": "PASS",
+  "e": "descs=24 arabicLines=[] dir=ltr"
+ },
+ {
+  "id": "A03 activity names translated (EN)",
+  "v": "PASS",
+  "e": "[\"Entered the workspace\",\"Signed in\",\"Entered the workspace\",\"Signed in\"]"
+ },
+ {
+  "id": "D16b gate error text in English",
+  "v": "PASS",
+  "e": "\"Could not check your account's access right now. Something went wrong - please try again later. Retry\""
+ },
+ {
+  "id": "D18 phone 390px EN: no horizontal page scroll",
+  "v": "PASS",
+  "e": "{\"sw\":390,\"cw\":390,\"dir\":\"ltr\"}"
+ },
+ {
+  "id": "D18 phone 390px AR: no horizontal page scroll",
+  "v": "PASS",
+  "e": "{\"sw\":390,\"cw\":390,\"dir\":\"rtl\"}"
+ },
+ {
+  "id": "A04 no unexpected API failures or console errors",
+  "v": "PASS",
+  "e": "api=[] console=[]"
+ },
+ {
+  "id": "Z restore admin language to AR",
+  "v": "PASS",
+  "e": "shown=ar"
+ }
+]

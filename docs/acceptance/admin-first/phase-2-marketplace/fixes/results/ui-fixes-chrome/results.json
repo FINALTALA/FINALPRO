@@ -1,0 +1,87 @@
+[
+ {
+  "id": "M-06 ar categories show the reason after reload",
+  "v": "PASS",
+  "e": "سبب التقييد: سبب تقييد للواجهة yytvk"
+ },
+ {
+  "id": "M-06 ar canonical detail shows the reason after reload",
+  "v": "PASS",
+  "e": "سبب التقييد: سبب تقييد منتج للواجهة yytvk"
+ },
+ {
+  "id": "M-09 ar exact duplicate refused with a message",
+  "v": "PASS",
+  "e": "توجد علامة تجارية بهذا الاسم."
+ },
+ {
+  "id": "M-09 ar similar name shows the duplicate warning",
+  "v": "PASS",
+  "e": "توجد علامات تجارية مشابهة بالفعل، تأكدي أنّ هذا ليس تكراراً: |  | Uibrandyytvk — تشابه 71٪ | حفظ رغم التشابه"
+ },
+ {
+  "id": "M-09 ar \"save anyway\" saves the similar name",
+  "v": "PASS",
+  "e": "Uibrandyytvkqar"
+ },
+ {
+  "id": "M-10 ar collection detail at 360px has no horizontal scroll",
+  "v": "PASS",
+  "e": "{\"sw\":360,\"cw\":360,\"wide\":0}"
+ },
+ {
+  "id": "M-10 ar collection detail at 390px has no horizontal scroll",
+  "v": "PASS",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":0}"
+ },
+ {
+  "id": "M-10 ar desktop layout unchanged (no overflow)",
+  "v": "PASS",
+  "e": "{\"sw\":1366,\"cw\":1366}"
+ },
+ {
+  "id": "M-06 en categories show the reason after reload",
+  "v": "PASS",
+  "e": "Restriction reason: سبب تقييد للواجهة yytvk"
+ },
+ {
+  "id": "M-06 en canonical detail shows the reason after reload",
+  "v": "PASS",
+  "e": "Restriction reason: سبب تقييد منتج للواجهة yytvk"
+ },
+ {
+  "id": "M-09 en exact duplicate refused with a message",
+  "v": "PASS",
+  "e": "A brand with this name already exists."
+ },
+ {
+  "id": "M-09 en similar name shows the duplicate warning",
+  "v": "PASS",
+  "e": "Similar brands already exist. Make sure this is not a duplicate: |  | Uibrandyytvk — 71% similar | Save anyway"
+ },
+ {
+  "id": "M-09 en \"save anyway\" saves the similar name",
+  "v": "PASS",
+  "e": "Uibrandyytvkqen"
+ },
+ {
+  "id": "M-10 en collection detail at 360px has no horizontal scroll",
+  "v": "PASS",
+  "e": "{\"sw\":360,\"cw\":360,\"wide\":0}"
+ },
+ {
+  "id": "M-10 en collection detail at 390px has no horizontal scroll",
+  "v": "PASS",
+  "e": "{\"sw\":390,\"cw\":390,\"wide\":0}"
+ },
+ {
+  "id": "M-10 en desktop layout unchanged (no overflow)",
+  "v": "PASS",
+  "e": "{\"sw\":1366,\"cw\":1366}"
+ },
+ {
+  "id": "no page errors / 5xx during the UI checks",
+  "v": "PASS",
+  "e": "{\"errs\":[],\"fails\":[]}"
+ }
+]

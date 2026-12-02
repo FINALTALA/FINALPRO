@@ -110,7 +110,10 @@ test.describe("Edit drafts of a published product", () => {
     // step 1: audience and category locked, with the way to change them
     await page.getByTestId("wz-step-1").click();
     await expect(page.getByTestId("wz-audience").locator("input").first()).toBeDisabled();
-    await expect(page.getByTestId("wz-category")).toBeDisabled();
+    // the searchable category shows the chosen one only - no «تغيير الفئة» while editing
+    await expect(page.getByTestId("wz-type-chosen")).toBeVisible();
+    await expect(page.getByTestId("wz-type-change")).toHaveCount(0);
+    await expect(page.getByTestId("wz-type-search")).toHaveCount(0);
     await expect(page.getByTestId("wz-edit-locked-context")).toBeVisible();
     await expect(page.getByTestId("wz-edit-copy-new")).toBeVisible();
     await page.getByTestId("wz-title-ar").fill(`${title} الجديد`);
@@ -126,8 +129,7 @@ test.describe("Edit drafts of a published product", () => {
     await expect(page.getByTestId("wz-size-system").locator("input").first()).toBeDisabled();
     await expect(page.getByTestId("wz-size-BEIGE-S")).toBeDisabled();
 
-    // step 4: existing stock is on the stock screen; no SKU field anywhere
-    await page.getByTestId("wz-step-4").click();
+    // the same screen (sizes, stock and price): existing stock is in the grid; no SKU field anywhere
     await expect(page.getByTestId("wz-cell-BEIGE-S")).toHaveAttribute("data-state", "existing");
     await expect(page.getByTestId("wz-qty-BEIGE-S")).toHaveCount(0);
     await expect(page.getByTestId("wz-copystock")).toHaveCount(0);
@@ -138,9 +140,10 @@ test.describe("Edit drafts of a published product", () => {
     // the public page is unchanged while editing
     expect(await offerRow(offerId)).toMatchObject({ titleAr: title, price: "200.00" });
 
-    // step 5: «مراجعة التعديلات», group by group
-    await page.getByTestId("wz-step-5").click();
-    await expect(page.getByTestId("wz-step-5")).toContainText("مراجعة التعديلات");
+    // step 4: «مراجعة التعديلات», group by group
+    await page.getByTestId("wz-step-4").click();
+    await expect(page.getByTestId("wz-step-4")).toContainText("مراجعة التعديلات");
+    await expect(page.getByTestId("wz-step-5")).toHaveCount(0);
     await expect(page.getByTestId("wz-edit-line-title")).toHaveText("الاسم: تغيّر");
     await expect(page.getByTestId("wz-edit-line-price")).toHaveText("السعر: 200 ← 150");
     await expect(page.getByTestId("wz-publish")).toHaveCount(0);
@@ -219,10 +222,10 @@ test.describe("Edit drafts of a published product", () => {
     await page.getByTestId(`offer-edit-${offerId}`).click();
     await expect(page.getByTestId("wz-edit-strip")).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    await page.getByTestId("wz-step-4").click();
+    await page.getByTestId("wz-step-3").click();
     await page.getByTestId("wz-price").fill("170");
     await saved(page);
-    await page.getByTestId("wz-step-5").click();
+    await page.getByTestId("wz-step-4").click();
     await expect(page.getByTestId("wz-edit-line-price")).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });

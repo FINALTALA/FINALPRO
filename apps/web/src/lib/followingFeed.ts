@@ -156,13 +156,13 @@ export function drawerCount(s: FeedState): number {
 export function withDepartment(
   s: FeedState,
   department: FeedDepartment,
-  sizeGroup: (code: string) => "ADULT" | "KIDS_AGE" | undefined,
+  sizeGroup: (code: string) => "ADULT" | "KIDS_AGE" | "SHOE" | undefined,
 ): FeedState {
   const wanted = department === "KIDS" ? "KIDS_AGE" : "ADULT";
   return {
     ...s,
     department,
     category: null,
-    sizes: department === "ALL" ? s.sizes : s.sizes.filter((code) => (sizeGroup(code) ?? wanted) === wanted),
+    sizes: department === "ALL" ? s.sizes : s.sizes.filter((code) => sizeGroup(code) === "SHOE" || (sizeGroup(code) ?? wanted) === wanted),
   };
 }

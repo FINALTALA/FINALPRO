@@ -1489,4 +1489,76 @@ describe('PD-4 size guides (e2e)', () => {
       await own({ ...s, owner: s.employee }, o.offerId, OWN).expect(403);
     });
   });
+
+  describe('Phase 3: shoe guides (EU shoe sizes)', () => {
+    it('a footwear guide in EU shoe sizes serves women, men and kids (together too) and measures the foot length; shoe sizes are refused elsewhere', async () => {
+      const admin = await account('PLATFORM_ADMIN');
+      const FOOT = [{ key: 'FOOT_LENGTH', is_range: false }];
+      const SHOE_ROWS = [
+        { size_code: 'SHOE_EU_38_5', values: { FOOT_LENGTH: { min: 24.5 } } },
+        { size_code: 'SHOE_EU_24_5', values: { FOOT_LENGTH: { min: 15.5 } } },
+        { size_code: 'SHOE_EU_38', values: { FOOT_LENGTH: { min: 24 } } },
+      ];
+      const pairs = (['WOMEN', 'MEN', 'KIDS'] as ProductAudience[]).map((audience) => ({
+        category_code: 'SHOES',
+        audience,
+        is_default: false,
+      }));
+      const g = await guide(admin, {
+        pairs,
+        measurements: FOOT as never,
+        rows: SHOE_ROWS as never,
+      });
+      const pub = (await call('get', `/size-guides/${g.id}`, null).expect(200)).body;
+      expect(JSON.stringify(pub)).toContain('SHOE_EU_38_5');
+      const rows = await prisma.sizeGuideRow.findMany({
+        where: { versionId: g.versionId },
+        select: { sizeCode: true },
+        orderBy: { sortOrder: 'asc' },
+      });
+      // ordered by the taxonomy, kids' sizes first
+      expect(rows.map((r) => r.sizeCode)).toEqual(['SHOE_EU_24_5', 'SHOE_EU_38', 'SHOE_EU_38_5']);
+
+      const draft = async (body: object, withPairs?: object[]) => {
+        const created = await call('post', '/admin/size-guides', admin.token)
+          .send({ code: unique('shoe').toLowerCase(), name_ar: 'دليل', name_en: 'Guide', kind: 'STANDARD' })
+          .expect(201);
+        if (withPairs)
+          await call('put', `/admin/size-guides/${created.body.id}/applicability`, admin.token)
+            .send({ pairs: withPairs })
+            .expect(200);
+        return call('put', `/admin/size-guides/${created.body.id}/versions/${created.body.draft_version.id}`, admin.token).send({
+          basis: 'BODY',
+          ...body,
+        });
+      };
+      const refused = async (r: Promise<{ status: number; body: { error: { code: string } } }>) => {
+        const res = await r;
+        expect(res.status).toBe(400);
+        return res.body.error.code;
+      };
+      // shoe sizes on a dresses guide: refused
+      expect(
+        (await refused(draft({ measurements: FOOT, rows: SHOE_ROWS }, WOMEN_DRESSES))),
+      ).toBe('SIZE_GROUP_NOT_ALLOWED');
+      // a shoe guide measures the foot length only
+      expect(
+        (await refused(draft({ measurements: [...FOOT, { key: 'CHEST', is_range: true }], rows: SHOE_ROWS }, pairs.slice(0, 1)))),
+      ).toBe('MEASUREMENT_NOT_ALLOWED');
+      // kids and adults together: only with shoe sizes
+      expect(
+        (await refused(draft({ measurements: TWO_COLUMNS, rows: DRESS_ROWS }, pairs))),
+      ).toBe('SIZE_GROUP_NOT_ALLOWED');
+      // a published shoe guide cannot be moved to a non-footwear category
+      expect(
+        (
+          await call('put', `/admin/size-guides/${g.id}/applicability`, admin.token)
+            .send({ pairs: WOMEN_DRESSES })
+            .expect(400)
+        ).body.error.code,
+      ).toBe('SIZE_GROUP_NOT_ALLOWED');
+      // retired so this file's other guides are not affected
+      await call('post', `/admin/size-guides/${g.id}/retire`, admin.token).expect(200);
+    });
+  });
 });
