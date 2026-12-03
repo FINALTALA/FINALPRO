@@ -7,6 +7,7 @@ import { eligibleProductWhere } from '../discovery/comparison.service';
 import { optionalName } from '../common/text/optional-name';
 import { PrismaService } from '../prisma/prisma.service';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
+import { sharedProductIdOf } from '../matching/shared-identity';
 
 function favoriteDto(r: {
   id: string;
@@ -18,8 +19,14 @@ function favoriteDto(r: {
     canonicalNameEn: string | null;
   } | null;
   offerVariant: {
-    vendorOffer: { titleAr: string; titleEn: string; vendorId: string };
-    canonicalVariant: { canonicalProductId: string } | null;
+    vendorOffer: {
+      id: string;
+      titleAr: string;
+      titleEn: string;
+      vendorId: string;
+      canonicalProductId: string | null;
+      canonicalProduct: { status: string } | null;
+    };
   } | null;
   createdAt: Date;
 }) {
@@ -27,12 +34,15 @@ function favoriteDto(r: {
     id: r.id,
     target_type: r.targetType,
     // Offer favourites are rendered as their real comparison/product card
-    // too, so expose the canonical product behind the confirmed variant.
+    // too, so expose the shared product the offer is linked to (Phase 5:
+    // the offer's model link; null for a standalone offer).
     canonical_product_id:
       r.canonicalProductId ??
-      r.offerVariant?.canonicalVariant?.canonicalProductId ??
-      null,
+      (r.offerVariant ? sharedProductIdOf(r.offerVariant.vendorOffer) : null),
     offer_variant_id: r.offerVariantId,
+    // Phase 5: the offer an OFFER favourite belongs to - the stable key a
+    // standalone card's heart matches on (any version of the offer).
+    offer_id: r.offerVariant?.vendorOffer.id ?? null,
     name_ar:
       r.canonicalProduct?.canonicalNameAr ??
       r.offerVariant?.vendorOffer.titleAr ??
@@ -107,8 +117,9 @@ export class FavoritesService {
 
     const variant = await this.prisma.offerVariant.findFirst({
       where: {
+        // Phase 5: any published offer - a standalone one too. The
+        // customer's intent (this listing) survives link/unlink.
         id: dto.offer_variant_id,
-        canonicalVariantId: { not: null },
         vendorOffer: PUBLIC_OFFER,
         vendor: { storefrontPublished: true, status: 'ACTIVE' },
       },
@@ -159,7 +170,6 @@ export class FavoritesService {
           {
             targetType: 'OFFER',
             offerVariant: {
-              canonicalVariantId: { not: null },
               vendorOffer: PUBLIC_OFFER,
               vendor: { storefrontPublished: true, status: 'ACTIVE' },
             },
@@ -173,9 +183,15 @@ export class FavoritesService {
         offerVariant: {
           select: {
             vendorOffer: {
-              select: { titleAr: true, titleEn: true, vendorId: true },
+              select: {
+                id: true,
+                titleAr: true,
+                titleEn: true,
+                vendorId: true,
+                canonicalProductId: true,
+                canonicalProduct: { select: { status: true } },
+              },
             },
-            canonicalVariant: { select: { canonicalProductId: true } },
           },
         },
       },

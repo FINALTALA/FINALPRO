@@ -246,9 +246,13 @@ export class MatchingService {
     // never touched by this (see CanonicalProductsController.restrict()'s
     // own comment), this only stops a NEW vendor offer from getting
     // newly linked to it.
+    // Phase 5 (5.2-a R-4): only live identities are candidates - never a
+    // variant merged away, never a MERGED or ARCHIVED product.
     const canonicalVariants = await client.canonicalProductVariant.findMany({
       where: {
+        mergedIntoVariantId: null,
         canonicalProduct: {
+          status: { notIn: ['MERGED', 'ARCHIVED'] },
           productType: { not: 'BUNDLE' },
           isRestricted: false,
           category: { isRestricted: false },

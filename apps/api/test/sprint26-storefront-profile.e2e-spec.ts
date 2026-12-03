@@ -128,6 +128,19 @@ describe('Sprint 26 - storefront profile (e2e)', () => {
     });
     const created = [];
     for (const v of variants) {
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (v.canonicalVariantId) {
+          await prisma.vendorOffer.update({
+            where: { id: offer.id },
+            data: {
+              canonicalProductId: (
+                await prisma.canonicalProductVariant.findUniqueOrThrow({
+                  where: { id: (v.canonicalVariantId)! },
+                })
+              ).canonicalProductId,
+            },
+          });
+      }
       created.push(
         await prisma.offerVariant.create({
           data: {
@@ -167,12 +180,21 @@ describe('Sprint 26 - storefront profile (e2e)', () => {
 
   it('offer summaries carry created_at and the cheapest favoritable variant', async () => {
     const store = await makeStore();
+    // Phase 5: one offer links to one model; its versions link to that
+    // model's variants, or stay unlinked.
     const a = await makeCanonicalVariant();
-    const b = await makeCanonicalVariant();
+    const b = await prisma.canonicalProductVariant.create({
+      data: {
+        canonicalProductId: a.product.id,
+        structuralAttributes: { size: 'L' },
+        gtin: unique('gtin'),
+        platformProductBarcode: unique('PPB'),
+      },
+    });
     const matched = await makeOffer(store.id, [
       { price: 90, canonicalVariantId: a.variant.id },
-      { price: 40, canonicalVariantId: b.variant.id },
-      // Cheapest overall, but unmatched - FavoritesService would refuse it.
+      { price: 40, canonicalVariantId: b.id },
+      // Cheapest overall and unlinked - Phase 5 favourites it too.
       { price: 10, canonicalVariantId: null },
     ]);
     const unmatched = await makeOffer(store.id, [
@@ -186,9 +208,12 @@ describe('Sprint 26 - storefront profile (e2e)', () => {
       res.body.all.map((o: Record<string, unknown>) => [o.id, o]),
     );
     const matchedDto = byId.get(matched.offer.id)!;
-    expect(matchedDto.favorite_variant_id).toBe(matched.variants[1].id);
+    expect(matchedDto.favorite_variant_id).toBe(matched.variants[2].id);
     expect(matchedDto.created_at).toBe(matched.offer.createdAt.toISOString());
-    expect(byId.get(unmatched.offer.id)!.favorite_variant_id).toBeNull();
+    // Phase 5: a standalone offer is favoritable like any other.
+    expect(byId.get(unmatched.offer.id)!.favorite_variant_id).toBe(
+      unmatched.variants[0].id,
+    );
   });
 
   it('the advertised favorite_variant_id is accepted by POST /favorites', async () => {

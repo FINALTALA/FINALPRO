@@ -123,14 +123,14 @@ export class PlatformCollectionsPublicService {
     if (productIds.length === 0) return new Set();
     const variants = await this.prisma.offerVariant.findMany({
       where: {
-        canonicalVariant: { canonicalProductId: { in: productIds } },
-        vendorOffer: PUBLIC_OFFER,
+        // Phase 5: through the offer's model link.
+        vendorOffer: { ...PUBLIC_OFFER, canonicalProductId: { in: productIds } },
         vendor: { storefrontPublished: true, status: 'ACTIVE' },
       },
       select: {
         id: true,
         vendorId: true,
-        canonicalVariant: { select: { canonicalProductId: true } },
+        vendorOffer: { select: { canonicalProductId: true } },
       },
     });
     const reachable = await this.fulfilment.reachableVariantIds(
@@ -139,8 +139,8 @@ export class PlatformCollectionsPublicService {
     );
     return new Set(
       variants
-        .filter((v) => reachable.has(v.id) && v.canonicalVariant)
-        .map((v) => v.canonicalVariant!.canonicalProductId),
+        .filter((v) => reachable.has(v.id) && v.vendorOffer.canonicalProductId)
+        .map((v) => v.vendorOffer.canonicalProductId!),
     );
   }
 

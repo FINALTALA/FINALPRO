@@ -128,7 +128,6 @@ export class ReviewsService {
               customerOrder: { select: { customerId: true } },
             },
           },
-          offerVariant: { select: { canonicalVariantId: true } },
         },
       });
       // Same 404 whether the item doesn't exist at all or belongs to
@@ -158,18 +157,21 @@ export class ReviewsService {
       let canonicalProductId: string | null = null;
       let vendorId: string | null = null;
       if (dto.target_type === 'PRODUCT') {
-        if (!item.offerVariant.canonicalVariantId) {
+        // Phase 5: the product the line was BOUGHT as (pinned at order
+        // time) - a later relink/unlink of the offer never moves it; a
+        // merge is followed to its surviving product.
+        const linked = await purchasedProductOf(
+          tx,
+          item.canonicalProductIdSnapshot,
+        );
+        if (!linked) {
           throw new ConflictException({
             code: 'PRODUCT_NOT_ELIGIBLE_FOR_REVIEW',
             message:
               'This listing is not matched to a canonical product and cannot be reviewed',
           });
         }
-        const canonicalVariant = await tx.canonicalProductVariant.findUnique({
-          where: { id: item.offerVariant.canonicalVariantId },
-          select: { canonicalProductId: true },
-        });
-        canonicalProductId = canonicalVariant!.canonicalProductId;
+        canonicalProductId = linked;
       } else {
         vendorId = item.vendorId;
       }
@@ -1214,4 +1216,27 @@ function productOnly() {
     code: 'FIELD_NOT_APPLICABLE_TO_STORE_REVIEW',
     message: 'Fit and tags belong to product reviews only',
   });
+}
+
+/**
+ * Phase 5: the product a purchased line is reviewed as - its pinned
+ * purchase identity, following merges (MERGED -> mergedIntoId) to the
+ * surviving product. Null when the line was bought as a standalone offer
+ * or the product no longer exists.
+ */
+async function purchasedProductOf(
+  tx: Prisma.TransactionClient,
+  pinned: string | null,
+): Promise<string | null> {
+  let id = pinned;
+  for (let hop = 0; id && hop < 10; hop += 1) {
+    const product = await tx.canonicalProduct.findUnique({
+      where: { id },
+      select: { status: true, mergedIntoId: true },
+    });
+    if (!product) return null;
+    if (product.status !== 'MERGED' || !product.mergedIntoId) return id;
+    id = product.mergedIntoId;
+  }
+  return null;
 }

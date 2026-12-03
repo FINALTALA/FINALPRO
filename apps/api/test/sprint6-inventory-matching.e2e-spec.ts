@@ -1639,10 +1639,21 @@ describe('Sprint 6 - branch inventory, stock movements, media, non-exact match r
         vendorId,
         branchAId,
       );
-      await prisma.offerVariant.update({
-        where: { id: variantId },
-        data: { canonicalVariantId },
-      });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      const linkedVariant =
+        await prisma.canonicalProductVariant.findUniqueOrThrow({
+          where: { id: canonicalVariantId },
+        });
+      await prisma.$transaction([
+        prisma.vendorOffer.update({
+          where: { id: offerId },
+          data: { canonicalProductId: linkedVariant.canonicalProductId },
+        }),
+        prisma.offerVariant.update({
+          where: { id: variantId },
+          data: { canonicalVariantId },
+        }),
+      ]);
 
       const res = await request(app.getHttpServer())
         .post(

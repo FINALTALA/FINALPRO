@@ -199,6 +199,19 @@ describe('Sprint 23 - reviews and the verification badge (e2e)', () => {
     const offer = await prisma.vendorOffer.create({
       data: { vendorId, titleAr: 'م', titleEn: 'P', status: 'ACTIVE' },
     });
+    // Phase 5: the exact link must sit inside the offer's model link.
+    if (canonicalVariantId ?? null) {
+      await prisma.vendorOffer.update({
+        where: { id: offer.id },
+        data: {
+          canonicalProductId: (
+            await prisma.canonicalProductVariant.findUniqueOrThrow({
+              where: { id: (canonicalVariantId ?? null)! },
+            })
+          ).canonicalProductId,
+        },
+      });
+    }
     const variant = await prisma.offerVariant.create({
       data: {
         vendorId,

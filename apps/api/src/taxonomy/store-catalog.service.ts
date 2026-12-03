@@ -65,7 +65,7 @@ export class StoreCatalogService {
       const discounted = cheapest && isEffectivelyDiscounted(cheapest.v, now);
       const original = cheapest ? Number(String(cheapest.v.basePrice)) : null;
       const favoritable = variants
-        .filter((x) => x.v.canonicalVariantId !== null)
+        // Phase 5: any version may be favourited (standalone offers too).
         .sort((a, b) => a.price - b.price)[0];
       const classified = o.taxonomyVersion !== null;
       const catalog: CatalogOffer = {

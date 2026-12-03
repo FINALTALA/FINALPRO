@@ -31,9 +31,11 @@ import {
   parsePrice,
   parseQuery,
   taxonomyOfferFilter,
+  standaloneOfferWhere,
   textMatch,
 } from './discovery-filters';
 import { comparisonCardDto } from './dto/comparison-card.dto';
+import { isOfferUnit, offerIdOfUnit, offerUnitId } from './offer-unit';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 
 export const FEED_COLLECTIONS = ['ALL', 'TRENDING', 'NEW', 'DISCOUNT'] as const;
@@ -87,6 +89,32 @@ function oneOf<T extends string>(
  * the cards, prices, facts and counts all come from the followed stores'
  * offers only - an unfollowed or unpublished store never shows through.
  */
+/** Phase 5: the feed's two kinds of listing unit. */
+interface UnitWheres {
+  product: Prisma.CanonicalProductWhereInput;
+  offer: Prisma.VendorOfferWhereInput;
+}
+
+/** Phase 5: shared-product ids and standalone "o:" units, apart - and
+ * which unit one of their offers counts under. */
+function splitUnits(ids: string[]) {
+  const productIds = ids.filter((id) => !isOfferUnit(id));
+  const offerIds = ids.filter(isOfferUnit).map(offerIdOfUnit);
+  const shared = new Set(productIds);
+  return {
+    productIds,
+    offerIds,
+    offerOr: [
+      { canonicalProductId: { in: productIds } },
+      { id: { in: offerIds } },
+    ] satisfies Prisma.VendorOfferWhereInput[],
+    unitOf: (o: { id: string; canonicalProductId: string | null }) =>
+      o.canonicalProductId && shared.has(o.canonicalProductId)
+        ? o.canonicalProductId
+        : offerUnitId(o.id),
+  };
+}
+
 @Injectable()
 export class FollowingFeedService {
   constructor(
@@ -223,32 +251,40 @@ export class FollowingFeedService {
       ...codes,
       ...c,
     });
+    // Phase 5: the feed lists shared products AND standalone offers ("o:"
+    // units) of the followed stores - the same rule as public discovery.
     const productWhere = async (
       c: TaxonomyFilterCodes,
       withDrawer: boolean,
-    ): Promise<Prisma.CanonicalProductWhereInput> => {
+    ): Promise<UnitWheres> => {
       const offerFilter = await taxonomyOfferFilter(
         this.prisma,
         this.fulfilment,
         c,
         vendorFilter,
       );
+      const brand =
+        withDrawer && brandIds.length ? [{ brandId: { in: brandIds } }] : [];
       return {
-        AND: [
-          eligibleProductWhere(vendorFilter, offerFilter),
-          ...(q ? [textMatch(q)] : []),
-          ...(withDrawer && brandIds.length
-            ? [{ brandId: { in: brandIds } }]
-            : []),
-        ],
+        product: {
+          AND: [
+            eligibleProductWhere(vendorFilter, offerFilter),
+            ...(q ? [textMatch(q)] : []),
+            ...brand,
+          ],
+        },
+        offer: {
+          AND: [standaloneOfferWhere(offerFilter, vendorFilter, q), ...brand],
+        },
       };
     };
-    const facts = async (
-      where: Prisma.CanonicalProductWhereInput,
-      drawer: boolean,
-    ) => {
+    const facts = async (where: UnitWheres, drawer: boolean) => {
+      const [productIds, offerUnits] = await Promise.all([
+        this.browse.ids(where.product),
+        this.browse.offerUnitIds(where.offer),
+      ]);
       const all = await this.browse.factsFor(
-        await this.browse.ids(where),
+        [...productIds, ...offerUnits],
         vendorIds,
       );
       return drawer
@@ -320,17 +356,26 @@ export class FollowingFeedService {
     const page = remaining.slice(0, pageSize);
     const pageIds = page.map((row) => row.f.id);
     // The card itself is built from the followed stores' offers only.
-    const cards: ComparisonCard[] = pageIds.length
-      ? (
-          await this.comparison.listCards(
-            { id: { in: pageIds } },
-            1,
-            pageIds.length,
-            vendorFilter,
-          )
-        ).cards
-      : [];
-    const byId = new Map(cards.map((card) => [card.canonicalProductId, card]));
+    const pageProductIds = pageIds.filter((id) => !isOfferUnit(id));
+    const pageOfferIds = pageIds.filter(isOfferUnit).map(offerIdOfUnit);
+    const [cards, offerCards] = await Promise.all([
+      pageProductIds.length
+        ? this.comparison
+            .listCards(
+              { id: { in: pageProductIds } },
+              1,
+              pageProductIds.length,
+              vendorFilter,
+            )
+            .then((r) => r.cards)
+        : Promise.resolve([] as ComparisonCard[]),
+      // a standalone unit only ever comes from a followed store
+      this.comparison.listOfferCards(pageOfferIds),
+    ]);
+    const byId = new Map<string, ComparisonCard>([
+      ...cards.map((card) => [card.canonicalProductId, card] as const),
+      ...offerCards.map((card) => [offerUnitId(card.offerId!), card] as const),
+    ]);
     const last = page[page.length - 1];
 
     const collectionCounts = Object.fromEntries(
@@ -398,12 +443,18 @@ export class FollowingFeedService {
       otherCodes,
       vendorFilter,
     );
+    const units = splitUnits(ids);
     const rows = await this.prisma.offerVariant.findMany({
       where: {
         AND: [
           {
-            canonicalVariant: { canonicalProductId: { in: ids } },
-            vendorOffer: { ...PUBLIC_OFFER, audiences: { some: {} } },
+            // Phase 5: the offer's model link puts it on the product; a
+            // standalone unit counts through its own offer.
+            vendorOffer: {
+              ...PUBLIC_OFFER,
+              OR: units.offerOr,
+              audiences: { some: {} },
+            },
             vendor: {
               AND: [
                 { storefrontPublished: true, status: 'ACTIVE' },
@@ -415,14 +466,18 @@ export class FollowingFeedService {
         ],
       },
       select: {
-        canonicalVariant: { select: { canonicalProductId: true } },
-        vendorOffer: { select: { audiences: { select: { audience: true } } } },
+        vendorOffer: {
+          select: {
+            id: true,
+            canonicalProductId: true,
+            audiences: { select: { audience: true } },
+          },
+        },
       },
     });
     const byAudience = new Map<ProductAudience, Set<string>>();
     for (const row of rows) {
-      const id = row.canonicalVariant?.canonicalProductId;
-      if (!id) continue;
+      const id = units.unitOf(row.vendorOffer);
       for (const { audience } of row.vendorOffer.audiences) {
         const set = byAudience.get(audience) ?? new Set<string>();
         set.add(id);
@@ -450,7 +505,8 @@ export class FollowingFeedService {
       otherCodes,
       vendorFilter,
     );
-    const counts = await this.browse.categoryCounts(ids, {
+    // categoryCounts returns { category_counts, type_counts }.
+    const { category_counts: counts } = await this.browse.categoryCounts(ids, {
       whereWithoutCategory: {},
       offerWhereWithoutCategory: {
         AND: [{ vendor: vendorFilter }, offerFilter],
@@ -485,13 +541,13 @@ export class FollowingFeedService {
       scopeCodes,
       vendorFilter,
     );
-    const [variants, products] = await Promise.all([
+    const units = splitUnits(ids);
+    const [variants, products, standaloneBrands] = await Promise.all([
       this.prisma.offerVariant.findMany({
         where: {
           AND: [
             {
-              canonicalVariant: { canonicalProductId: { in: ids } },
-              vendorOffer: PUBLIC_OFFER,
+              vendorOffer: { ...PUBLIC_OFFER, OR: units.offerOr },
               vendor: {
                 AND: [
                   { storefrontPublished: true, status: 'ACTIVE' },
@@ -511,7 +567,15 @@ export class FollowingFeedService {
         },
       }),
       this.prisma.canonicalProduct.findMany({
-        where: { id: { in: ids } },
+        where: { id: { in: units.productIds } },
+        select: { brand: { select: { id: true, name: true } } },
+      }),
+      // Phase 5: a standalone offer's own real brand (never "no brand")
+      this.prisma.vendorOffer.findMany({
+        where: {
+          id: { in: units.offerIds },
+          brand: { isNoBrandSentinel: false },
+        },
         select: { brand: { select: { id: true, name: true } } },
       }),
     ]);
@@ -525,7 +589,11 @@ export class FollowingFeedService {
       if (v.colorCode) colors.add(v.colorCode);
       if (v.sizeCode) sizes.add(v.sizeCode);
     }
-    const brands = new Map(products.map((p) => [p.brand.id, p.brand.name]));
+    const brands = new Map(
+      [...products, ...standaloneBrands].flatMap((p) =>
+        p.brand ? [[p.brand.id, p.brand.name] as const] : [],
+      ),
+    );
     const prices = scope.map((f) => f.sortPrice);
     return {
       colors: t.colors
@@ -564,14 +632,24 @@ export class FollowingFeedService {
     if (!ids.length) return new Map<string, number>();
     const since = new Date(now.getTime() - TRENDING_WINDOW_DAYS * DAY_MS);
     const rows = await this.prisma.$queryRaw<{ id: string; score: number }[]>`
-      WITH signals AS (
-        SELECT cpv."canonicalProductId" AS id, ${TREND_WEIGHT_SOLD} * SUM(boi.quantity)::float8 AS score
+      WITH units AS (
+        -- Phase 5: a shared product's linked offers, or a standalone
+        -- offer as its own "o:" unit
+        SELECT vo.id AS offer_id,
+               CASE WHEN vo."canonicalProductId" = ANY(${ids}::text[])
+                    THEN vo."canonicalProductId" ELSE 'o:' || vo.id END AS unit
+        FROM vendor_offers vo
+        WHERE vo."vendorId" = ANY(${vendorIds}::text[])
+          AND (vo."canonicalProductId" = ANY(${ids}::text[])
+               OR 'o:' || vo.id = ANY(${ids}::text[]))
+      ),
+      signals AS (
+        SELECT u.unit AS id, ${TREND_WEIGHT_SOLD} * SUM(boi.quantity)::float8 AS score
         FROM branch_order_items boi
         JOIN branch_orders bo ON bo.id = boi."branchOrderId"
         JOIN offer_variants ov ON ov.id = boi."offerVariantId"
-        JOIN canonical_product_variants cpv ON cpv.id = ov."canonicalVariantId"
+        JOIN units u ON u.offer_id = ov."vendorOfferId"
         WHERE ov."vendorId" = ANY(${vendorIds}::text[])
-          AND cpv."canonicalProductId" = ANY(${ids}::text[])
           AND boi."cancelledAt" IS NULL
           AND boi."createdAt" >= ${since}
           AND bo.status NOT IN ('CANCELLED', 'REFUNDED')
@@ -584,13 +662,12 @@ export class FollowingFeedService {
           AND f."createdAt" >= ${since}
         GROUP BY 1
         UNION ALL
-        SELECT cpv."canonicalProductId", ${TREND_WEIGHT_FAVORITE} * COUNT(*)::float8
+        SELECT u.unit, ${TREND_WEIGHT_FAVORITE} * COUNT(*)::float8
         FROM favorites f
         JOIN offer_variants ov ON ov.id = f."offerVariantId"
-        JOIN canonical_product_variants cpv ON cpv.id = ov."canonicalVariantId"
+        JOIN units u ON u.offer_id = ov."vendorOfferId"
         WHERE f."targetType" = 'OFFER'
           AND ov."vendorId" = ANY(${vendorIds}::text[])
-          AND cpv."canonicalProductId" = ANY(${ids}::text[])
           AND f."createdAt" >= ${since}
         GROUP BY 1
       )

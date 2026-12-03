@@ -85,14 +85,15 @@ export default function ProductCard({
   const taxonomy = useTaxonomy().data;
   const name = pickText(lang, card.canonical_name_en, card.canonical_name_ar);
   const colors = cardColors(card, taxonomy, lang);
-  const compareHref = `/compare/${card.canonical_product_id}`;
+  // Phase 5: a standalone offer is one store's own listing - never "the
+  // same product" across stores, so it has no comparison link.
+  const standalone = card.kind === "offer" || !card.canonical_product_id;
+  const offerHref = `/store/${card.cheapest_offer.vendor_slug}/products/${card.cheapest_offer.offer_id}`;
+  const compareHref = standalone ? offerHref : `/compare/${card.canonical_product_id}`;
   // The image, the name and the cart icon all open the same place; the
   // heart and the small store logos keep their own behaviour.
-  const openHref =
-    href ??
-    (navigationMode === "offer"
-      ? `/store/${card.cheapest_offer.vendor_slug}/products/${card.cheapest_offer.offer_id}`
-      : compareHref);
+  const openHref = href ?? (navigationMode === "offer" || standalone ? offerHref : compareHref);
+  const cardId = card.canonical_product_id ?? card.offer_id ?? card.cheapest_offer.offer_id;
   const options = [...colors.map((c) => c.label), ...card.sizes];
   const category = card.category_name ? pickText(lang, card.category_name_en, card.category_name) : null;
   const meta = [card.brand_name, category].filter(Boolean).join(" · ");
@@ -114,7 +115,7 @@ export default function ProductCard({
 
   if (presentation === "women") {
     return (
-      <article className="product-card women-product-card" data-testid="product-card" data-product-id={card.canonical_product_id}>
+      <article className="product-card women-product-card" data-testid="product-card" data-product-id={cardId} data-card-kind={standalone ? "offer" : "product"}>
         <div className="product-card-media women-product-card-media">
           {linkOrSpan(
             "women-product-card-image",
@@ -127,7 +128,7 @@ export default function ProductCard({
           )}
           {card.bestseller && <BestsellerBadge mark={card.bestseller} />}
 
-          {card.store_count > 0 && <Link
+          {card.store_count > 0 && !standalone && <Link
             href={compareHref}
             className="women-product-card-stores"
             aria-label={fmt(t("shop.compare_between"), { stores: storeCountLabel(lang, card.store_count) })}
@@ -251,7 +252,7 @@ export default function ProductCard({
   }
 
   return (
-    <article className="product-card" data-testid="product-card" data-product-id={card.canonical_product_id}>
+    <article className="product-card" data-testid="product-card" data-product-id={cardId} data-card-kind={standalone ? "offer" : "product"}>
       <Link href={openHref} className="product-card-media" aria-label={name}>
         {card.image_url ? (
           <SafeImage src={card.image_url} alt={name} loading="lazy" />
@@ -318,14 +319,14 @@ export default function ProductCard({
         </div>
       </div>
 
-      <div className="product-card-actions">
+      {!standalone && <div className="product-card-actions">
         <Link
           href={compareHref}
           className="button button-block button-secondary"
         >
           {t("shop.compare_prices")}
         </Link>
-      </div>
+      </div>}
     </article>
   );
 }

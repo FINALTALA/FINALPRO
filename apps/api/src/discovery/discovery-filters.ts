@@ -10,6 +10,7 @@ import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibili
 import { PrismaService } from '../prisma/prisma.service';
 import { TaxonomyFilterCodes } from '../taxonomy/taxonomy.service';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
+import { STANDALONE_OFFER } from '../matching/shared-identity';
 
 // The query parsing and product filters shared by public discovery
 // (/discovery/all) and the signed-in following feed
@@ -85,25 +86,73 @@ export function textMatch(q: string): Prisma.CanonicalProductWhereInput {
       { category: { nameAr: { contains: q, mode: 'insensitive' } } },
       { category: { nameEn: { contains: q, mode: 'insensitive' } } },
       // Product colours: a store's own colour name (e.g. «موكا»), also
-      // normalised, on a confirmed, published offer version.
+      // normalised, on a version of a published offer LINKED to the
+      // product (Phase 5: the offer's model link).
       {
-        variants: {
+        vendorOffers: {
           some: {
-            confirmedOfferVariants: {
-              some: {
-                vendorOffer: PUBLIC_OFFER,
-                offerColor: {
-                  OR: [
-                    { nameAr: { contains: q, mode: 'insensitive' } },
-                    { nameEn: { contains: q, mode: 'insensitive' } },
-                    { nameKey: { contains: normalizeColorName(q) } },
-                  ],
-                },
-              },
-            },
+            ...PUBLIC_OFFER,
+            variants: { some: { offerColor: colorNameMatch(q) } },
           },
         },
       },
+    ],
+  };
+}
+
+/** A store colour name matching `q` (also normalised). */
+export function colorNameMatch(q: string): Prisma.OfferColorWhereInput {
+  return {
+    OR: [
+      { nameAr: { contains: q, mode: 'insensitive' } },
+      { nameEn: { contains: q, mode: 'insensitive' } },
+      { nameKey: { contains: normalizeColorName(q) } },
+    ],
+  };
+}
+
+/**
+ * Phase 5: `q` on a STANDALONE offer card - its own titles, its brand
+ * (never the "No brand" sentinel's name) or one of its colour names.
+ */
+export function offerTextMatch(q: string): Prisma.VendorOfferWhereInput {
+  return {
+    OR: [
+      { titleAr: { contains: q, mode: 'insensitive' } },
+      { titleEn: { contains: q, mode: 'insensitive' } },
+      {
+        brand: {
+          isNoBrandSentinel: false,
+          name: { contains: q, mode: 'insensitive' },
+        },
+      },
+      { variants: { some: { offerColor: colorNameMatch(q) } } },
+    ],
+  };
+}
+
+/**
+ * Phase 5: a published offer with no shared (published) product, listed
+ * on its own card - same store rules and filters as a product's linked
+ * offers, applied to the offer itself. One definition for public
+ * discovery and the following feed.
+ */
+export function standaloneOfferWhere(
+  offerFilter: Prisma.OfferVariantWhereInput,
+  vendorFilter: Prisma.VendorWhereInput,
+  q: string | null | undefined,
+): Prisma.VendorOfferWhereInput {
+  return {
+    AND: [
+      PUBLIC_OFFER,
+      STANDALONE_OFFER,
+      {
+        vendor: {
+          AND: [{ storefrontPublished: true, status: 'ACTIVE' }, vendorFilter],
+        },
+      },
+      { variants: { some: offerFilter } },
+      ...(q ? [offerTextMatch(q)] : []),
     ],
   };
 }
@@ -153,7 +202,9 @@ export function productTaxonomyWhere(
   return and;
 }
 
-/** The confirmed offer variant a taxonomy filter must hold for. */
+/** The offer variant a taxonomy filter must hold for (Phase 5: of a
+ * linked offer for a product card, of the offer itself for a standalone
+ * card). */
 export async function taxonomyOfferFilter(
   prisma: PrismaService,
   /** PD-2: "in stock" = the shared sellable-branch availability. */
@@ -216,7 +267,8 @@ export async function taxonomyOfferFilter(
         offer,
         {
           isCombination: true,
-          canonicalVariantId: { not: null },
+          // Phase 5: any version of a published offer - shared or
+          // standalone; the caller decides which kind of card it feeds.
           vendorOffer: PUBLIC_OFFER,
           vendor: {
             AND: [

@@ -22,6 +22,7 @@ import {
   parseEnum,
   parsePrice,
   parseQuery,
+  standaloneOfferWhere,
   taxonomyOfferFilter,
   textMatch,
 } from './discovery-filters';
@@ -127,14 +128,19 @@ export class DiscoveryController {
       const base = eligibleProductWhere(vendorFilter, offerFilter);
       return q ? { AND: [base, textMatch(q)] } : base;
     };
-    const where = productWhere(
-      await taxonomyOfferFilter(
-        this.prisma,
-        this.fulfilment,
-        codes,
-        vendorFilter,
-      ),
+    // Phase 5: a published offer with no shared (published) product is
+    // listed on its own card (see standaloneOfferWhere).
+    const offerWhere = (
+      offerFilter: Prisma.OfferVariantWhereInput,
+    ): Prisma.VendorOfferWhereInput =>
+      standaloneOfferWhere(offerFilter, vendorFilter, q);
+    const offerFilter = await taxonomyOfferFilter(
+      this.prisma,
+      this.fulfilment,
+      codes,
+      vendorFilter,
     );
+    const where = productWhere(offerFilter);
 
     // Browse mode (the women/men/kids listings): opt-in via any of these
     // params. Server-side price/availability filtering, sort, cursor
@@ -171,10 +177,11 @@ export class DiscoveryController {
         parseEnum(facetsRaw, ['categories'] as const, 'facets') !== null;
 
       let facets: BrowseParams['facets'];
+      let standaloneWithoutCategory: Prisma.VendorOfferWhereInput | undefined;
       if (withFacets) {
         // Counts ignore the category selection itself (a facet never
         // narrows its own options) but honour every other filter.
-        const offerFilter = await taxonomyOfferFilter(
+        const facetOfferFilter = await taxonomyOfferFilter(
           this.prisma,
           this.fulfilment,
 
@@ -188,10 +195,11 @@ export class DiscoveryController {
           vendorFilter,
         );
         const t = await this.taxonomy.get();
+        standaloneWithoutCategory = offerWhere(facetOfferFilter);
         facets = {
-          whereWithoutCategory: productWhere(offerFilter),
+          whereWithoutCategory: productWhere(facetOfferFilter),
           offerWhereWithoutCategory: {
-            AND: [{ vendor: vendorFilter }, offerFilter],
+            AND: [{ vendor: vendorFilter }, facetOfferFilter],
           },
           categoryCodes: [...t.categoryAudiences.entries()]
             .filter(
@@ -217,6 +225,10 @@ export class DiscoveryController {
       return this.browse.browse({
         where,
         facets,
+        standalone: {
+          where: offerWhere(offerFilter),
+          whereWithoutCategory: standaloneWithoutCategory,
+        },
         queryKey: JSON.stringify([
           segment,
           q,
@@ -254,11 +266,13 @@ export class DiscoveryController {
       });
     }
 
-    const { total, cards } = await this.comparison.listCards(
-      where,
+    // Phase 5: shared products and standalone offers, newest first.
+    const { total, cards } = await this.browse.classicPage({
+      productWhere: where,
+      offerWhere: offerWhere(offerFilter),
       page,
       pageSize,
-    );
+    });
 
     return {
       page,

@@ -206,6 +206,19 @@ describe('PD-5b.2 platform collections public read (e2e)', () => {
         canonicalProductId: p.id,
       },
     });
+    // Phase 5: the exact link must sit inside the offer's model link.
+    if (cv.id) {
+      await prisma.vendorOffer.update({
+        where: { id: o.id },
+        data: {
+          canonicalProductId: (
+            await prisma.canonicalProductVariant.findUniqueOrThrow({
+              where: { id: (cv.id)! },
+            })
+          ).canonicalProductId,
+        },
+      });
+    }
     const v = await prisma.offerVariant.create({
       data: {
         vendorId: s.vendor.id,

@@ -11,7 +11,7 @@ import { pickText, refOf, useManagedSection } from "@/lib/contentStudio";
 import { registerTranslations } from "@/lib/i18n";
 import type { ComparisonCardDto } from "@/lib/types";
 import { useLang, useT } from "@/lib/useLang";
-import { useProductFavorites } from "@/lib/useProductFavorites";
+import { favoriteKeyOf, useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { CURATED_PIECES, type CuratedPiece } from "./curatedPieces";
 import { FOLLOWING_DEMO_PIECES } from "./followingDemo";
@@ -19,6 +19,7 @@ import { reelForPiece, type ProductReel } from "./productReels";
 import "@/app/women/women.css";
 import HomeSectionHead from "@/components/home-section-head/HomeSectionHead";
 import styles from "./home-products.module.css";
+import { cardKeyOf, mergeCardPages } from "@/lib/card-key";
 
 // The hero's editorial faces (same next/font settings, so the same files).
 const arDisplay = Noto_Naskh_Arabic({ subsets: ["arabic"], weight: ["400"], variable: "--hp-ar-display" });
@@ -176,8 +177,8 @@ interface Loaded { items: ComparisonCardDto[]; cursor: string | null; page: numb
 /** A catalog page appended to what is already shown - never a duplicate. */
 function merge(prev: Loaded | undefined, res: CatalogPage, pageSize: number): Loaded {
   const before = prev?.items ?? [];
-  const seen = new Set(before.map((x) => x.canonical_product_id));
-  const items = [...before, ...res.items.filter((x) => !seen.has(x.canonical_product_id))];
+  // Phase 5: by card key - standalone cards have no product id.
+  const items = mergeCardPages(before, res.items);
   const page = res.page ?? (prev?.page ?? 0) + 1;
   // Cursor pages say whether more exist; numbered pages give a total.
   const more = res.next_cursor !== undefined ? Boolean(res.next_cursor) : typeof res.total === "number" ? items.length < res.total : false;
@@ -352,12 +353,12 @@ export default function HomeProducts() {
   }
 
   const cardFor = (card: ComparisonCardDto, reelAction?: { label: string; onOpen: () => void }) => (
-    <div key={card.canonical_product_id} className={styles.item}>
+    <div key={favoriteKeyOf(card)} className={styles.item}>
       <ProductCard
         card={card}
         presentation="women"
-        favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-        favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
+        favorited={favorites.favoriteIds.has(favoriteKeyOf(card))}
+        favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(favoriteKeyOf(card))}
         onToggleFavorite={favorites.onToggleFavorite}
         reelAction={reelAction}
       />
@@ -416,7 +417,7 @@ export default function HomeProducts() {
     body = <p className={styles.note} aria-live="polite">{t("hp.loading")}</p>;
   } else {
     body = catalogVisible.length ? (
-      <ul className={styles.grid} data-view={shopGrid ? "shop" : undefined}>{catalogVisible.map((c) => <li key={c.canonical_product_id}>{cardFor(c)}</li>)}</ul>
+      <ul className={styles.grid} data-view={shopGrid ? "shop" : undefined}>{catalogVisible.map((c) => <li key={cardKeyOf(c)}>{cardFor(c)}</li>)}</ul>
     ) : (
       <p className={styles.note}>{t("hp.empty")}</p>
     );

@@ -4,8 +4,14 @@ import { ComparisonCard } from '../comparison.service';
 // every card embedded in the discovery listing - one place so the two
 // can never drift apart in field naming.
 export function comparisonCardDto(card: ComparisonCard) {
+  const standalone = card.kind === 'offer';
   return {
-    canonical_product_id: card.canonicalProductId,
+    // Phase 5: 'product' = a shared product (compare between stores);
+    // 'offer' = one store's standalone offer - never shown as "the same
+    // product", no comparison link (canonical_product_id is null).
+    kind: standalone ? ('offer' as const) : ('product' as const),
+    canonical_product_id: standalone ? null : card.canonicalProductId,
+    offer_id: standalone ? (card.offerId ?? null) : null,
     canonical_name_ar: card.canonicalNameAr,
     canonical_name_en: card.canonicalNameEn,
     lowest_price: card.lowestPrice.toFixed(2),

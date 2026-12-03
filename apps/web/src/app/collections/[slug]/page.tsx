@@ -1,5 +1,6 @@
 "use client";
 
+import { favoriteKeyOf } from "@/lib/useProductFavorites";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
@@ -83,7 +84,7 @@ export default function CollectionPage() {
             ) : (
               <div className="product-grid collection-page-grid" aria-busy={collection.loading}>
                 {c.products.map((card) => (
-                  <ProductCard key={card.canonical_product_id} card={card} />
+                  <ProductCard key={favoriteKeyOf(card)} card={card} />
                 ))}
               </div>
             )}

@@ -14,12 +14,15 @@ import {
 } from '../offers/pricing/effective-price.util';
 import { MIN_REVIEWS_TO_DISPLAY } from '../reviews/rating-aggregate.util';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
+import { STANDALONE_OFFER } from '../matching/shared-identity';
 
 export interface EligibleOffer {
   offerVariantId: string;
   offerId: string;
-  canonicalVariantId: string;
-  structuralAttributes: Prisma.JsonValue;
+  /** Phase 5: null = linked to the model only (no confirmed exact
+   * colour/size) - shown, but never compared as the same option. */
+  canonicalVariantId: string | null;
+  structuralAttributes: Prisma.JsonValue | null;
   vendorId: string;
   vendorSlug: string;
   vendorDisplayName: string;
@@ -45,6 +48,11 @@ export interface EligibleOffer {
 }
 
 export interface ComparisonCard {
+  /** Phase 5: 'offer' = a standalone offer's own card (no shared
+   * product; canonicalProductId then carries the OFFER id internally and
+   * the DTO answers canonical_product_id: null). */
+  kind?: 'product' | 'offer';
+  offerId?: string;
   canonicalProductId: string;
   canonicalNameAr: string;
   canonicalNameEn: string;
@@ -129,26 +137,24 @@ export function eligibleProductWhere(
   vendorFilter: Prisma.VendorWhereInput = {},
   offerFilter: Prisma.OfferVariantWhereInput = {},
 ): Prisma.CanonicalProductWhereInput {
+  // Phase 5: the offer's MODEL link (VendorOffer.canonicalProductId) is
+  // what puts it on a product - exact variant links are optional.
   return {
     ...PUBLIC_CANONICAL_PRODUCT,
-    variants: {
+    vendorOffers: {
       some: {
-        confirmedOfferVariants: {
-          some: {
-            AND: [
-              {
-                vendorOffer: PUBLIC_OFFER,
-                vendor: {
-                  AND: [
-                    { storefrontPublished: true, status: 'ACTIVE' },
-                    vendorFilter,
-                  ],
-                },
-              },
-              offerFilter,
-            ],
+        AND: [
+          {
+            ...PUBLIC_OFFER,
+            vendor: {
+              AND: [
+                { storefrontPublished: true, status: 'ACTIVE' },
+                vendorFilter,
+              ],
+            },
           },
-        },
+          { variants: { some: offerFilter } },
+        ],
       },
     },
   };
@@ -161,9 +167,9 @@ export function eligibleProductWhere(
  * card, the full comparison page) - kept in one service so the
  * definition can never drift between them.
  *
- * ELIGIBLE = a CONFIRMED match (OfferVariant.canonicalVariantId, never
- * the merely-proposed one - see that field's own schema comment) to a
- * variant of this canonical product, whose parent VendorOffer is ACTIVE
+ * ELIGIBLE = (Phase 5) a variant of an offer whose CONFIRMED model link
+ * (VendorOffer.canonicalProductId - never a proposal) is this PUBLISHED
+ * canonical product, whose parent VendorOffer is ACTIVE
  * and whose vendor has a published, ACTIVE storefront (the same
  * predicate StorefrontPublicController already uses as the single
  * source of truth for store-level availability - reused here, not
@@ -192,14 +198,27 @@ export class ComparisonService {
     canonicalProductId: string,
     vendorFilter: Prisma.VendorWhereInput = {},
   ): Promise<EligibleOffer[]> {
+    return this.eligibleOffersWhere(
+      // Phase 5: every variant of an offer LINKED to this model; the
+      // exact variant link (canonicalVariantId) is optional.
+      {
+        ...PUBLIC_OFFER,
+        canonicalProductId,
+        canonicalProduct: PUBLIC_CANONICAL_PRODUCT,
+      },
+      vendorFilter,
+    );
+  }
+
+  /** The eligible rows of the offers matching `offerWhere` (the store
+   * rules are added here, the same for shared and standalone cards). */
+  private async eligibleOffersWhere(
+    offerWhere: Prisma.VendorOfferWhereInput,
+    vendorFilter: Prisma.VendorWhereInput = {},
+  ): Promise<EligibleOffer[]> {
     const variants = await this.prisma.offerVariant.findMany({
       where: {
-        canonicalVariantId: { not: null },
-        canonicalVariant: {
-          canonicalProductId,
-          canonicalProduct: PUBLIC_CANONICAL_PRODUCT,
-        },
-        vendorOffer: PUBLIC_OFFER,
+        vendorOffer: offerWhere,
         vendor: {
           AND: [{ storefrontPublished: true, status: 'ACTIVE' }, vendorFilter],
         },
@@ -240,10 +259,8 @@ export class ComparisonService {
       return {
         offerVariantId: v.id,
         offerId: v.vendorOfferId,
-        // Non-null by construction: the where clause above requires
-        // canonicalVariantId (hence canonicalVariant) to be set.
-        canonicalVariantId: v.canonicalVariantId!,
-        structuralAttributes: v.canonicalVariant!.structuralAttributes,
+        canonicalVariantId: v.canonicalVariantId,
+        structuralAttributes: v.canonicalVariant?.structuralAttributes ?? null,
         vendorId: v.vendor.id,
         vendorSlug: v.vendor.slug,
         vendorDisplayName: v.vendor.displayName ?? v.vendor.legalName,
@@ -287,6 +304,7 @@ export class ComparisonService {
       id: string;
       canonicalNameAr: string | null;
       canonicalNameEn: string | null;
+      modelName?: string;
       brand?: { name: string } | null;
       category?: { nameAr: string; nameEn?: string | null } | null;
     },
@@ -296,7 +314,10 @@ export class ComparisonService {
     // Guaranteed non-null: CanonicalNamingService sets both the moment
     // the FIRST confirmed match happens (Sprint 7), and eligibility
     // above requires a confirmed match to exist.
-    const nameAr = canonicalProduct.canonicalNameAr!;
+    // Phase 5: an admin-made link does not run the naming step, so fall
+    // back to the admin-authored model name rather than ever crash.
+    const nameAr =
+      canonicalProduct.canonicalNameAr ?? canonicalProduct.modelName ?? '';
     // Phase A+: a product named only in Arabic shows its Arabic name.
     const nameEn = nameOrArabic(canonicalProduct.canonicalNameEn, nameAr);
 
@@ -332,6 +353,7 @@ export class ComparisonService {
     ).size;
 
     return {
+      kind: 'product',
       canonicalProductId: canonicalProduct.id,
       canonicalNameAr: nameAr,
       canonicalNameEn: nameEn,
@@ -377,6 +399,66 @@ export class ComparisonService {
         isDiscounted: o.isDiscounted === true,
       })),
     };
+  }
+
+  /**
+   * Phase 5: the cards of STANDALONE offers (no shared product, or one
+   * that is not public) - each offer its own card, one store, never a
+   * "same product" comparison. Same eligibility, price and availability
+   * rules as a product card. Order follows `offerIds`.
+   */
+  async listOfferCards(offerIds: string[]): Promise<ComparisonCard[]> {
+    if (offerIds.length === 0) return [];
+    const offers = await this.prisma.vendorOffer.findMany({
+      where: { AND: [{ id: { in: offerIds } }, PUBLIC_OFFER, STANDALONE_OFFER] },
+      select: {
+        id: true,
+        titleAr: true,
+        titleEn: true,
+        brand: { select: { name: true, isNoBrandSentinel: true } },
+        // the offer's own classification - its first category is the
+        // card's category line, like a product's
+        categories: {
+          select: {
+            category: {
+              select: { nameAr: true, nameEn: true, sortOrder: true },
+            },
+          },
+        },
+      },
+    });
+    const eligible = await this.eligibleOffersWhere({
+      AND: [{ id: { in: offers.map((o) => o.id) } }, PUBLIC_OFFER],
+    });
+    const byOffer = new Map<string, EligibleOffer[]>();
+    for (const row of eligible) {
+      // A standalone card never claims an exact shared variant.
+      const list = byOffer.get(row.offerId) ?? [];
+      list.push({ ...row, canonicalVariantId: null, structuralAttributes: null });
+      byOffer.set(row.offerId, list);
+    }
+    const byId = new Map(offers.map((o) => [o.id, o]));
+    return offerIds.flatMap((id) => {
+      const offer = byId.get(id);
+      if (!offer) return [];
+      const card = this.buildCard(
+        {
+          id: offer.id,
+          canonicalNameAr: offer.titleAr,
+          canonicalNameEn: offer.titleEn,
+          brand:
+            offer.brand && !offer.brand.isNoBrandSentinel ? offer.brand : null,
+          category:
+            offer.categories
+              .map((c) => c.category)
+              .sort((a, b) => a.sortOrder - b.sortOrder)
+              .map((c) => ({ nameAr: c.nameAr, nameEn: c.nameEn }))[0] ??
+            null,
+        },
+        byOffer.get(id) ?? [],
+      );
+      return card ? [{ ...card, kind: 'offer' as const, offerId: offer.id }] : [];
+    });
   }
 
   /**

@@ -127,8 +127,17 @@ export class CanonicalProductMergeService {
     const offerVariants = await tx.offerVariant.findMany({
       where: { canonicalVariantId: { in: variantIds } },
     });
+    // Phase 5: the offer's model link is the source of truth - an offer
+    // linked to either product WITHOUT any exact variant link moves too.
+    const modelLinkedOffers = await tx.vendorOffer.findMany({
+      where: { canonicalProductId: { in: [survivorId, loserId] } },
+      select: { id: true },
+    });
     const vendorOfferIds = [
-      ...new Set(offerVariants.map((ov) => ov.vendorOfferId)),
+      ...new Set([
+        ...offerVariants.map((ov) => ov.vendorOfferId),
+        ...modelLinkedOffers.map((o) => o.id),
+      ]),
     ];
 
     // --- Lock the freshly-discovered sets, fixed order ---

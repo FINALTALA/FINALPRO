@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import type { ComparisonCardDto } from "@/lib/types";
 import type { AdsCategory, AdsStore, FeaturedStore } from "./adsDemo";
+import { cardKeyOf } from "@/lib/card-key";
 
 // Live Via data for the Advertising page, from existing public endpoints
 // only (no new API):
@@ -115,7 +116,7 @@ export async function loadViaOffers(segment: string | null, limit: number): Prom
     if (!best) return null;
     const storeName = l.display_name || slug;
     return {
-      id: `${c.canonical_product_id}-${slug}`,
+      id: `${cardKeyOf(c)}-${slug}`,
       name: { ar: c.canonical_name_ar, en: c.canonical_name_en || c.canonical_name_ar },
       image: c.image_url,
       category: c.category_name,

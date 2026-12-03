@@ -1782,6 +1782,19 @@ describe('Sprint 27 - product taxonomy (e2e)', () => {
           status: 'ACTIVE',
         },
       });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (variant.id) {
+        await prisma.vendorOffer.update({
+          where: { id: offer.id },
+          data: {
+            canonicalProductId: (
+              await prisma.canonicalProductVariant.findUniqueOrThrow({
+                where: { id: (variant.id)! },
+              })
+            ).canonicalProductId,
+          },
+        });
+      }
       const legacy = await prisma.offerVariant.create({
         data: {
           vendorId: s.vendor.id,

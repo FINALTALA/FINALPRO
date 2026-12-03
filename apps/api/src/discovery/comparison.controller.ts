@@ -65,6 +65,9 @@ async function buildOfferRow(
     offer_variant_id: offer.offerVariantId,
     canonical_variant_id: offer.canonicalVariantId,
     structural_attributes: offer.structuralAttributes,
+    // Phase 5: true only when this offer variant is CONFIRMED as this exact
+    // colour/size - a model link alone never claims the same option.
+    exact_variant_verified: offer.canonicalVariantId !== null,
     currency: 'ILS' as const,
     price: offer.price.toFixed(2),
     availability: offer.availability,
@@ -199,6 +202,24 @@ export class ComparisonController {
   ) {
     const zone = validateZone(zoneRaw);
     const product = await this.requireCanonicalProduct(id);
+    // Phase 5: an exact colour/size must be a live variant of THIS model -
+    // never one of another product (or merged away).
+    if (canonicalVariantId) {
+      const variant = await this.prisma.canonicalProductVariant.findFirst({
+        where: {
+          id: canonicalVariantId,
+          canonicalProductId: product.id,
+          mergedIntoVariantId: null,
+        },
+        select: { id: true },
+      });
+      if (!variant) {
+        throw new NotFoundException({
+          code: 'CANONICAL_VARIANT_NOT_IN_PRODUCT',
+          message: 'This colour/size is not a variant of this product',
+        });
+      }
+    }
     const eligible = await this.comparison.findEligibleOffers(id);
     if (eligible.length === 0) {
       throw new NotFoundException({
@@ -212,6 +233,8 @@ export class ComparisonController {
       { id: string; structuralAttributes: unknown }
     >();
     for (const offer of eligible) {
+      // Phase 5: only confirmed exact variants are comparable options.
+      if (offer.canonicalVariantId === null) continue;
       if (!variantOptions.has(offer.canonicalVariantId)) {
         variantOptions.set(offer.canonicalVariantId, {
           id: offer.canonicalVariantId,
@@ -256,7 +279,11 @@ export class ComparisonController {
       ).is_cheapest = true;
       (
         offers[0] as { is_cheapest?: boolean; cheapest_reason?: string }
-      ).cheapest_reason = 'أقل سعر بين العروض المؤهلة لهذا المنتج';
+      ).cheapest_reason = canonicalVariantId
+        ? 'أقل سعر بين العروض المؤهلة لهذا المنتج'
+        : // Phase 5: without an exact variant the rows share the MODEL only -
+          // colours/sizes may differ, so the claim says so.
+          'أقل سعر بين عروض هذا الموديل (اللون والمقاس قد يختلفان)';
     }
 
     const diff: ComparisonDiffField[] = computeComparisonDiff(
@@ -278,6 +305,14 @@ export class ComparisonController {
       })),
       offers,
       diff,
+      // Phase 5: EXACT = offers confirmed for that one colour/size; NONE =
+      // a real variant of this model that no eligible offer is confirmed
+      // for (nothing is compared); MODEL = same model only.
+      comparison_scope: canonicalVariantId
+        ? sorted.length > 0
+          ? 'EXACT'
+          : 'NONE'
+        : 'MODEL',
     };
   }
 }

@@ -1,4 +1,4 @@
-import { PUBLIC_CANONICAL_PRODUCT } from '../matching/public-canonical-product';
+import { sharedProductIdOf } from '../matching/shared-identity';
 import { compositionView } from '../offers/composition';
 import {
   colorLabel,
@@ -100,11 +100,9 @@ function offerSummaryDto(
 ) {
   // Sprint 17 (blocker 1): shared, read-only computation.
   const prices = offer.variants.map((v) => computeEffectivePrice(v));
-  // Sprint 26: the variant a store-page heart favorites. FavoritesService
-  // only accepts an OFFER favorite on a canonically-matched variant, so
-  // the cheapest matched one is offered (it is the price the card
-  // shows whenever that variant is the cheapest) - null when none is
-  // matched yet, and the store page then shows no heart at all.
+  // Sprint 26 / Phase 5: the variant a store-page heart favorites - the
+  // cheapest one, linked or standalone (FavoritesService accepts an OFFER
+  // favorite on any public variant); null only for an offer with none.
   // Sprint 26: the strike-through price is the base price of the very
   // variant whose effective price is shown, so the card never pairs a
   // sale price with a different variant's original.
@@ -119,7 +117,7 @@ function offerSummaryDto(
       : null;
   const favoritable = offer.variants
     .map((v, i) => ({ v, price: prices[i] }))
-    .filter(({ v }) => v.canonicalVariantId !== null)
+    // Phase 5: any version may be favourited (standalone offers too).
     .sort((a, b) => a.price - b.price)[0];
   // PD-2: sellable branches only, 0 for a vendor that can't sell now.
   const totalStock = offer.variants.reduce(
@@ -295,21 +293,12 @@ export class StoreOffersPublicController {
   ) {
     const vendor = await this.requireAvailableVendor(slug);
     const offer = await this.prisma.vendorOffer.findFirst({
-      where: {
-        id: offerId,
-        OR: [
-          { canonicalProductId: null },
-          { canonicalProduct: PUBLIC_CANONICAL_PRODUCT },
-        ],
-        variants: {
-          none: {
-            canonicalVariant: {
-              canonicalProduct: { NOT: PUBLIC_CANONICAL_PRODUCT },
-            },
-          },
-        },
-      },
+      // Phase 5: the store's own offer page never disappears because of
+      // identity work - an offer linked to a product that is not public
+      // (draft, archived, merged) is shown as a standalone offer instead.
+      where: { id: offerId },
       include: {
+        canonicalProduct: { select: { status: true } },
         // VIA phase 2C: a held offer's page is "not found" to the public.
         platformHolds: OPEN_HOLD_SELECT,
         sharedMedia: { orderBy: { sortOrder: 'asc' }, select: { url: true } },
@@ -364,6 +353,7 @@ export class StoreOffersPublicController {
       });
     }
 
+    const sharedProductId = sharedProductIdOf(offer);
     const t = await this.taxonomy.get();
     // PD-2: delivery/pickup facts from the shared source checkout uses,
     // for the requested zone or the customer's own default address zone.
@@ -435,15 +425,18 @@ export class StoreOffersPublicController {
           ...variantPriceView(v),
           specs_text_ar: v.specsTextAr,
           specs_text_en: v.specsTextEn,
-          canonical_variant_id: v.canonicalVariantId,
-          // null for an unmatched variant - the frontend's own
-          // signal for "no comparison link to show," never guessed
-          // from canonical_variant_id's mere presence.
-          canonical_product_id: v.canonicalVariant?.canonicalProductId ?? null,
-          // Sprint 13: the real option values (colour/size...) of a
-          // matched variant; null for an unmatched one.
-          structural_attributes:
-            v.canonicalVariant?.structuralAttributes ?? null,
+          // Phase 5: exact colour/size link - only when the offer is
+          // shown on its (public) shared product.
+          canonical_variant_id: sharedProductId ? v.canonicalVariantId : null,
+          // The shared product the offer is linked to (its model link),
+          // or null for a standalone offer - the frontend's signal for
+          // "no comparison link to show".
+          canonical_product_id: sharedProductId,
+          // Sprint 13: the real option values (colour/size...) of an
+          // exactly matched variant; null otherwise.
+          structural_attributes: sharedProductId
+            ? (v.canonicalVariant?.structuralAttributes ?? null)
+            : null,
           availability: facts.availability,
           // PD-2: quantity-free delivery/pickup facts of this variant.
           fulfilment: facts,

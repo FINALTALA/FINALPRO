@@ -11,6 +11,11 @@ import { MatchReportsController } from './match-reports.controller';
 import { MatchReportsService } from './match-reports.service';
 import { MatchReviewController } from './match-review.controller';
 import { MatchingService } from './matching.service';
+import {
+  AdminOfferIdentityController,
+  OwnerOfferIdentityController,
+} from './offer-identity.controller';
+import { OfferIdentityService } from './offer-identity.service';
 
 @Module({
   imports: [AuditModule, AuthModule, IdempotencyModule, OutboxModule],
@@ -18,6 +23,9 @@ import { MatchingService } from './matching.service';
     CanonicalProductsController,
     MatchReviewController,
     MatchReportsController,
+    // Phase 5: offer identity (owner unlink, admin link/correct/revert).
+    OwnerOfferIdentityController,
+    AdminOfferIdentityController,
   ],
   providers: [
     MatchingService,
@@ -25,7 +33,8 @@ import { MatchingService } from './matching.service';
     CanonicalProductLifecycleService,
     CanonicalProductMergeService,
     MatchReportsService,
+    OfferIdentityService,
   ],
-  exports: [MatchingService, CanonicalNamingService],
+  exports: [MatchingService, CanonicalNamingService, OfferIdentityService],
 })
 export class MatchingModule {}

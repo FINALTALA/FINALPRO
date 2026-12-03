@@ -62,7 +62,6 @@ const ORDER_INCLUDE = {
       offerVariant: {
         select: {
           sellerSku: true,
-          canonicalVariantId: true,
           vendorOffer: { select: { titleAr: true, titleEn: true } },
         },
       },
@@ -155,7 +154,9 @@ function orderDto(o: OrderRow) {
       // listing to be matched to a canonical product.
       review: {
         eligible: o.status === 'COMPLETED' && i.cancelledAt === null,
-        product_reviewable: i.offerVariant.canonicalVariantId !== null,
+        // Phase 5: the product the line was bought as (pinned at order
+        // time), never the offer's current link.
+        product_reviewable: i.canonicalProductIdSnapshot !== null,
         product: reviewSlot(i.reviews.find((r) => r.targetType === 'PRODUCT')),
         store: reviewSlot(i.reviews.find((r) => r.targetType === 'STORE')),
       },

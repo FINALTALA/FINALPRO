@@ -1,5 +1,6 @@
 "use client";
 
+import { favoriteKeyOf } from "@/lib/useProductFavorites";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
@@ -159,7 +160,7 @@ function DiscoveryInner() {
           <>
             <Reveal className="product-grid">
               {products.data.items.map((card) => (
-                <ProductCard key={card.canonical_product_id} card={card} />
+                <ProductCard key={favoriteKeyOf(card)} card={card} />
               ))}
             </Reveal>
 

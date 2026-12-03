@@ -163,6 +163,19 @@ describe('Store comparison (e2e)', () => {
           platformProductBarcode: unique('pb'),
         },
       });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (cv.id) {
+        await prisma.vendorOffer.update({
+          where: { id: o.id },
+          data: {
+            canonicalProductId: (
+              await prisma.canonicalProductVariant.findUniqueOrThrow({
+                where: { id: (cv.id)! },
+              })
+            ).canonicalProductId,
+          },
+        });
+      }
       const v = await prisma.offerVariant.create({
         data: {
           vendorId: s.vendor.id,
@@ -390,7 +403,10 @@ describe('Store comparison (e2e)', () => {
       await get(reviews).expect(404);
       await get(reviews).set('Authorization', 'Bearer ' + auth).expect(404);
       await get(reviews).set('Authorization', 'Bearer ' + admin).expect(200);
-      await get(offerDetail).expect(404);
+      // Phase 5: the offer itself stays public as a standalone offer; only
+      // the hidden shared product is withheld from it.
+      const detail = await get(offerDetail).expect(200);
+      expect(JSON.stringify(detail.body)).not.toContain(id);
     }
   });
 

@@ -20,9 +20,10 @@ import {
 } from "@/lib/followingFeed";
 import { clearSession } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
-import { useProductFavorites } from "@/lib/useProductFavorites";
+import { favoriteKeyOf, useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { loginHref } from "@/lib/loginRedirect";
+import { mergeCardPages } from "@/lib/card-key";
 
 const PAGE_SIZE = 24;
 const SEARCH_DEBOUNCE_MS = 350;
@@ -163,8 +164,8 @@ export default function FollowingFeed({ storesKey }: { storesKey: string }) {
       );
       setFeed((current) => {
         if (current?.key !== forKey) return current;
-        const seen = new Set(current.items.map((c) => c.canonical_product_id));
-        return { key: forKey, data: next, items: [...current.items, ...next.items.filter((c) => !seen.has(c.canonical_product_id))] };
+        // Phase 5: by card key - standalone cards have no product id.
+        return { key: forKey, data: next, items: mergeCardPages(current.items, next.items) };
       });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -326,11 +327,11 @@ export default function FollowingFeed({ storesKey }: { storesKey: string }) {
         <div className={`following-feed-grid${current ? "" : " is-stale"}`} aria-busy={!current}>
           {(current ? items : feed!.items).map((card) => (
             <ProductCard
-              key={card.canonical_product_id}
+              key={favoriteKeyOf(card)}
               card={card}
               presentation="women"
-              favorited={favorites.favoriteIds.has(card.canonical_product_id)}
-              favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id)}
+              favorited={favorites.favoriteIds.has(favoriteKeyOf(card))}
+              favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(favoriteKeyOf(card))}
               onToggleFavorite={favorites.onToggleFavorite}
             />
           ))}

@@ -436,6 +436,19 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
     const offer = await prisma.vendorOffer.create({
       data: { vendorId, titleAr: 'م', titleEn: 'P', status: 'ACTIVE' },
     });
+    // Phase 5: the exact link must sit inside the offer's model link.
+    if (canonicalVariant.id) {
+      await prisma.vendorOffer.update({
+        where: { id: offer.id },
+        data: {
+          canonicalProductId: (
+            await prisma.canonicalProductVariant.findUniqueOrThrow({
+              where: { id: (canonicalVariant.id)! },
+            })
+          ).canonicalProductId,
+        },
+      });
+    }
     const variant = await prisma.offerVariant.create({
       data: {
         vendorId,

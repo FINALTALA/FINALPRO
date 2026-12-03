@@ -27,7 +27,13 @@ export interface BestsellerMark {
 export interface ComparisonCardDto {
   /** PD-5.3: present on discovery listings only; null = no mark. */
   bestseller?: BestsellerMark | null;
-  canonical_product_id: string;
+  /** Phase 5: "offer" = one store's standalone offer (no shared product,
+   * no comparison link); absent from an older API = "product". */
+  kind?: "product" | "offer";
+  /** null for a standalone offer card. */
+  canonical_product_id: string | null;
+  /** The standalone offer's id (kind "offer"), else null. */
+  offer_id?: string | null;
   canonical_name_ar: string;
   canonical_name_en: string;
   lowest_price: string;

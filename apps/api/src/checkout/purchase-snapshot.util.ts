@@ -13,6 +13,8 @@ export interface PurchaseSnapshot {
   colorSwatchUrlSnapshot: string | null;
   sizeCodeSnapshot: string | null;
   sizeLabelSnapshot: string | null;
+  /** Phase 5: the shared product (offer's model link) bought as, or null. */
+  canonicalProductIdSnapshot: string | null;
 }
 
 /**
@@ -44,7 +46,9 @@ export async function purchaseSnapshots(
           swatchUrl: true,
         },
       },
-      vendorOffer: { select: { titleAr: true, titleEn: true } },
+      vendorOffer: {
+        select: { titleAr: true, titleEn: true, canonicalProductId: true },
+      },
     },
   });
   const colorCodes = [
@@ -92,6 +96,7 @@ export async function purchaseSnapshots(
         sizeLabelSnapshot: v.sizeCode
           ? (sizeLabel.get(v.sizeCode) ?? v.sizeCode)
           : null,
+        canonicalProductIdSnapshot: v.vendorOffer.canonicalProductId,
       },
     ]),
   );

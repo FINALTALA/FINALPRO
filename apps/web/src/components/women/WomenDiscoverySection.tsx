@@ -1,5 +1,6 @@
 "use client";
 
+import { favoriteKeyOf } from "@/lib/useProductFavorites";
 import Image from "next/image";
 import ProductCard from "@/components/ProductCard";
 import Reveal from "@/components/Reveal";
@@ -414,11 +415,11 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
               <Reveal className="women-product-grid">
                 {items.map((card) => (
                   <MemoProductCard
-                    key={card.canonical_product_id}
+                    key={favoriteKeyOf(card)}
                     card={card}
                     presentation="women"
-                    favorited={favoriteIds.has(card.canonical_product_id)}
-                    favoritePending={favoritesLoading || favoritePendingIds.has(card.canonical_product_id)}
+                    favorited={favoriteIds.has(favoriteKeyOf(card))}
+                    favoritePending={favoritesLoading || favoritePendingIds.has(favoriteKeyOf(card))}
                     onToggleFavorite={onToggleFavorite}
                   />
                 ))}

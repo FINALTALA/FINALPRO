@@ -127,12 +127,12 @@ export class StoreComparisonService {
     const t = await this.taxonomy.get();
     const rows = await this.prisma.offerVariant.findMany({
       where: {
-        canonicalVariantId: { not: null },
-        canonicalVariant: {
+        // Phase 5: every version of an offer LINKED to this model.
+        vendorOffer: {
+          ...PUBLIC_OFFER,
           canonicalProductId: product.id,
           canonicalProduct: PUBLIC_CANONICAL_PRODUCT,
         },
-        vendorOffer: PUBLIC_OFFER,
         vendor: { storefrontPublished: true, status: 'ACTIVE' },
       },
       include: {
@@ -170,7 +170,7 @@ export class StoreComparisonService {
     const colorName = new Map(t.colors.map((c) => [c.code, c]));
     const sizeLabel = new Map(t.sizes.map((s) => [s.code, s.label]));
     const variants: VariantRow[] = rows.map((r) => {
-      const attrs = r.canonicalVariant!.structuralAttributes;
+      const attrs = r.canonicalVariant?.structuralAttributes ?? null;
       return {
         id: r.id,
         offerId: r.vendorOfferId,

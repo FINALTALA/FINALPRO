@@ -182,6 +182,19 @@ describe('Sprint 13 - following, segments, search, card enrichment (e2e)', () =>
         status: offerStatus,
       },
     });
+    // Phase 5: the exact link must sit inside the offer's model link.
+    if (variantId) {
+      await prisma.vendorOffer.update({
+        where: { id: offer.id },
+        data: {
+          canonicalProductId: (
+            await prisma.canonicalProductVariant.findUniqueOrThrow({
+              where: { id: (variantId)! },
+            })
+          ).canonicalProductId,
+        },
+      });
+    }
     const offerVariant = await prisma.offerVariant.create({
       data: {
         vendorId,

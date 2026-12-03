@@ -6,6 +6,7 @@ import { ApiError, apiFetch } from "./api";
 import { loginHref as safeLoginHref } from "./loginRedirect";
 import { clearSession } from "./session";
 import type { ComparisonCardDto } from "./types";
+import { cardKeyOf, favoriteRowKey, favoritesForCard } from "./card-key";
 import { useSessionToken } from "./useSession";
 import { type Lang, registerTranslations, translate } from "./i18n";
 import { apiErrorMessage } from "./apiErrors";
@@ -26,6 +27,9 @@ interface FavoriteDto {
   id: string;
   target_type: "PRODUCT" | "OFFER";
   canonical_product_id: string | null;
+  offer_variant_id?: string | null;
+  /** Phase 5: the offer an OFFER favourite belongs to. */
+  offer_id?: string | null;
 }
 
 /** Where a signed-out visitor goes to sign in, coming back to `returnPath`
@@ -35,7 +39,18 @@ export function loginHref(returnPath: string): string {
 }
 
 /** What a heart needs from a product (a listing card or the compare page). */
-type FavoriteTarget = Pick<ComparisonCardDto, "canonical_product_id">;
+type FavoriteTarget = Pick<ComparisonCardDto, "canonical_product_id"> &
+  Partial<Pick<ComparisonCardDto, "kind" | "cheapest_offer" | "offer_id">>;
+
+/**
+ * Phase 5: the heart's key - the card key (lib/card-key.ts): a shared
+ * product by its id; a standalone offer card by its OFFER id. Stable:
+ * which version is cheapest may change with price or stock, so the
+ * version is never part of the key.
+ */
+export function favoriteKeyOf(card: FavoriteTarget): string {
+  return cardKeyOf(card);
+}
 
 /**
  * The product hearts of the department listings (/men, /women, /kids)
@@ -66,12 +81,15 @@ export function useProductFavorites(returnPath: string) {
   const favoriteLoadError = favoritesErrorText(current?.error ?? null, lang, "fav.load_failed");
   const favoriteError = favoritesErrorText(favoriteFailure, lang, "fav.update_failed");
   const favoritesLoading = Boolean(token) && !current;
+  // Phase 5: an OFFER favourite lights its offer's shared product while
+  // the offer is linked, and its standalone card otherwise (favoriteRowKey).
   const favoriteIds = useMemo(
     () =>
       new Set(
-        favoriteRows.flatMap((favorite) =>
-          favorite.target_type === "PRODUCT" && favorite.canonical_product_id ? [favorite.canonical_product_id] : [],
-        ),
+        favoriteRows.flatMap((favorite) => {
+          const key = favoriteRowKey(favorite);
+          return key ? [key] : [];
+        }),
       ),
     [favoriteRows],
   );
@@ -130,26 +148,39 @@ export function useProductFavorites(returnPath: string) {
       router.push(loginHref(returnPath));
       return;
     }
-    const id = card.canonical_product_id;
+    const id = favoriteKeyOf(card);
+    const offerId = card.canonical_product_id ? null : (card.offer_id ?? null);
+    // A new standalone favourite is placed on the version the card shows.
+    const offerVariantId = offerId ? (card.cheapest_offer?.offer_variant_id ?? null) : null;
+    if (!card.canonical_product_id && !offerId) return;
     if (favoritesLoading || favoritePendingIds.has(id)) return;
     setFavoriteError(null);
     setFavoritePendingIds((previous) => new Set(previous).add(id));
     try {
       // A failed first load is retried here rather than leaving the heart dead.
       const rows = favoriteLoadError ? await apiFetch<FavoriteDto[]>("/favorites") : favoriteRows;
-      const existing = rows.find((favorite) => favorite.target_type === "PRODUCT" && favorite.canonical_product_id === id);
-      if (existing) {
-        await apiFetch(`/favorites/${existing.id}`, { method: "DELETE" });
+      // Phase 5: the heart is ON when any favourite shows on this card -
+      // a product's own, an offer favourite of one of its linked offers,
+      // or (standalone) any version of the offer; OFF removes all of them.
+      const existing = favoritesForCard(rows, card);
+      if (existing.length > 0) {
+        for (const favorite of existing) {
+          await apiFetch(`/favorites/${favorite.id}`, { method: "DELETE" });
+        }
+        const removed = new Set(existing.map((favorite) => favorite.id));
         // Functional update: a concurrent toggle of another card keeps its result.
         setState((previous) =>
           previous?.token === token
-            ? { token, rows: (previous.rows ?? rows).filter((favorite) => favorite.id !== existing.id), error: null }
+            ? { token, rows: (previous.rows ?? rows).filter((favorite) => !removed.has(favorite.id)), error: null }
             : previous,
         );
       } else {
+        if (offerId && !offerVariantId) return;
         await apiFetch("/favorites", {
           method: "POST",
-          body: { target_type: "PRODUCT", canonical_product_id: id },
+          body: offerVariantId
+            ? { target_type: "OFFER", offer_variant_id: offerVariantId }
+            : { target_type: "PRODUCT", canonical_product_id: id },
         });
         await load(token);
       }

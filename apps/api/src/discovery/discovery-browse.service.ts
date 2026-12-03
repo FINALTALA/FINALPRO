@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ComparisonCard, ComparisonService } from './comparison.service';
 import { comparisonCardDto } from './dto/comparison-card.dto';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
+import { isOfferUnit, offerIdOfUnit, offerUnitId } from './offer-unit';
 
 export type BrowseSort =
   | 'newest'
@@ -45,6 +46,15 @@ export interface BrowseParams {
      * category and group). Absent: no node counts.
      */
     nodesOf?: (typeCode: string | null, legacyCodes: string[]) => string[];
+  };
+  /**
+   * Phase 5: standalone offers (no shared, published product) listed as
+   * their own cards next to the products - same filters, same sort and
+   * cursor. `whereWithoutCategory` mirrors facets.whereWithoutCategory.
+   */
+  standalone?: {
+    where: Prisma.VendorOfferWhereInput;
+    whereWithoutCategory?: Prisma.VendorOfferWhereInput;
   };
   /** Identifies the whole query, so a cursor is never reused across it. */
   queryKey: string;
@@ -88,7 +98,8 @@ export interface CursorPayload {
  * (/discovery/all with sort/filter/price/availability/cursor/facets).
  * Which products match is decided by the caller's `where` - the same
  * eligibleProductWhere() predicate, with the product-taxonomy filters on
- * one confirmed offer variant - and cards come from
+ * one variant of a linked offer (Phase 5: plus the standalone offers of
+ * `standalone.where`, each its own card) - and cards come from
  * ComparisonService.listCards() unchanged. This service adds price,
  * availability and tab filtering, the order, the cursor and the
  * taxonomy category counts.
@@ -115,9 +126,15 @@ export class DiscoveryBrowseService {
       : null;
 
     // The facet base set: every filter except the category one.
-    const baseIds = await this.ids(
-      params.facets?.whereWithoutCategory ?? params.where,
-    );
+    // Phase 5: shared products and standalone offers ("o:" ids) together.
+    const baseIds = [
+      ...(await this.ids(params.facets?.whereWithoutCategory ?? params.where)),
+      ...(params.standalone
+        ? await this.offerUnitIds(
+            params.standalone.whereWithoutCategory ?? params.standalone.where,
+          )
+        : []),
+    ];
     const baseFacts = this.applyFactFilters(
       await this.factsFor(baseIds),
       params,
@@ -125,7 +142,12 @@ export class DiscoveryBrowseService {
 
     let matching = baseFacts;
     if (params.facets) {
-      const inCategory = new Set(await this.ids(params.where));
+      const inCategory = new Set([
+        ...(await this.ids(params.where)),
+        ...(params.standalone
+          ? await this.offerUnitIds(params.standalone.where)
+          : []),
+      ]);
       matching = baseFacts.filter((f) => inCategory.has(f.id));
     }
 
@@ -135,7 +157,7 @@ export class DiscoveryBrowseService {
     const ordinal = new Map<string, number>();
     if (params.sort === 'bestseller') {
       const marks = await this.salesRank.canonicalOrder(
-        matching.map((f) => f.id),
+        matching.filter((f) => !isOfferUnit(f.id)).map((f) => f.id),
         params.bestsellerScope,
       );
       matching
@@ -161,26 +183,22 @@ export class DiscoveryBrowseService {
     const hasMore = remaining.length > page.length;
 
     const pageIds = page.map((row) => row.f.id);
-    const cards: ComparisonCard[] = pageIds.length
-      ? (
-          await this.comparison.listCards(
-            { id: { in: pageIds } },
-            1,
-            pageIds.length,
-          )
-        ).cards
-      : [];
-    const byId = new Map(cards.map((card) => [card.canonicalProductId, card]));
-    const marks = bestsellerEnabled
-      ? await this.salesRank.canonicalOrder(pageIds, params.bestsellerScope)
-      : new Map<string, { mark: unknown }>();
+    const { byId, marks } = await this.cardsFor(
+      pageIds,
+      bestsellerEnabled,
+      params.bestsellerScope,
+    );
     const items = pageIds
       .map((id) => byId.get(id))
       .filter((card): card is ComparisonCard => card !== undefined)
       .map((card) => ({
         ...comparisonCardDto(card),
-        // PD-5.3: the scope of a Bestseller mark, or null - nothing else.
-        bestseller: marks.get(card.canonicalProductId)?.mark ?? null,
+        // PD-5.3: the scope of a Bestseller mark, or null - nothing else
+        // (a standalone offer card never carries a product mark).
+        bestseller:
+          card.kind === 'offer'
+            ? null
+            : (marks.get(card.canonicalProductId)?.mark ?? null),
       }));
 
     const last = page[page.length - 1];
@@ -203,6 +221,87 @@ export class DiscoveryBrowseService {
           }
         : {}),
     };
+  }
+
+  /** Phase 5: the cards of a page of listing ids (products and "o:"
+   * standalone offers), keyed by listing id. */
+  private async cardsFor(
+    pageIds: string[],
+    bestsellerEnabled: boolean,
+    bestsellerScope: BrowseParams['bestsellerScope'],
+  ) {
+    const productIds = pageIds.filter((id) => !isOfferUnit(id));
+    const offerIds = pageIds.filter(isOfferUnit).map(offerIdOfUnit);
+    const productCards: ComparisonCard[] = productIds.length
+      ? (
+          await this.comparison.listCards(
+            { id: { in: productIds } },
+            1,
+            productIds.length,
+          )
+        ).cards
+      : [];
+    const offerCards = await this.comparison.listOfferCards(offerIds);
+    const byId = new Map<string, ComparisonCard>([
+      ...productCards.map((c) => [c.canonicalProductId, c] as const),
+      ...offerCards.map((c) => [offerUnitId(c.offerId!), c] as const),
+    ]);
+    const marks =
+      bestsellerEnabled && productIds.length
+        ? await this.salesRank.canonicalOrder(productIds, bestsellerScope)
+        : new Map<string, { mark: unknown }>();
+    return { byId, marks };
+  }
+
+  /**
+   * Phase 5: the classic page/page_size listing over products AND
+   * standalone offers - newest first (a product by its own creation, an
+   * offer by its own), id as the tiebreak, exactly like the old
+   * product-only order.
+   */
+  async classicPage(params: {
+    productWhere: Prisma.CanonicalProductWhereInput;
+    offerWhere: Prisma.VendorOfferWhereInput;
+    page: number;
+    pageSize: number;
+  }) {
+    const [products, offers] = await Promise.all([
+      this.prisma.canonicalProduct.findMany({
+        where: params.productWhere,
+        select: { id: true, createdAt: true },
+      }),
+      this.prisma.vendorOffer.findMany({
+        where: params.offerWhere,
+        select: { id: true, createdAt: true },
+      }),
+    ]);
+    const units = [
+      ...products.map((p) => ({ id: p.id, at: p.createdAt.getTime() })),
+      ...offers.map((o) => ({ id: offerUnitId(o.id), at: o.createdAt.getTime() })),
+    ].sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    const pageIds = units
+      .slice((params.page - 1) * params.pageSize, params.page * params.pageSize)
+      .map((u) => u.id);
+    const { byId } = await this.cardsFor(pageIds, false, {
+      audiences: [],
+      categories: [],
+    });
+    return {
+      total: units.length,
+      cards: pageIds
+        .map((id) => byId.get(id))
+        .filter((card): card is ComparisonCard => card !== undefined),
+    };
+  }
+
+  /** Phase 5: the listing ids ("o:" + id) of the standalone offers
+   * matching `where`. */
+  async offerUnitIds(where: Prisma.VendorOfferWhereInput) {
+    const rows = await this.prisma.vendorOffer.findMany({
+      where,
+      select: { id: true },
+    });
+    return rows.map((r) => offerUnitId(r.id));
   }
 
   /** The ids of the products matching `where`. */
@@ -254,13 +353,21 @@ export class DiscoveryBrowseService {
         : {}),
     });
     if (productIds.length === 0) return result();
+    // Phase 5: a product unit counts through its LINKED offers (the
+    // offer's model link); a standalone offer unit ("o:" id) through itself.
+    const sharedIds = productIds.filter((id) => !isOfferUnit(id));
+    const offerIds = productIds.filter(isOfferUnit).map(offerIdOfUnit);
+    const sharedSet = new Set(sharedIds);
     const rows = await this.prisma.offerVariant.findMany({
       where: {
         AND: [
           {
-            canonicalVariant: { canonicalProductId: { in: productIds } },
             vendorOffer: {
               ...PUBLIC_OFFER,
+              OR: [
+                { canonicalProductId: { in: sharedIds } },
+                { id: { in: offerIds } },
+              ],
               categories: {
                 some: { categoryCode: { in: facets.categoryCodes } },
               },
@@ -271,9 +378,10 @@ export class DiscoveryBrowseService {
         ],
       },
       select: {
-        canonicalVariant: { select: { canonicalProductId: true } },
         vendorOffer: {
           select: {
+            id: true,
+            canonicalProductId: true,
             productTypeCode: true,
             categories: { select: { categoryCode: true } },
           },
@@ -282,8 +390,11 @@ export class DiscoveryBrowseService {
     });
     const productsByCode = new Map<string, Set<string>>();
     for (const row of rows) {
-      const productId = row.canonicalVariant?.canonicalProductId;
-      if (!productId) continue;
+      const linked = row.vendorOffer.canonicalProductId;
+      const productId =
+        linked && sharedSet.has(linked)
+          ? linked
+          : offerUnitId(row.vendorOffer.id);
       if (facets.nodesOf) {
         const nodes = facets.nodesOf(
           row.vendorOffer.productTypeCode,
@@ -321,6 +432,10 @@ export class DiscoveryBrowseService {
     vendorIds?: string[],
   ): Promise<ProductFacts[]> {
     if (ids.length === 0) return [];
+    // Phase 5: a product unit gathers the variants of its LINKED offers
+    // (VendorOffer.canonicalProductId); a standalone unit ("o:" id) its own.
+    const productIds = ids.filter((id) => !isOfferUnit(id));
+    const offerIds = ids.filter(isOfferUnit).map(offerIdOfUnit);
     const now = new Date();
     const rows = await this.prisma.$queryRaw<
       {
@@ -333,7 +448,9 @@ export class DiscoveryBrowseService {
       }[]
     >(Prisma.sql`
       SELECT ov.id AS variant_id,
-             cpv."canonicalProductId" AS product_id,
+             (CASE WHEN vo."canonicalProductId" = ANY(${productIds}::text[])
+                   THEN vo."canonicalProductId"
+                   ELSE 'o:' || vo.id END) AS product_id,
              ov."vendorId" AS vendor_id,
              vo."createdAt" AS offer_created_at,
              ov."basePrice"::float8 AS base_price,
@@ -348,10 +465,10 @@ export class DiscoveryBrowseService {
                ELSE round(ov."basePrice", 2)
              END)::float8 AS price
       FROM offer_variants ov
-      JOIN canonical_product_variants cpv ON cpv.id = ov."canonicalVariantId"
       JOIN vendor_offers vo ON vo.id = ov."vendorOfferId"
       JOIN vendors v ON v.id = ov."vendorId"
-      WHERE cpv."canonicalProductId" = ANY(${ids}::text[])
+      WHERE (vo."canonicalProductId" = ANY(${productIds}::text[])
+             OR vo.id = ANY(${offerIds}::text[]))
         AND vo.status = 'ACTIVE'
         AND v."storefrontPublished" = true
         AND v.status = 'ACTIVE'

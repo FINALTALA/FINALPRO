@@ -33,13 +33,13 @@ import {
 import { IdempotencyCompletionService } from '../common/idempotency/idempotency-completion.service';
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { Prisma } from '../../generated/prisma/client';
-import { enqueueFavoriteNotification } from '../favorites/favorite-alerts.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CanonicalNamingService } from './canonical-naming.service';
 import { MatchReviewDecisionDto } from './dto/match-review-decision.dto';
 import { RequestNameChangeDto } from './dto/request-name-change.dto';
 import { MatchingService } from './matching.service';
+import { OfferIdentityService } from './offer-identity.service';
 
 const isFiniteNumberLike = (v: unknown): boolean =>
   typeof v === 'number' && Number.isFinite(v);
@@ -193,6 +193,7 @@ export class MatchReviewController {
     private readonly auditLog: AuditLogService,
     private readonly idempotencyCompletion: IdempotencyCompletionService,
     private readonly outbox: OutboxEventService,
+    private readonly identity: OfferIdentityService,
   ) {}
 
   private async requireVariant(
@@ -358,16 +359,25 @@ export class MatchReviewController {
           });
         }
 
-        await tx.offerVariant.update({
-          where: { id: variantId },
-          data: { canonicalVariantId: candidate.canonicalVariantId },
+        // Phase 5: the link is written only by OfferIdentityService.
+        await this.identity.link(tx, {
+          offerId,
+          canonicalProductId: canonicalVariant.canonicalProductId,
+          variantLinks: [
+            {
+              offerVariantId: variantId,
+              canonicalVariantId: candidate.canonicalVariantId,
+            },
+          ],
+          actor: { userId: user.id, role: 'OWNER', vendorId },
+          source: 'SELLER_APPROVED_REVIEW_CANDIDATE',
+          evidence: {
+            candidate_id: candidate.id,
+            candidate_source: candidate.source,
+            score: candidate.score,
+          },
+          correlationId: req.correlationId,
         });
-        if (!freshOffer.canonicalProductId) {
-          await tx.vendorOffer.update({
-            where: { id: offerId },
-            data: { canonicalProductId: canonicalVariant.canonicalProductId },
-          });
-        }
         updated = await tx.matchReviewCandidate.update({
           where: { id: candidateId },
           data: { status: 'APPROVED', decidedAt: new Date() },
@@ -393,22 +403,6 @@ export class MatchReviewController {
           req.correlationId,
         );
 
-        // Sprint 24 (FR-FAV-006): the non-exact-match counterpart to
-        // vendor-offers.controller.ts's own confirmMatch() - same
-        // "fires exactly once" reasoning: this branch only ever runs
-        // when candidate.status was PENDING (checked above), the one
-        // real NULL -> set transition for this offer variant's
-        // canonicalVariantId.
-        await enqueueFavoriteNotification(tx, this.outbox, {
-          eventType: 'favorite.new_offer_matched',
-          alertType: 'NEW_OFFER',
-          canonicalProductId: canonicalVariant.canonicalProductId,
-          payload: {
-            vendor_id: vendorId,
-            canonical_product_id: canonicalVariant.canonicalProductId,
-            offer_variant_id: variantId,
-          },
-        });
       }
 
       await this.auditLog.record(

@@ -1,5 +1,6 @@
 "use client";
 
+import { favoriteKeyOf } from "@/lib/useProductFavorites";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
@@ -10,7 +11,7 @@ import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
 import { clearSession } from "@/lib/session";
 import { CardsPageDto, StoreSummaryDto } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
-import { useHydrated, useSessionToken } from "@/lib/useSession";
+import { useHydrated, useSessionToken } from "@/lib/useSession";
 import { loginRedirectHref } from "@/lib/loginRedirect";
 
 
@@ -108,7 +109,7 @@ export default function FollowingPage() {
             {feed.data && feed.data.items.length > 0 && (
               <Reveal className="product-grid">
                 {feed.data.items.map((card) => (
-                  <ProductCard key={card.canonical_product_id} card={card} />
+                  <ProductCard key={favoriteKeyOf(card)} card={card} />
                 ))}
               </Reveal>
             )}

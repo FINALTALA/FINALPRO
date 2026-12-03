@@ -180,18 +180,13 @@ export class DiscountActivationSweepService
         // the variant's matched canonical product (if any) so PRODUCT
         // favorites are covered too, not just OFFER favorites of this
         // exact listing.
+        // Phase 5: PRODUCT favourites follow the offer's model link.
         const variant = await tx.offerVariant.findUnique({
           where: { id: candidate.id },
-          select: { canonicalVariantId: true },
+          select: { vendorOffer: { select: { canonicalProductId: true } } },
         });
-        let canonicalProductId: string | undefined;
-        if (variant?.canonicalVariantId) {
-          const canonicalVariant = await tx.canonicalProductVariant.findUnique({
-            where: { id: variant.canonicalVariantId },
-            select: { canonicalProductId: true },
-          });
-          canonicalProductId = canonicalVariant?.canonicalProductId;
-        }
+        const canonicalProductId =
+          variant?.vendorOffer.canonicalProductId ?? undefined;
         await enqueueFavoriteNotification(tx, this.outbox, {
           eventType: 'favorite.price_dropped',
           alertType: 'PRICE_DROP',

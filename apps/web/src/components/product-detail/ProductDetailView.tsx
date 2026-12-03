@@ -42,6 +42,7 @@ import { CompositionView } from "@/components/CompositionView";
 import type { Composition } from "@/lib/composition";
 import { specValueText } from "@/lib/specCodes";
 import "@/lib/offerWizardText";
+import { cardKeyOf } from "@/lib/card-key";
 
 interface OfferVariantDto {
   id: string;
@@ -1017,7 +1018,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
           <section className="pdp-similar" aria-labelledby="pdp-similar-title">
             <h2 id="pdp-similar-title">{t("pdp.similar")}</h2>
             <div className="pdp-similar-grid">
-              {similarItems.map((c) => <ProductCard key={c.canonical_product_id} card={c} />)}
+              {similarItems.map((c) => <ProductCard key={cardKeyOf(c)} card={c} />)}
             </div>
           </section>
         )}

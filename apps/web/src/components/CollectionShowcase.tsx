@@ -1,5 +1,6 @@
 "use client";
 
+import { favoriteKeyOf } from "@/lib/useProductFavorites";
 import Link from "next/link";
 import ProductCard from "@/components/ProductCard";
 import { collectionDescription, collectionTitle, PublicCollection } from "@/lib/publicCollections";
@@ -57,12 +58,12 @@ export default function CollectionShowcase({
             <div className="product-grid collection-showcase-grid">
               {c.products.map((card) => (
                 <ProductCard
-                  key={card.canonical_product_id}
+                  key={favoriteKeyOf(card)}
                   card={card}
                   presentation={presentation}
                   editorial={presentation === "default"}
-                  favorited={favoriteIds?.has(card.canonical_product_id) ?? false}
-                  favoritePending={favoritesLoading || (favoritePendingIds?.has(card.canonical_product_id) ?? false)}
+                  favorited={favoriteIds?.has(favoriteKeyOf(card)) ?? false}
+                  favoritePending={favoritesLoading || (favoritePendingIds?.has(favoriteKeyOf(card)) ?? false)}
                   onToggleFavorite={onToggleFavorite}
                 />
               ))}

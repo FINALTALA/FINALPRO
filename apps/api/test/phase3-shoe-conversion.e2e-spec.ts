@@ -112,6 +112,19 @@ describe('Phase 3: legacy footwear size conversion (e2e)', () => {
           platformProductBarcode: f.unique('pb'),
         },
       });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (cv.id) {
+        await prisma.vendorOffer.update({
+          where: { id: offer.id },
+          data: {
+            canonicalProductId: (
+              await prisma.canonicalProductVariant.findUniqueOrThrow({
+                where: { id: (cv.id)! },
+              })
+            ).canonicalProductId,
+          },
+        });
+      }
       const v = await prisma.offerVariant.create({
         data: {
           vendorId: s.vendorId,

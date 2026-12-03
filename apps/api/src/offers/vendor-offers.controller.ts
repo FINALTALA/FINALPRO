@@ -39,6 +39,7 @@ import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interc
 import { enqueueFavoriteNotification } from '../favorites/favorite-alerts.util';
 import { CanonicalNamingService } from '../matching/canonical-naming.service';
 import { MatchingService } from '../matching/matching.service';
+import { OfferIdentityService } from '../matching/offer-identity.service';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
@@ -118,6 +119,7 @@ export class VendorOffersController {
     private readonly outbox: OutboxEventService,
     private readonly taxonomy: TaxonomyService,
     private readonly offerPublish: OfferPublishService,
+    private readonly identity: OfferIdentityService,
   ) {}
 
   // Sprint 19 follower notifications: one implementation, in the shared
@@ -1598,20 +1600,35 @@ export class VendorOffersController {
           });
         }
 
-        updated = await tx.offerVariant.update({
+        // Phase 5: the store's decision on the proposal is recorded here;
+        // the link itself (model + this exact variant) is written only by
+        // OfferIdentityService - same locks, audit, revision and favourite
+        // notification (once per offer joining a model) as every other
+        // identity change.
+        await tx.offerVariant.update({
           where: { id: variantId },
-          data: {
-            canonicalVariantId: variant.proposedCanonicalVariantId,
-            matchProposalStatus: 'CONFIRMED',
-          },
+          data: { matchProposalStatus: 'CONFIRMED' },
         });
-
-        if (!freshOffer.canonicalProductId) {
-          await tx.vendorOffer.update({
-            where: { id: offerId },
-            data: { canonicalProductId: proposedVariant.canonicalProductId },
-          });
-        }
+        await this.identity.link(tx, {
+          offerId,
+          canonicalProductId: proposedVariant.canonicalProductId,
+          variantLinks: [
+            {
+              offerVariantId: variantId,
+              canonicalVariantId: variant.proposedCanonicalVariantId!,
+            },
+          ],
+          actor: { userId: user.id, role: 'OWNER', vendorId },
+          source: 'SELLER_CONFIRMED_EXACT_PROPOSAL',
+          evidence: {
+            identifier_type: variant.identifierType,
+            proposed_canonical_variant_id: variant.proposedCanonicalVariantId,
+          },
+          correlationId: req.correlationId,
+        });
+        updated = await tx.offerVariant.findUniqueOrThrow({
+          where: { id: variantId },
+        });
 
         // Sprint 7 (RB-MATCH-003): first-confirmer sets the provisional
         // canonical name; every later confirmer's own offer adopts it.
@@ -1627,21 +1644,6 @@ export class VendorOffersController {
           req.correlationId,
         );
 
-        // Sprint 24 (FR-FAV-006): fires exactly once - this whole
-        // branch only ever runs when variant.matchProposalStatus was
-        // PENDING (checked above), the one real NULL -> set transition
-        // for canonicalVariantId; a retry/re-confirm on an
-        // already-CONFIRMED variant never reaches here again.
-        await enqueueFavoriteNotification(tx, this.outbox, {
-          eventType: 'favorite.new_offer_matched',
-          alertType: 'NEW_OFFER',
-          canonicalProductId: proposedVariant.canonicalProductId,
-          payload: {
-            vendor_id: vendorId,
-            canonical_product_id: proposedVariant.canonicalProductId,
-            offer_variant_id: variantId,
-          },
-        });
       }
 
       await this.auditLog.record(

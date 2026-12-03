@@ -168,6 +168,19 @@ describe('Following feed (e2e)', () => {
           platformProductBarcode: unique('pb'),
         },
       });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (canonicalVariant.id) {
+        await prisma.vendorOffer.update({
+          where: { id: offer.id },
+          data: {
+            canonicalProductId: (
+              await prisma.canonicalProductVariant.findUniqueOrThrow({
+                where: { id: (canonicalVariant.id)! },
+              })
+            ).canonicalProductId,
+          },
+        });
+      }
       const v = await prisma.offerVariant.create({
         data: {
           vendorId: s.vendor.id,

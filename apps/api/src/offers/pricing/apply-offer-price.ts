@@ -95,14 +95,12 @@ export async function applyOfferPrice(
     });
     if (newEffective < oldEffective) {
       dropped = true;
-      let canonicalProductId: string | undefined;
-      if (updated.canonicalVariantId) {
-        const cv = await tx.canonicalProductVariant.findUnique({
-          where: { id: updated.canonicalVariantId },
-          select: { canonicalProductId: true },
-        });
-        canonicalProductId = cv?.canonicalProductId;
-      }
+      // Phase 5: PRODUCT favourites follow the offer's model link.
+      const linkedOffer = await tx.vendorOffer.findUnique({
+        where: { id: updated.vendorOfferId },
+        select: { canonicalProductId: true },
+      });
+      const canonicalProductId = linkedOffer?.canonicalProductId ?? undefined;
       await enqueueFavoriteNotification(tx, deps.outbox, {
         eventType: 'favorite.price_dropped',
         alertType: 'PRICE_DROP',

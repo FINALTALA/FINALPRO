@@ -153,6 +153,19 @@ describe('PD-3 enriched reviews (e2e)', () => {
           platformProductBarcode: unique('pb'),
         },
       });
+      // Phase 5: the exact link must sit inside the offer's model link.
+      if (cv.id) {
+        await prisma.vendorOffer.update({
+          where: { id: o.id },
+          data: {
+            canonicalProductId: (
+              await prisma.canonicalProductVariant.findUniqueOrThrow({
+                where: { id: (cv.id)! },
+              })
+            ).canonicalProductId,
+          },
+        });
+      }
       const v = await prisma.offerVariant.create({
         data: {
           vendorId: s.vendor.id,
@@ -1574,4 +1587,170 @@ describe('PD-3 enriched reviews (e2e)', () => {
       expect(theirs.body).toEqual([]);
     });
   });
+
+  // ------------------------------------------------------------------
+  // Phase 5 (Codex review of batch 1): the product a line may be
+  // reviewed as is pinned at ORDER time - relinking, unlinking or
+  // linking the offer later never moves it; a merge is followed.
+  // ------------------------------------------------------------------
+  describe('8. Phase 5: the product a purchase is reviewed as is pinned at order time', () => {
+    const identity = (
+      token: string,
+      method: 'post' | 'delete',
+      offerId: string,
+      body: Record<string, unknown>,
+    ) =>
+      request(http())
+        [method](`/api/v1/platform/identity/offers/${offerId}/link`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', unique('identity'))
+        .send(body);
+    const orderItem = async (token: string, itemId: string) => {
+      const res = await request(http())
+        .get('/api/v1/customers/me/orders')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      return (
+        res.body.flatMap((o: { items: unknown[] }) => o.items) as {
+          id: string;
+          review: { product_reviewable: boolean };
+        }[]
+      ).find((i) => i.id === itemId)!;
+    };
+
+    it('checkout pins the offer model link; a later relink to another product never moves the review', async () => {
+      const m = await market();
+      const buyer = await account();
+      const bought = await buy(buyer, m.a, m.oa.ids['BLACK/M']);
+      expect(
+        (
+          await prisma.branchOrderItem.findUniqueOrThrow({
+            where: { id: bought.itemId },
+          })
+        ).canonicalProductIdSnapshot,
+      ).toBe(m.p.id);
+
+      // The platform moves the offer to a different product.
+      const other = await product();
+      const a = await admin();
+      await identity(a.token, 'delete', m.oa.offerId, {
+        reason: 'wrong model',
+      }).expect(200);
+      await identity(a.token, 'post', m.oa.offerId, {
+        canonical_product_id: other.id,
+        reason: 'the right model',
+      }).expect(200);
+
+      expect((await orderItem(buyer.token, bought.itemId)).review).toMatchObject(
+        { product_reviewable: true },
+      );
+      const created = await review(buyer.token, bought.itemId).expect(201);
+      const row = await prisma.review.findUniqueOrThrow({
+        where: { id: created.body.id },
+      });
+      expect(row.canonicalProductId).toBe(m.p.id);
+      // the purchase snapshot itself never moved
+      expect(
+        (
+          await prisma.branchOrderItem.findUniqueOrThrow({
+            where: { id: bought.itemId },
+          })
+        ).canonicalProductIdSnapshot,
+      ).toBe(m.p.id);
+    });
+
+    it('unlinking the offer after the purchase keeps the buyer able to review the product bought', async () => {
+      const m = await market();
+      const buyer = await account();
+      const bought = await buy(buyer, m.a, m.oa.ids['WHITE/M']);
+      const a = await admin();
+      await identity(a.token, 'delete', m.oa.offerId, {
+        reason: 'not the same model',
+      }).expect(200);
+      expect(
+        (await prisma.vendorOffer.findUniqueOrThrow({
+          where: { id: m.oa.offerId },
+        })).canonicalProductId,
+      ).toBeNull();
+      expect((await orderItem(buyer.token, bought.itemId)).review).toMatchObject(
+        { product_reviewable: true },
+      );
+      const created = await review(buyer.token, bought.itemId).expect(201);
+      expect(
+        (await prisma.review.findUniqueOrThrow({ where: { id: created.body.id } }))
+          .canonicalProductId,
+      ).toBe(m.p.id);
+    });
+
+    it('a line bought as a standalone offer is not product-reviewable, even if the offer is linked later', async () => {
+      const s = await store('gamma');
+      const p = await product();
+      const o = await prisma.vendorOffer.create({
+        data: {
+          vendorId: s.vendor.id,
+          titleAr: 'عرض مستقل',
+          titleEn: 'Standalone',
+          status: 'ACTIVE',
+        },
+      });
+      const v = await prisma.offerVariant.create({
+        data: {
+          vendorId: s.vendor.id,
+          vendorOfferId: o.id,
+          sellerSku: unique('sku'),
+          storeInventoryBarcode: unique('sib'),
+          basePrice: 50,
+        },
+      });
+      await prisma.branchStock.create({
+        data: {
+          vendorId: s.vendor.id,
+          branchId: s.branch.id,
+          offerVariantId: v.id,
+          quantity: 5,
+        },
+      });
+      const buyer = await account();
+      const bought = await buy(buyer, s, v.id);
+      expect(
+        (
+          await prisma.branchOrderItem.findUniqueOrThrow({
+            where: { id: bought.itemId },
+          })
+        ).canonicalProductIdSnapshot,
+      ).toBeNull();
+
+      const a = await admin();
+      await identity(a.token, 'post', o.id, {
+        canonical_product_id: p.id,
+        reason: 'linked after the sale',
+      }).expect(200);
+      expect((await orderItem(buyer.token, bought.itemId)).review).toMatchObject(
+        { product_reviewable: false },
+      );
+      const refused = await review(buyer.token, bought.itemId).expect(409);
+      expect(refused.body.error.code).toBe('PRODUCT_NOT_ELIGIBLE_FOR_REVIEW');
+      // the store review is unaffected
+      await review(buyer.token, bought.itemId, { target_type: 'STORE' }).expect(
+        201,
+      );
+    });
+
+    it('a product merged after the purchase: the review goes to the surviving product', async () => {
+      const m = await market();
+      const buyer = await account();
+      const bought = await buy(buyer, m.a, m.oa.ids['BLACK/L']);
+      const survivor = await product();
+      await prisma.canonicalProduct.update({
+        where: { id: m.p.id },
+        data: { status: 'MERGED', mergedIntoId: survivor.id },
+      });
+      const created = await review(buyer.token, bought.itemId).expect(201);
+      expect(
+        (await prisma.review.findUniqueOrThrow({ where: { id: created.body.id } }))
+          .canonicalProductId,
+      ).toBe(survivor.id);
+    });
+  });
+
 });

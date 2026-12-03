@@ -581,10 +581,42 @@ describe('PD-2 fulfilment facts = checkout (e2e)', () => {
         platformProductBarcode: unique('pb'),
       },
     });
-    await prisma.offerVariant.update({
-      where: { id: w.v.Y },
-      data: { canonicalVariantId: cv.id },
+    // Phase 5: a model link puts the WHOLE offer on the product, so Y's
+    // case gets its own one-version offer (same stock layout as Y) linked
+    // to the model; the exact link sits inside it.
+    const yOffer = await prisma.vendorOffer.create({
+      data: {
+        vendorId: w.vendor.id,
+        titleAr: 'منتج ي',
+        titleEn: 'Product Y',
+        status: 'ACTIVE',
+        canonicalProductId: product.id,
+      },
     });
+    const yOnly = await prisma.offerVariant.create({
+      data: {
+        vendorId: w.vendor.id,
+        vendorOfferId: yOffer.id,
+        sellerSku: unique('sku'),
+        storeInventoryBarcode: unique('sib'),
+        basePrice: 40,
+        canonicalVariantId: cv.id,
+      },
+    });
+    for (const [branch, quantity] of [
+      [w.branches.main, 0],
+      [w.branches.pending, 5],
+      [w.branches.archived, 5],
+    ] as const) {
+      await prisma.branchStock.create({
+        data: {
+          vendorId: w.vendor.id,
+          branchId: branch.id,
+          offerVariantId: yOnly.id,
+          quantity,
+        },
+      });
+    }
     const card = await request(http())
       .get(`/api/v1/canonical-products/${product.id}/comparison-card`)
       .expect(200);
@@ -593,7 +625,10 @@ describe('PD-2 fulfilment facts = checkout (e2e)', () => {
       .get(`/api/v1/storefronts/${w.vendor.slug}/sections`)
       .expect(200);
     // X (2) + W (4) + P (3) sellable; Y and Z never count.
-    expect(sections.body.all[0].availability).toBe('available');
+    expect(
+      sections.body.all.find((o: { id: string }) => o.id === w.offer.id)
+        .availability,
+    ).toBe('available');
     const shopper = await customer();
     const y = await request(http())
       .post('/api/v1/cart/items')
