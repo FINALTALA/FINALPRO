@@ -6,11 +6,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import BackToOrigin from "@/components/BackToOrigin";
 import SafeImage from "@/components/SafeImage";
 import ProductReviews from "@/components/ProductReviews";
-import { ClipboardIcon, HeartIcon, StarIcon, StoreManageIcon } from "@/components/Icons";
+import { ClipboardIcon, StarIcon, StoreManageIcon } from "@/components/Icons";
 import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Availability } from "@/lib/types";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { EarliestSlot, formatSlotDay, slotHours } from "@/lib/deliveryPromise";
 import { registerTranslations, translate, type Lang } from "@/lib/i18n";
@@ -469,10 +468,6 @@ export default function ComparisonPage() {
   const t = (key: string) => translate(lang, key);
   const taxonomy = useTaxonomy().data;
   const zoneName = (z: Zone) => t(`zone.${z}`);
-  const { favoriteIds, favoritePendingIds, favoritesLoading, favoriteError, onToggleFavorite } =
-    useProductFavorites(`/compare/${params.canonicalProductId}`);
-  const favorited = favoriteIds.has(params.canonicalProductId);
-  const favoriteBusy = favoritesLoading || favoritePendingIds.has(params.canonicalProductId);
   const [addedToSet, setAddedToSet] = useState(false);
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -936,16 +931,7 @@ export default function ComparisonPage() {
             </div>
             {token && (
               <div className="compare-quick-actions" aria-label={t("cmp.actions")}>
-                <button
-                  className={`compare-quick-action${favorited ? " is-active" : ""}`}
-                  disabled={favoriteBusy}
-                  aria-pressed={favorited}
-                  aria-label={favorited ? t("shop.fav_remove") : t("shop.fav_add")}
-                  title={favorited ? t("shop.fav_remove") : t("shop.fav_add")}
-                  onClick={() => onToggleFavorite({ canonical_product_id: params.canonicalProductId })}
-                >
-                  <span className="compare-quick-action-icon"><HeartIcon /></span>
-                </button>
+                {/* «الحفظ وأحببته»: no save on the comparison - each store's product is saved from its own page */}
                 <button
                   className={`compare-quick-action${addedToSet ? " is-active" : ""}`}
                   disabled={addedToSet}
@@ -961,7 +947,6 @@ export default function ComparisonPage() {
               </div>
             )}
           </header>
-          {token && favoriteError && <ErrorBanner message={favoriteError} />}
 
           {/* The store chooser: «كل المتاجر», then each store (sold-out ones last, marked). */}
           <div className="cmpx-chooser" role="group" aria-label={t("cmp.stores_filter")}>

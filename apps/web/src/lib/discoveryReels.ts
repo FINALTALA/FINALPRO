@@ -39,17 +39,21 @@ interface Deck {
  * draws another one at random without repeating until the whole set has
  * passed (then a new round); «up» goes back through what she watched. A new
  * filter (another set) starts over. Lives only in this page's memory.
+ * «الحفظ وأحببته»: `startId` (the home's ?reel=) - when that reel is in this
+ * set, the deck STARTS on it instead of the newest; nothing else changes
+ * (not in the set -> the usual start, nothing said about it).
  */
-export function useReelDeck(reels: DiscoveryReel[]) {
+export function useReelDeck(reels: DiscoveryReel[], startId: string | null = null) {
   const key = reels.map((r) => r.id).join(",");
   const [deck, setDeck] = useState<Deck | null>(null);
+  const first = startId && reels.some((r) => r.id === startId) ? startId : (reels[0]?.id ?? null);
   const fresh = useCallback(
-    (): Deck => ({ key, history: reels.length ? [reels[0].id] : [], pos: 0, bag: reels.slice(1).map((r) => r.id) }),
+    (): Deck => ({ key, history: first ? [first] : [], pos: 0, bag: reels.map((r) => r.id).filter((id) => id !== first) }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
+    [key, first],
   );
   const active = deck && deck.key === key ? deck : null;
-  const currentId = active ? active.history[active.pos] : reels[0]?.id;
+  const currentId = active ? active.history[active.pos] : first;
   const current = reels.find((r) => r.id === currentId) ?? reels[0] ?? null;
 
   const next = useCallback(() => {

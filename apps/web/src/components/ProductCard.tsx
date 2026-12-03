@@ -39,9 +39,6 @@ interface ProductCardProps {
   editorial?: boolean;
   /** @deprecated the same - the one card in every list. */
   presentation?: "default" | "women";
-  favorited?: boolean;
-  favoritePending?: boolean;
-  onToggleFavorite?: (card: ComparisonCardDto) => void;
   /**
    * Where opening the card leads. "compare" (default): one store - its
    * product page; several stores - the product's comparison. "offer":
@@ -68,9 +65,6 @@ interface ProductCardProps {
  */
 export default function ProductCard({
   card,
-  favorited = false,
-  favoritePending = false,
-  onToggleFavorite,
   navigationMode = "compare",
   href,
   overlay,
@@ -126,7 +120,7 @@ export default function ProductCard({
         rating: storeOffer ? undefined : { value: typeof card.rating === "number" ? card.rating : null, count: card.rating_count ?? 0 },
         bestseller: card.bestseller ?? null,
       }}
-      favorite={onToggleFavorite && canonicalId ? { on: favorited, pending: favoritePending, toggle: () => onToggleFavorite(card) } : null}
+      favorite={null}
       overlay={overlay}
       unavailableLabel={unavailableLabel}
       reelAction={reelAction}

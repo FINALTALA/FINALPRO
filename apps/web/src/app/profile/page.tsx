@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
-import { BackIcon, HeartIcon, StoreManageIcon, UserIcon } from "@/components/Icons";
+import { BackIcon, BookmarkIcon, StoreManageIcon, UserIcon } from "@/components/Icons";
 import SafeImage from "@/components/SafeImage";
 import { ErrorBanner } from "@/components/States";
 import FavoritesPage from "@/app/account/favorites/page";
@@ -19,12 +19,6 @@ import { loginHref } from "@/lib/loginRedirect";
 interface MeDto {
   phone: string;
   display_name: string | null;
-}
-
-interface FavoriteDto {
-  id: string;
-  name_ar: string | null;
-  name_en: string | null;
 }
 
 interface FollowingStoreDto {
@@ -60,14 +54,16 @@ function ShoppingProfile() {
   const hydrated = useHydrated();
   const token = useSessionToken();
   const me = useFetch<MeDto>(token ? "/customers/me" : null, true);
-  const favorites = useFetch<FavoriteDto[]>(token ? "/favorites" : null, true);
+  // «المحفوظات»: the saved products + the saved reels (her own, private)
+  const savedProducts = useFetch<{ items: unknown[] }>(token ? "/customers/me/saved-products" : null, true);
+  const savedReels = useFetch<{ items: unknown[] }>(token ? "/customers/me/saved-reels" : null, true);
   const following = useFetch<{ items: FollowingStoreDto[] }>(
     token ? "/customers/me/following" : null,
     true,
   );
   const followingRailRef = useRef<HTMLDivElement>(null);
   const [followingNeedsScroll, setFollowingNeedsScroll] = useState(false);
-  // ?tab= is the single source of truth, so the header's «أحببته» /
+  // ?tab= is the single source of truth, so the header's «المحفوظات» /
   // «أتابعه» links always land on their tab - also when /profile is
   // already open on the other one - and a sign-in returns to it.
   const activePanel: ProfilePanel = searchParams.get("tab") === "following" ? "following" : "favorites";
@@ -80,7 +76,7 @@ function ShoppingProfile() {
   const loginRedirect = loginHref(settingsOpen ? SETTINGS_HREF : `/profile?tab=${activePanel}`);
   function setActivePanel(panel: ProfilePanel) {
     // Only ?tab= changes: the «أتابعه» feed's selection stays in the URL,
-    // so coming back from «أحببته» finds it as it was.
+    // so coming back from «المحفوظات» finds it as it was.
     const next = new URLSearchParams(searchParams.toString());
     next.set("tab", panel);
     router.replace(`/profile?${next.toString()}`, { scroll: false });
@@ -131,7 +127,7 @@ function ShoppingProfile() {
   }
 
   const displayName = me.data?.display_name?.trim() || "متسوّق";
-  const favoriteItems = favorites.data ?? [];
+  const savedCount = (savedProducts.data?.items.length ?? 0) + (savedReels.data?.items.length ?? 0);
   const followedStores = following.data?.items ?? [];
 
   return (
@@ -171,7 +167,7 @@ function ShoppingProfile() {
         <section className="shopping-profile-panel">
         <div className="shopping-profile-tabs" role="tablist" aria-label="محتوى بروفايل التسوق">
           <button type="button" role="tab" aria-selected={activePanel === "favorites"} className={activePanel === "favorites" ? "active" : ""} onClick={() => setActivePanel("favorites")}>
-            <HeartIcon /> أحببته <small>{favoriteItems.length}</small>
+            <BookmarkIcon /> المحفوظات <small>{savedCount}</small>
           </button>
           <button type="button" role="tab" aria-selected={activePanel === "following"} className={activePanel === "following" ? "active" : ""} onClick={() => setActivePanel("following")}>
             <StoreManageIcon /> أتابعه <small>{followedStores.length}</small>
@@ -185,7 +181,7 @@ function ShoppingProfile() {
           <UserSettings phone={me.data?.phone ?? null} onBack={closeSettings} headingRef={settingsHeadingRef} />
         ) : activePanel === "favorites" ? (
           <div className="shopping-profile-list" role="tabpanel">
-            <div className="shopping-profile-panel-heading shopping-profile-favorites-heading"><p>المنتجات والعروض التي حفظتها للعودة إليها.</p></div>
+            <div className="shopping-profile-panel-heading shopping-profile-favorites-heading"><p>المنتجات والريلز التي حفظتِها للعودة إليها.</p></div>
             <FavoritesPage embedded />
           </div>
         ) : activePanel === "following" ? (

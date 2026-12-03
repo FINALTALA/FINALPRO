@@ -32,22 +32,16 @@ export interface StoreOfferCardDto {
  * the product page's «نسّقي معه»): «توحيد بطاقات المنتجات» - the same card
  * as every shopping list (UnifiedProductCard), opening this store's own
  * product page. The discount keeps the existing store rule: one price - its
- * percentage and old price; a range - the plain «خصم» mark. The heart shows
- * only where favourites are wired (`onToggleFavorite`).
+ * percentage and old price; a range - the plain «خصم» mark. Saving happens
+ * from the product page, never from a card.
  */
 export default function StoreOfferCard<T extends StoreOfferCardDto>({
   slug,
   offer,
-  favorited = false,
-  busy = false,
-  onToggleFavorite,
   reelAction,
 }: {
   slug: string;
   offer: T;
-  favorited?: boolean;
-  busy?: boolean;
-  onToggleFavorite?: (offer: T) => void;
   /** «ريلز المتجر»: only when this product is in a public reel. */
   reelAction?: { label: string; onOpen: () => void };
 }) {
@@ -73,7 +67,7 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
         sizes: (offer.size_codes ?? []).map((code) =>
           sizeName(code, taxonomy?.sizes.find((s) => s.code === code)?.label ?? code, lang) ?? code),
       }}
-      favorite={offer.favorite_variant_id && onToggleFavorite ? { on: favorited, pending: busy, toggle: () => onToggleFavorite(offer) } : null}
+      favorite={null}
       reelAction={reelAction}
     />
   );

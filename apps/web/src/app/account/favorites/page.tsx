@@ -4,127 +4,81 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
-import { BellIcon } from "@/components/Icons";
-import ProductCard from "@/components/ProductCard";
-import { apiFetch, ApiError } from "@/lib/api";
+import { BellIcon, BookmarkIcon } from "@/components/Icons";
+import SafeImage from "@/components/SafeImage";
+import { ApiError, apiFetch } from "@/lib/api";
 import { clearSession } from "@/lib/session";
 import { useFetch } from "@/lib/useFetch";
 import { useHydrated, useSessionToken } from "@/lib/useSession";
-import type { ComparisonCardDto } from "@/lib/types";
 import { registerTranslations, translate } from "@/lib/i18n";
 import { useLang } from "@/lib/useLang";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { pickText } from "@/lib/localized";
 import { loginRedirectHref } from "@/lib/loginRedirect";
+import { fmt, priceRangeLabel } from "@/lib/shopText";
+import { reelHref, setReelSaved, unsaveProduct, type SavedProductDto, type SavedReelDto } from "@/lib/saves";
+import "@/components/saves/saves.css";
 
-// TB-25: the favourites page's own words (Arabic unchanged).
+// The alert settings' own words (the alerts of saved products - unchanged behaviour).
 registerTranslations({
   ar: {
     "favp.alert.PRICE_DROP": "انخفاض السعر",
     "favp.alert.BACK_IN_STOCK": "عودة المخزون",
-    "favp.alert.NEW_OFFER": "عرض جديد لمنتج مفضّل",
-    "favp.product": "منتج",
-    "favp.offer": "عرض محدد من متجر",
-    "favp.remove": "إزالة من المفضلة",
-    "favp.title": "المفضلة",
-    "favp.subtitle": "المنتجات والعروض التي حفظتِها.",
-    "favp.alerts": "تنبيهات المفضلة",
-    "favp.empty": "لا توجد عناصر في مفضلتك بعد",
-    "favp.empty_hint": "أضيفي منتجاً أو عرضاً من صفحته الخاصة.",
-    "favp.discover": "اكتشفي المنتجات",
-    "favp.products": "المنتجات المفضّلة",
-    "favp.offers": "العروض المفضّلة",
-    "favp.sets": "مجموعات المقارنة المحفوظة",
-    "favp.alerts_hint": "اختاري التنبيهات التي ترغبين باستلامها.",
+    "favp.alert.NEW_OFFER": "عرض جديد لمنتج محفوظ",
+    "favp.alerts_hint": "اختاري التنبيهات التي ترغبين باستلامها عن منتجاتك المحفوظة.",
     "favp.close": "إغلاق",
   },
   en: {
     "favp.alert.PRICE_DROP": "Price drop",
     "favp.alert.BACK_IN_STOCK": "Back in stock",
-    "favp.alert.NEW_OFFER": "New offer for a favourite product",
-    "favp.product": "Product",
-    "favp.offer": "A specific store offer",
-    "favp.remove": "Remove from favourites",
-    "favp.title": "Favourites",
-    "favp.subtitle": "The products and offers you've saved.",
-    "favp.alerts": "Favourite alerts",
-    "favp.empty": "Nothing in your favourites yet",
-    "favp.empty_hint": "Add a product or an offer from its own page.",
-    "favp.discover": "Discover products",
-    "favp.products": "Favourite products",
-    "favp.offers": "Favourite offers",
-    "favp.sets": "Saved comparison sets",
-    "favp.alerts_hint": "Choose the alerts you'd like to receive.",
+    "favp.alert.NEW_OFFER": "New offer for a saved product",
+    "favp.alerts_hint": "Choose the alerts you'd like to receive about your saved products.",
     "favp.close": "Close",
   },
 });
 
-
-interface FavoriteDto {
-  id: string;
-  target_type: "PRODUCT" | "OFFER";
-  canonical_product_id: string | null;
-  offer_variant_id: string | null;
-  name_ar: string | null;
-  name_en: string | null;
-  vendor_id: string | null;
-  created_at: string;
-}
-
 type AlertType = "PRICE_DROP" | "BACK_IN_STOCK" | "NEW_OFFER";
-
 interface PreferenceDto {
   alert_type: AlertType;
   enabled: boolean;
 }
-
-// TB-25: alert names are favp.alert.<type>.
 const ALERT_TYPES: AlertType[] = ["PRICE_DROP", "BACK_IN_STOCK", "NEW_OFFER"];
+type Tab = "products" | "reels";
 
-// Sprint 24 (FR-FAV-001/005): favorited products/offers plus the
-// per-alert-type notification toggles. STORE favoriting stays exactly
-// "أتابعه" (/following) - never duplicated here. Lives under
-// /account/favorites (not a top-level /favorites) by explicit product-
-// owner request, matching this page's own reachability from the
-// /account hub-grid.
+/**
+ * «الحفظ وأحببته» (2026-11-30): «المحفوظات» (was «المفضلة» / «أحببته») -
+ * two tabs: the saved products (saved from their product pages; the older
+ * favourites are shown here as saved, nothing lost) and the saved reels.
+ * Every item can be unsaved here. A sold-out product stays, «نفدت الكمية»,
+ * leading to its page (the restock alert is there). A saved reel that is not
+ * public any more is not shown - only how many are unavailable now.
+ * Private to the shopper (every read is her own session's).
+ */
 export default function FavoritesPage({ embedded = false }: { embedded?: boolean }) {
   const lang = useLang();
   const t = (key: string) => translate(lang, key);
   const router = useRouter();
   const hydrated = useHydrated();
   const token = useSessionToken();
-  const favorites = useFetch<FavoriteDto[]>(token ? "/favorites" : null, true);
-  const preferences = useFetch<PreferenceDto[]>(
-    token ? "/customers/me/notification-preferences" : null,
-    true,
-  );
-  const [removedIds, setRemovedIds] = useState<Set<string>>(new Set());
-  // Sprint 24 review fix: never mirror fetched data into local state
-  // via an effect (react-hooks/set-state-in-effect) - `overrides` holds
-  // ONLY the alert types the customer has toggled THIS session; the
-  // rendered value for any other type is simply the server's own
-  // answer, computed inline below (same "fetched data + a small
-  // optimistic delta, no sync effect" shape account/page.tsx's own
-  // address list already uses).
+  const [tab, setTab] = useState<Tab>("products");
+  const products = useFetch<{ items: SavedProductDto[] }>(token ? "/customers/me/saved-products" : null, true);
+  const reels = useFetch<{ items: SavedReelDto[]; unavailable_count: number }>(token ? "/customers/me/saved-reels" : null, true);
+  const preferences = useFetch<PreferenceDto[]>(token ? "/customers/me/notification-preferences" : null, true);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [removeError, setRemoveError] = useState<unknown>(null);
   const [overrides, setOverrides] = useState<Partial<Record<AlertType, boolean>>>({});
   const [savingAlert, setSavingAlert] = useState<AlertType | null>(null);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
-  // TB-4: the real product cards, remembered with the set of products they
-  // were fetched for - a different set simply isn't shown until its own
-  // fetch lands, so nothing is reset inside the effect.
-  const [loadedCards, setLoadedCards] = useState<{ key: string; cards: Record<string, ComparisonCardDto> }>({ key: "", cards: {} });
 
   useEffect(() => {
-    if (favorites.status === 401 || preferences.status === 401) {
+    if (products.status === 401 || reels.status === 401 || preferences.status === 401) {
       clearSession();
       router.replace(loginRedirectHref());
     }
-  }, [favorites.status, preferences.status, router]);
+  }, [products.status, reels.status, preferences.status, router]);
 
   useEffect(() => {
-    if (hydrated && !token) {
-      router.replace(loginRedirectHref());
-    }
+    if (hydrated && !token) router.replace(loginRedirectHref());
   }, [hydrated, token, router]);
 
   useEffect(() => {
@@ -136,42 +90,6 @@ export default function FavoritesPage({ embedded = false }: { embedded?: boolean
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [preferencesOpen]);
 
-  const localPrefs: Record<AlertType, boolean> | null = preferences.data
-    ? (() => {
-        const next: Record<AlertType, boolean> = {
-          PRICE_DROP: true,
-          BACK_IN_STOCK: true,
-          NEW_OFFER: true,
-        };
-        for (const p of preferences.data!) next[p.alert_type] = p.enabled;
-        return { ...next, ...overrides };
-      })()
-    : null;
-
-  const items = (favorites.data ?? []).filter((f) => !removedIds.has(f.id));
-  const products = items.filter((f) => f.target_type === "PRODUCT");
-  const offers = items.filter((f) => f.target_type === "OFFER");
-
-  // Every favourite's product (a removed one is already filtered out of
-  // `items`, so removing doesn't refetch the rest).
-  const cardKey = [...new Set((favorites.data ?? []).flatMap((favorite) => favorite.canonical_product_id ? [favorite.canonical_product_id] : []))].join(",");
-  useEffect(() => {
-    if (!cardKey) return;
-    let cancelled = false;
-    Promise.all(cardKey.split(",").map(async (id) => {
-      try {
-        return [id, await apiFetch<ComparisonCardDto>(`/canonical-products/${id}/comparison-card`)] as const;
-      } catch {
-        return null;
-      }
-    })).then((rows) => {
-      if (cancelled) return;
-      setLoadedCards({ key: cardKey, cards: Object.fromEntries(rows.filter((row): row is readonly [string, ComparisonCardDto] => row !== null)) });
-    });
-    return () => { cancelled = true; };
-  }, [cardKey]);
-  const favoriteCards = loadedCards.key === cardKey ? loadedCards.cards : {};
-
   if (!hydrated || !token) {
     return (
       <div className="page-shell">
@@ -180,12 +98,28 @@ export default function FavoritesPage({ embedded = false }: { embedded?: boolean
     );
   }
 
-  async function removeFavorite(id: string) {
-    setRemovedIds((prev) => new Set(prev).add(id));
+  const localPrefs: Record<AlertType, boolean> | null = preferences.data
+    ? (() => {
+        const next: Record<AlertType, boolean> = { PRICE_DROP: true, BACK_IN_STOCK: true, NEW_OFFER: true };
+        for (const p of preferences.data!) next[p.alert_type] = p.enabled;
+        return { ...next, ...overrides };
+      })()
+    : null;
+  const productItems = (products.data?.items ?? []).filter((p) => !removed.has(p.save_id));
+  const reelItems = (reels.data?.items ?? []).filter((r) => !removed.has(r.save_id));
+
+  async function remove(saveId: string, run: () => Promise<unknown>) {
+    setRemoved((prev) => new Set(prev).add(saveId));
+    setRemoveError(null);
     try {
-      await apiFetch(`/favorites/${id}`, { method: "DELETE" });
-    } catch {
-      // Non-critical - worst case the item reappears on next load.
+      await run();
+    } catch (err) {
+      setRemoved((prev) => {
+        const next = new Set(prev);
+        next.delete(saveId);
+        return next;
+      });
+      setRemoveError(err);
     }
   }
 
@@ -195,12 +129,8 @@ export default function FavoritesPage({ embedded = false }: { embedded?: boolean
     setOverrides((prev) => ({ ...prev, [alertType]: next }));
     setSavingAlert(alertType);
     try {
-      await apiFetch("/customers/me/notification-preferences", {
-        method: "PATCH",
-        body: { alert_type: alertType, enabled: next },
-      });
+      await apiFetch("/customers/me/notification-preferences", { method: "PATCH", body: { alert_type: alertType, enabled: next } });
     } catch (err) {
-      // Revert on failure.
       setOverrides((prev) => ({ ...prev, [alertType]: !next }));
       if (!(err instanceof ApiError)) throw err;
     } finally {
@@ -208,120 +138,104 @@ export default function FavoritesPage({ embedded = false }: { embedded?: boolean
     }
   }
 
-  function hrefFor(f: FavoriteDto): string {
-    if (f.target_type === "PRODUCT" && f.canonical_product_id) {
-      return `/compare/${f.canonical_product_id}`;
-    }
-    return "/discovery";
-  }
-
-  function card(f: FavoriteDto) {
-    const productCard = f.canonical_product_id ? favoriteCards[f.canonical_product_id] : null;
-    if (productCard) {
-      return (
-        <ProductCard
-          key={f.id}
-          card={productCard}
-          presentation="women"
-          favorited
-          onToggleFavorite={() => removeFavorite(f.id)}
-        />
-      );
-    }
+  function productItem(p: SavedProductDto) {
+    const name = pickText(lang, p.name_en, p.name_ar);
+    const soldOut = p.availability === "sold_out";
     return (
-      <div key={f.id} className="card" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <Link href={hrefFor(f)} style={{ textDecoration: "none", color: "inherit" }}>
-          <strong>{pickText(lang, f.name_en, f.name_ar) || t("favp.product")}</strong>
+      <article key={p.save_id} className={`saved-item${soldOut ? " is-sold-out" : ""}`} data-testid="saved-product">
+        <Link href={p.href} className="saved-item-media" aria-label={name}>
+          {p.image_url ? <SafeImage src={p.image_url} alt={name} loading="lazy" /> : <span className="product-card-noimage">{t("shop.no_image")}</span>}
+          {soldOut && <span className="saved-item-badge">{t("saves.sold_out")}</span>}
         </Link>
-        <span className="muted" style={{ fontSize: 13 }}>
-          {f.target_type === "PRODUCT" ? t("favp.product") : t("favp.offer")}
-        </span>
-        <button className="button-link" onClick={() => removeFavorite(f.id)}>
-          {t("favp.remove")}
+        <button type="button" className="saved-item-remove" aria-label={`${t("saves.remove")}: ${name}`} title={t("saves.remove")}
+          onClick={() => void remove(p.save_id, () => unsaveProduct(p.save_id))} data-testid="saved-product-remove">
+          <BookmarkIcon />
         </button>
-      </div>
+        <Link href={p.href} className="saved-item-name">{name}</Link>
+        <div className="saved-item-meta">
+          {soldOut ? <span title={t("saves.sold_out_hint")}>{t("saves.sold_out_hint")}</span>
+            : p.min_price ? <b>{priceRangeLabel(lang, p.min_price, p.max_price)}</b> : <span />}
+          <span>{p.store_count > 1 ? fmt(t("saves.in_n_stores"), { n: p.store_count }) : p.vendor_name}</span>
+        </div>
+      </article>
     );
   }
 
-  const loading = favorites.loading;
-  const noFavorites = !loading && items.length === 0;
+  function reelItem(r: SavedReelDto) {
+    const href = reelHref(r.vendor_slug, r.reel_id);
+    const label = fmt(t("saves.reel_of"), { store: r.vendor_name });
+    return (
+      <article key={r.save_id} className="saved-item" data-testid="saved-reel">
+        <Link href={href} className="saved-item-media is-reel" aria-label={`${t("saves.watch")} - ${label}`}>
+          {r.poster_url && <SafeImage src={r.poster_url} alt="" loading="lazy" />}
+          <span className="saved-item-play" aria-hidden="true">▶</span>
+        </Link>
+        <button type="button" className="saved-item-remove" aria-label={`${t("saves.remove")}: ${label}`} title={t("saves.remove")}
+          onClick={() => void remove(r.save_id, () => setReelSaved(r.reel_id, false))} data-testid="saved-reel-remove">
+          <BookmarkIcon />
+        </button>
+        <Link href={href} className="saved-item-name">{label}</Link>
+      </article>
+    );
+  }
 
+  const shownError = tab === "products" ? products : reels;
   return (
     <div className={`favorites-page page-shell${embedded ? " favorites-page-embedded" : ""}`}>
       <div className="wide-shell">
         <div className={`favorites-page-heading${embedded ? " favorites-page-embedded-heading" : ""}`}>
           {!embedded && <div>
-            <h1 className="page-title">{t("favp.title")}</h1>
-            <p className="page-subtitle">{t("favp.subtitle")}</p>
+            <h1 className="page-title">{t("saves.title")}</h1>
+            <p className="page-subtitle">{t("saves.subtitle")}</p>
           </div>}
-          <button
-            type="button"
-            className="favorites-alerts-button"
-            onClick={() => setPreferencesOpen(true)}
-            aria-haspopup="dialog"
-            aria-label={t("favp.alerts")}
-            title={t("favp.alerts")}
-          >
-            {embedded ? <BellIcon /> : t("favp.alerts")}
+          <button type="button" className="favorites-alerts-button" onClick={() => setPreferencesOpen(true)}
+            aria-haspopup="dialog" aria-label={t("saves.alerts")} title={t("saves.alerts")}>
+            {embedded ? <BellIcon /> : t("saves.alerts")}
           </button>
         </div>
 
-        {favorites.error && favorites.status !== 401 && (
-          <ErrorBanner message={apiErrorMessage(favorites.apiError, lang)} />
-        )}
+        <div className="saves-tabs" role="tablist" aria-label={t("saves.title")}>
+          {(["products", "reels"] as const).map((k) => (
+            <button key={k} type="button" role="tab" id={`saves-tab-${k}`} aria-controls={`saves-panel-${k}`} aria-selected={tab === k}
+              className="saves-tab" onClick={() => setTab(k)} data-testid={`saves-tab-${k}`}>
+              {t(`saves.tab.${k}`)} <small>{k === "products" ? productItems.length : reelItems.length}</small>
+            </button>
+          ))}
+        </div>
 
-        {loading && <SkeletonGrid count={4} />}
+        {shownError.error && shownError.status !== 401 && <ErrorBanner message={apiErrorMessage(shownError.apiError, lang)} />}
+        {removeError ? <ErrorBanner message={apiErrorMessage(removeError, lang)} /> : null}
 
-        {noFavorites && (
-          <EmptyState
-            title={t("favp.empty")}
-            message={t("favp.empty_hint")}
-            actionHref="/discovery"
-            actionLabel={t("favp.discover")}
-          />
-        )}
-
-        {products.length > 0 && (
-          <>
-            <div className="section-heading">
-              <h2>{t("favp.products")}</h2>
-            </div>
-            <div className="product-grid">{products.map(card)}</div>
-          </>
-        )}
-
-        {offers.length > 0 && (
-          <>
-            <div className="section-heading">
-              <h2>{t("favp.offers")}</h2>
-            </div>
-            <div className="product-grid">{offers.map(card)}</div>
-          </>
-        )}
+        <section id={`saves-panel-${tab}`} role="tabpanel" aria-labelledby={`saves-tab-${tab}`}>
+          {tab === "products" ? (
+            products.loading ? <SkeletonGrid count={4} />
+              : productItems.length === 0 ? (
+                <EmptyState title={t("saves.empty_products")} message={t("saves.empty_products_hint")} actionHref="/discovery" actionLabel={t("saves.discover")} />
+              ) : <div className="saves-grid">{productItems.map(productItem)}</div>
+          ) : (
+            <>
+              {(reels.data?.unavailable_count ?? 0) > 0 && (
+                <p className="saves-note" role="status">{fmt(t("saves.unavailable_reels"), { n: reels.data!.unavailable_count })}</p>
+              )}
+              {reels.loading ? <SkeletonGrid count={4} />
+                : reelItems.length === 0 ? <EmptyState title={t("saves.empty_reels")} message={t("saves.empty_reels_hint")} />
+                  : <div className="saves-grid">{reelItems.map(reelItem)}</div>}
+            </>
+          )}
+        </section>
 
         <div style={{ marginTop: 20 }}>
-          <Link href="/compare/sets" className="button-link">
-            {t("favp.sets")}
-          </Link>
+          <Link href="/compare/sets" className="button-link">{t("saves.sets")}</Link>
         </div>
       </div>
 
       {preferencesOpen && (
-        <div
-          className="favorites-alerts-overlay"
-          role="presentation"
-          onMouseDown={() => setPreferencesOpen(false)}
-        >
-          <section
-            className="favorites-alerts-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="favorites-alerts-title"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
+        <div className="favorites-alerts-overlay" role="presentation" onMouseDown={() => setPreferencesOpen(false)}>
+          <section className="favorites-alerts-dialog" role="dialog" aria-modal="true" aria-labelledby="favorites-alerts-title"
+            onMouseDown={(event) => event.stopPropagation()}>
             <div className="favorites-alerts-dialog-heading">
               <div>
-                <h2 id="favorites-alerts-title">{t("favp.alerts")}</h2>
+                <h2 id="favorites-alerts-title">{t("saves.alerts")}</h2>
                 <p>{t("favp.alerts_hint")}</p>
               </div>
               <button type="button" onClick={() => setPreferencesOpen(false)} aria-label={t("favp.close")}>×</button>
@@ -330,12 +244,7 @@ export default function FavoritesPage({ embedded = false }: { embedded?: boolean
               <div className="favorites-alert-options">
                 {ALERT_TYPES.map((alertType) => (
                   <label key={alertType}>
-                    <input
-                      type="checkbox"
-                      checked={localPrefs[alertType]}
-                      disabled={savingAlert === alertType}
-                      onChange={() => toggleAlert(alertType)}
-                    />
+                    <input type="checkbox" checked={localPrefs[alertType]} disabled={savingAlert === alertType} onChange={() => toggleAlert(alertType)} />
                     <span>{t(`favp.alert.${alertType}`)}</span>
                   </label>
                 ))}

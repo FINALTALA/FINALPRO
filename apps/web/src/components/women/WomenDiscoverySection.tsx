@@ -51,10 +51,6 @@ interface WomenDiscoverySectionProps {
   filterOptions: ListingFilterOptions;
   sidebarOpen: boolean;
   setSidebarOpen: Dispatch<SetStateAction<boolean>>;
-  favoriteIds: ReadonlySet<string>;
-  favoritePendingIds: ReadonlySet<string>;
-  favoritesLoading: boolean;
-  onToggleFavorite: (card: ComparisonCardDto) => void;
   /** PD-5.3: offer the «الأكثر مبيعاً» sort (the feature flag is on). */
   bestsellerEnabled?: boolean;
   /** TB-25: which listing this is (its accessible name). */
@@ -80,7 +76,6 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
   const {
     items, total, status, hasMore, error, onLoadMore, onRetry, allCount, categories,
     filters, setFilters, filterOptions, sidebarOpen, setSidebarOpen,
-    favoriteIds, favoritePendingIds, favoritesLoading, onToggleFavorite,
     bestsellerEnabled = false,
     audience = "WOMEN",
   } = props;
@@ -381,9 +376,6 @@ export default function WomenDiscoverySection(props: WomenDiscoverySectionProps)
                     key={cardKey(card)}
                     card={card}
                     presentation="women"
-                    favorited={favoriteIds.has(card.canonical_product_id ?? "")}
-                    favoritePending={favoritesLoading || favoritePendingIds.has(card.canonical_product_id ?? "")}
-                    onToggleFavorite={onToggleFavorite}
                   />
                 ))}
               </Reveal>

@@ -20,13 +20,11 @@ import {
 } from "@/lib/followingFeed";
 import { clearSession } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { loginHref } from "@/lib/loginRedirect";
 
 const PAGE_SIZE = 24;
 const SEARCH_DEBOUNCE_MS = 350;
-const RETURN_PATH = "/profile?tab=following";
 
 const DEPARTMENTS: { id: FeedDepartment; label: string }[] = [
   { id: "ALL", label: "الكل" },
@@ -92,7 +90,6 @@ export default function FollowingFeed({ storesKey }: { storesKey: string }) {
   const token = useSessionToken();
   const taxonomy = useTaxonomy();
   const state = parseFeedState(new URLSearchParams(searchParams.toString()));
-  const favorites = useProductFavorites(RETURN_PATH);
 
   const [searchDraft, setSearchDraft] = useState(state.q);
   const [searchOpen, setSearchOpen] = useState(Boolean(state.q));
@@ -329,14 +326,10 @@ export default function FollowingFeed({ storesKey }: { storesKey: string }) {
               key={cardKey(card)}
               card={card}
               presentation="women"
-              favorited={favorites.favoriteIds.has(card.canonical_product_id ?? "")}
-              favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id ?? "")}
-              onToggleFavorite={favorites.onToggleFavorite}
             />
           ))}
         </div>
       )}
-      {favorites.favoriteError && <p className="following-feed-error" role="alert">{favorites.favoriteError}</p>}
       {current?.data.next_cursor && (
         <div className="following-feed-more">
           <button type="button" onClick={loadMore} disabled={loadingMore}>

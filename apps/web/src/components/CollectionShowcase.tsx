@@ -3,7 +3,6 @@
 import Link from "next/link";
 import ProductCard, { cardKey } from "@/components/ProductCard";
 import { collectionDescription, collectionTitle, PublicCollection } from "@/lib/publicCollections";
-import type { ComparisonCardDto } from "@/lib/types";
 import { useFetch } from "@/lib/useFetch";
 import { useLang } from "@/lib/useLang";
 
@@ -19,19 +18,11 @@ export default function CollectionShowcase({
   placement,
   audience,
   presentation = "default",
-  favoriteIds,
-  favoritePendingIds,
-  favoritesLoading,
-  onToggleFavorite,
 }: {
   placement: "HOME" | "AUDIENCE";
   audience?: "WOMEN" | "MEN" | "KIDS";
   /** The card style of the page it sits on (the department pages use "women"). */
   presentation?: "default" | "women";
-  favoriteIds?: ReadonlySet<string>;
-  favoritePendingIds?: ReadonlySet<string>;
-  favoritesLoading?: boolean;
-  onToggleFavorite?: (card: ComparisonCardDto) => void;
 }) {
   const lang = useLang();
   const query = `/collections?placement=${placement}${audience ? `&audience=${audience}` : ""}`;
@@ -61,9 +52,6 @@ export default function CollectionShowcase({
                   card={card}
                   presentation={presentation}
                   editorial={presentation === "default"}
-                  favorited={favoriteIds?.has(card.canonical_product_id ?? "") ?? false}
-                  favoritePending={favoritesLoading || (favoritePendingIds?.has(card.canonical_product_id ?? "") ?? false)}
-                  onToggleFavorite={onToggleFavorite}
                 />
               ))}
             </div>

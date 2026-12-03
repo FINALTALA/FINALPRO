@@ -9,7 +9,6 @@ import { apiFetch } from "@/lib/api";
 import { registerTranslations } from "@/lib/i18n";
 import type { ComparisonCardDto } from "@/lib/types";
 import { useLang, useT } from "@/lib/useLang";
-import { useProductFavorites } from "@/lib/useProductFavorites";
 import { useSessionToken } from "@/lib/useSession";
 import { CURATED_PIECES, type CuratedPiece } from "./curatedPieces";
 import { FOLLOWING_DEMO_PIECES } from "./followingDemo";
@@ -210,7 +209,6 @@ export default function HomeProducts() {
   const lang = useLang();
   const t = useT();
   const token = useSessionToken();
-  const favorites = useProductFavorites("/");
   // The tab the visitor picked; until then the preview link (/?yourvia=demo)
   // opens on "Following", every other visit on «الكل» (real products).
   const demoPreview = useDemoPreview();
@@ -344,9 +342,6 @@ export default function HomeProducts() {
         <ProductCard
           card={card}
           presentation="women"
-          favorited={favorites.favoriteIds.has(card.canonical_product_id ?? "")}
-          favoritePending={favorites.favoritesLoading || favorites.favoritePendingIds.has(card.canonical_product_id ?? "")}
-          onToggleFavorite={favorites.onToggleFavorite}
           reelAction={action}
         />
       </div>

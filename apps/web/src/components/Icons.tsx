@@ -81,6 +81,12 @@ export const PencilIcon = () => (
     <path d="m14.5 5.7 3.8 3.8" />
   </Icon>
 );
+/** «الحفظ وأحببته»: 🔖 «حفظ» (filled when saved - the caller sets `fill`). */
+export const BookmarkIcon = () => (
+  <Icon>
+    <path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-3.8L6 20V5.5a1 1 0 0 1 1-1z" />
+  </Icon>
+);
 export const BellIcon = () => (
   <Icon>
     <path d="M6 10.5a6 6 0 1 1 12 0c0 3 1 4.8 1.8 5.8H4.2C5 15.3 6 13.5 6 10.5z" />

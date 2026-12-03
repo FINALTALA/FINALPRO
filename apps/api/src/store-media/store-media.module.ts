@@ -9,6 +9,7 @@ import { ContentReportsService } from './content-reports.service';
 import { CustomerMediaController } from './customer-media.controller';
 import { DiscoveryReelsController } from './discovery-reels.controller';
 import { DiscoveryReelsService } from './discovery-reels.service';
+import { ReelSavesService } from './reel-saves.service';
 import { ReelsController } from './reels.controller';
 import { ReelsService } from './reels.service';
 import { StoreMediaProducts } from './store-media-products';
@@ -43,6 +44,7 @@ import { StoriesService } from './stories.service';
     ContentReactionsService,
     ContentReportsService,
     DiscoveryReelsService,
+    ReelSavesService,
   ],
 })
 export class StoreMediaModule {}

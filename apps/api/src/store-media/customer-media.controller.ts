@@ -22,6 +22,7 @@ import {
 import { ContentReactionsService } from './content-reactions.service';
 import { ContentReportsService } from './content-reports.service';
 import { CreateContentReportDto, SetReactionDto } from './dto/content.dto';
+import { ReelSavesService } from './reel-saves.service';
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const ids = (raw: string | undefined) =>
@@ -43,15 +44,46 @@ export class CustomerMediaController {
   constructor(
     private readonly reactions: ContentReactionsService,
     private readonly reports: ContentReportsService,
+    private readonly reelSaves: ReelSavesService,
   ) {}
 
+  /** Her own reactions - and («الحفظ وأحببته») which of these reels she saved. */
   @Get('content-reactions')
-  mine(
+  async mine(
     @CurrentUser() user: AuthenticatedUser,
     @Query('reels') reels: string | undefined,
     @Query('stories') stories: string | undefined,
   ) {
-    return this.reactions.mine(user.id, ids(reels), ids(stories));
+    const reelIds = ids(reels);
+    return {
+      ...(await this.reactions.mine(user.id, reelIds, ids(stories))),
+      saved_reels: await this.reelSaves.savedAmong(user.id, reelIds),
+    };
+  }
+
+  /** «الحفظ وأحببته»: 🔖 save a public reel to watch again (private to her). */
+  @Put('reels/:reelId/save')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  saveReel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('reelId', ParseUUIDPipe) reelId: string,
+  ) {
+    return this.reelSaves.save(user.id, reelId);
+  }
+
+  @Delete('reels/:reelId/save')
+  @HttpCode(200)
+  unsaveReel(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('reelId', ParseUUIDPipe) reelId: string,
+  ) {
+    return this.reelSaves.unsave(user.id, reelId);
+  }
+
+  /** «الريلز المحفوظة»: her saved reels that are public now. */
+  @Get('saved-reels')
+  savedReels(@CurrentUser() user: AuthenticatedUser) {
+    return this.reelSaves.list(user.id);
   }
 
   @Put('reels/:reelId/reaction')
