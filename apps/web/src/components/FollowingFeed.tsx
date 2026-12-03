@@ -25,6 +25,7 @@ import { loginHref } from "@/lib/loginRedirect";
 
 const PAGE_SIZE = 24;
 const SEARCH_DEBOUNCE_MS = 350;
+const RETURN_PATH = "/profile?tab=following";
 
 const DEPARTMENTS: { id: FeedDepartment; label: string }[] = [
   { id: "ALL", label: "الكل" },
