@@ -24,6 +24,8 @@ import { BranchOrderHistoryService } from './branch-order-history.service';
  * يصل» reason, the cancellation reason, every actor's name); an employee
  * the operational one (the amount to collect, never the original total).
  * No store DTO here carries the pickup code - it is only ever checked.
+ * A DELIVERY order's address is in ONE order's details only (never the
+ * list), audited on each showing.
  */
 @Controller('vendors/:vendorId/branches/:branchId/order-queue')
 @UseGuards(SessionAuthGuard, VendorMembershipGuard)
@@ -77,6 +79,7 @@ export class BranchOrderQueueController {
       branchId,
       branchOrderId,
       this.viewer(req, user),
+      req.correlationId,
     );
   }
 

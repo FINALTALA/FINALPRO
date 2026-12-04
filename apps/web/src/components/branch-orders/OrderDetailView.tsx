@@ -648,6 +648,33 @@ export default function OrderDetailView({
                 <a href={`tel:${order.customer.phone}`} dir="ltr" className="bo-link">{order.customer.phone}</a>
               </dd>
             </div>
+            {/* «عنوان التوصيل»: delivery orders only, in this panel only */}
+            {order.delivery_address && (
+              <div data-testid="bo-delivery-address">
+                <dt>{t("bo.address")}</dt>
+                <dd>
+                  {order.delivery_address.label && <div dir="auto">{order.delivery_address.label}</div>}
+                  {order.delivery_address.landmark_note && (
+                    <div dir="auto">
+                      {t("bo.address_landmark")}: {order.delivery_address.landmark_note}
+                    </div>
+                  )}
+                  <div>
+                    <a href={`tel:${order.delivery_address.phone_number_1}`} dir="ltr" className="bo-link">{order.delivery_address.phone_number_1}</a>
+                  </div>
+                  {order.delivery_address.phone_number_2 && (
+                    <div>
+                      {t("bo.address_phone2")}:{" "}
+                      <a href={`tel:${order.delivery_address.phone_number_2}`} dir="ltr" className="bo-link">{order.delivery_address.phone_number_2}</a>
+                    </div>
+                  )}
+                  <div className="bo-muted">
+                    {t("bo.address_coords")}: <span dir="ltr">{order.delivery_address.lat.toFixed(5)}, {order.delivery_address.lng.toFixed(5)}</span>
+                  </div>
+                  <div className="bo-muted">{t("bo.address_private")}</div>
+                </dd>
+              </div>
+            )}
             <div>
               <dt>{t("bo.payment")}</dt>
               <dd>{order.payment.method === "COD" ? t("bo.pay.cod") : t("bo.pay.online")}</dd>

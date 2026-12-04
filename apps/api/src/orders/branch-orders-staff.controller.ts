@@ -62,6 +62,7 @@ import {
   assertNotOwnBranchOrder,
   auditSelfFulfilment,
 } from '../common/self-decision.util';
+import { pickupCodeMatches } from './pickup-code.util';
 
 interface BranchOrderRow {
   id: string;
@@ -936,7 +937,7 @@ export class BranchOrdersStaffController {
             HttpStatus.TOO_MANY_REQUESTS,
           );
         }
-        if (!order.pickupCode || order.pickupCode !== dto.pickup_code) {
+        if (!pickupCodeMatches(order.pickupCode, dto.pickup_code)) {
           // recorded OUTSIDE this transaction (it is rolled back) - see below
           throw new WrongPickupCode();
         }

@@ -88,7 +88,11 @@ export type NotificationType =
   // «إدارة طلبات الفرع v2» phase 2: to the customer - her pickup order is
   // ready / her delivery order was sent (the order id only, never a code).
   | "READY_FOR_PICKUP"
-  | "ORDER_SENT";
+  | "ORDER_SENT"
+  // «تأكيد الطلب» (2026-12-04): to the shopper - her order was received; to
+  // the store owner - a new order in one of her branches (ids only)
+  | "ORDER_PLACED"
+  | "NEW_ORDER_FOR_OWNER";
 
 type Words = { ar: string; en: string };
 
@@ -104,6 +108,8 @@ export const NOTIFICATION_TITLES: Record<NotificationType, Words> = {
   VENDOR_SUSPENDED: { ar: "تم تعليق متجرك", en: "Your store was suspended" },
   VENDOR_REACTIVATED: { ar: "تمت إعادة تفعيل متجرك", en: "Your store was reactivated" },
   NEW_ORDER_FOR_EMPLOYEE: { ar: "طلب جديد في فرعك", en: "New order at your branch" },
+  NEW_ORDER_FOR_OWNER: { ar: "طلب جديد في متجرك", en: "New order in your store" },
+  ORDER_PLACED: { ar: "تم استلام طلبك", en: "We received your order" },
   LOW_STOCK_AFTER_RESERVE: { ar: "المخزون منخفض على أحد المنتجات", en: "Low stock on a product" },
   FOLLOWED_STORE_NEW_PRODUCT: { ar: "منتج جديد من متجر تتابعينه", en: "New product from a store you follow" },
   FOLLOWED_STORE_NEW_PRODUCTS: { ar: "منتجات جديدة من متجر تتابعينه", en: "New products from a store you follow" },
@@ -392,7 +398,11 @@ export function notificationHref(
     case "NOT_RECEIVED_REPORTED":
       return branchOrders ?? (n.vendor_id ? `/vendor/${n.vendor_id}/orders${orderParam}` : "/orders");
     case "NEW_ORDER_FOR_EMPLOYEE":
-      return branchOrders ?? "/account";
+    case "NEW_ORDER_FOR_OWNER":
+      return branchOrders ?? (n.vendor_id ? `/vendor/${n.vendor_id}/orders${orderParam}` : "/account");
+    // «تأكيد الطلب»: her orders, on that order
+    case "ORDER_PLACED":
+      return n.target_id ? `/cart?tab=orders&order=${encodeURIComponent(n.target_id)}` : "/cart?tab=orders";
     case "VENDOR_SUSPENDED":
     case "VENDOR_REACTIVATED":
       return n.vendor_id ? `/vendor/${n.vendor_id}` : "/account";

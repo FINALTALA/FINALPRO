@@ -3,12 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { resolveDeliveryFee } from '../checkout/checkout.service';
 import {
-  generatePickupCode,
-  isUniqueViolation,
-  PICKUP_CODE_MAX_ATTEMPTS,
-  resolveDeliveryFee,
-} from '../checkout/checkout.service';
+  deliveryAddressCopy,
+  NO_DELIVERY_ADDRESS,
+} from './delivery-address-copy';
 import {
   normalizeMinimumOrderValue,
   resolveDeliveryMinimumOrderValue,
@@ -96,8 +95,14 @@ export class BranchOrderAddressChangeService {
         customerId: string;
         archivedAt: Date | null;
         zone: string | null;
+        label: string | null;
+        lat: number;
+        lng: number;
+        landmarkNote: string | null;
+        phoneNumber1: string;
+        phoneNumber2: string | null;
       }[]
-    >`SELECT id, "customerId", "archivedAt", zone FROM addresses WHERE id = ${newAddressId} FOR UPDATE`;
+    >`SELECT id, "customerId", "archivedAt", zone, label, lat, lng, "landmarkNote", "phoneNumber1", "phoneNumber2" FROM addresses WHERE id = ${newAddressId} FOR UPDATE`;
     const lockedAddress = lockedRows[0];
     if (
       !lockedAddress ||
@@ -154,9 +159,18 @@ export class BranchOrderAddressChangeService {
 
     // The branch itself is NEVER changed here - PDR-029's own "the
     // original branch is retained if still able to fulfil."
+    // «عنوان التوصيل»: the order's own copy is replaced with the new address
+    // as it is now (checked above: zone served, same fee, minimum met; the
+    // window and the branch stay)
     await tx.branchOrder.update({
       where: { id: order.id },
-      data: { addressId: newAddressId },
+      data: {
+        addressId: newAddressId,
+        ...deliveryAddressCopy({
+          ...lockedAddress,
+          zone: lockedAddress.zone as DeliveryZoneRegion,
+        }),
+      },
     });
     await this.auditLog.record(
       {
@@ -179,9 +193,9 @@ export class BranchOrderAddressChangeService {
    * which alone frees the capacity count - see
    * BranchOrderRescheduleService's own comment for why: it counts
    * non-terminal BranchOrder rows on that (window, date) pair, and
-   * this order simply stops being one of them), issues a fresh
-   * pickup code (same bounded-retry-on-collision loop checkout's own
-   * confirm() uses), and refunds the delivery fee via the ledger -
+   * this order simply stops being one of them), drops the order's
+   * address copy («رمز استلام آمن»: no pickup code here - it is issued
+   * when the order is marked ready, like any pickup order), and refunds the delivery fee via the ledger -
    * ONLINE as a real BranchOrderRefund row (same shape
    * cancelWholeOrder() already writes for its own delivery-fee
    * refund); COD as the SAME reason/row (new write-path - cancellation
@@ -205,35 +219,17 @@ export class BranchOrderAddressChangeService {
       });
     }
 
-    let updated;
-    for (let attempt = 0; attempt < PICKUP_CODE_MAX_ATTEMPTS; attempt++) {
-      await tx.$executeRaw`SAVEPOINT pickup_conversion_attempt`;
-      try {
-        updated = await tx.branchOrder.update({
-          where: { id: order.id },
-          data: {
-            fulfilmentMethod: 'PICKUP',
-            addressId: null,
-            deliveryWindowId: null,
-            scheduledDate: null,
-            pickupCode: generatePickupCode(),
-          },
-        });
-        await tx.$executeRaw`RELEASE SAVEPOINT pickup_conversion_attempt`;
-        break;
-      } catch (err) {
-        await tx.$executeRaw`ROLLBACK TO SAVEPOINT pickup_conversion_attempt`;
-        if (isUniqueViolation(err) && attempt < PICKUP_CODE_MAX_ATTEMPTS - 1) {
-          continue;
-        }
-        throw err;
-      }
-    }
-    if (!updated) {
-      throw new Error(
-        'unreachable: pickup code retry loop exhausted without returning or throwing',
-      );
-    }
+    const updated = await tx.branchOrder.update({
+      where: { id: order.id },
+      data: {
+        fulfilmentMethod: 'PICKUP',
+        addressId: null,
+        deliveryWindowId: null,
+        scheduledDate: null,
+        pickupCode: null,
+        ...NO_DELIVERY_ADDRESS,
+      },
+    });
 
     if (order.deliveryFee !== null && Number(order.deliveryFee) > 0) {
       const isOnline = order.paymentMethod === 'ONLINE';
@@ -261,9 +257,8 @@ export class BranchOrderAddressChangeService {
         action: 'branch_order.converted_to_pickup',
         entityType: 'BranchOrder',
         entityId: order.id,
-        // 2026-11-22: the audit log never keeps the raw pickup code (only
-        // that one was issued) - the code is the shopper's alone.
-        afterState: { pickup_code_issued: updated.pickupCode !== null },
+        // the code is issued when the order is marked ready (never here)
+        afterState: { pickup_code_issued: false },
       },
       tx,
     );

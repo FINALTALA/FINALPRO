@@ -82,6 +82,7 @@ registerTranslations({
     "ord.address": "عنوان التوصيل: {label}",
     "ord.no_label": "بدون تسمية",
     "ord.pickup_code": "رمز الاستلام: {code}",
+    "ord.pickup_code_later": "سيظهر رمز الاستلام هنا عندما يصبح طلبكِ جاهزاً في الفرع.",
     "ord.subtotal": "المجموع الفرعي {n} ₪",
     "ord.plus_fee": " + رسوم توصيل {n} ₪",
     "ord.amount_due": "المبلغ المطلوب تحصيله عند الاستلام: {n} ₪",
@@ -155,6 +156,7 @@ registerTranslations({
     "ord.address": "Delivery address: {label}",
     "ord.no_label": "Unnamed",
     "ord.pickup_code": "Pickup code: {code}",
+    "ord.pickup_code_later": "Your pickup code will show here once your order is ready at the branch.",
     "ord.subtotal": "Subtotal ₪{n}",
     "ord.plus_fee": " + delivery fee ₪{n}",
     "ord.amount_due": "Amount to pay on delivery: ₪{n}",
@@ -352,6 +354,17 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router, embedded]);
+
+  // «تأكيد الطلب»: «تم استلام طلبك» links here with ?order= - bring that
+  // order into view once the list is loaded
+  useEffect(() => {
+    if (!orders) return;
+    const id = new URLSearchParams(window.location.search).get("order");
+    if (!id) return;
+    const el = document.querySelector(`[data-order-id="${CSS.escape(id)}"]`);
+    el?.scrollIntoView({ block: "center" });
+    el?.classList.add("customer-order-focus");
+  }, [orders]);
 
   async function confirmReceived(orderId: string) {
     setBusyId(orderId);
@@ -614,7 +627,11 @@ export default function OrdersPage({ embedded = false, context = "profile" }: { 
               )}
 
               {o.pickup_code && (
-                <div className="customer-order-pickup-code" style={{ fontWeight: 600, marginTop: 6 }}>{fmt(t("ord.pickup_code"), { code: o.pickup_code })}</div>
+                <div className="customer-order-pickup-code" style={{ fontWeight: 600, marginTop: 6 }} data-testid="order-pickup-code">{fmt(t("ord.pickup_code"), { code: o.pickup_code })}</div>
+              )}
+              {/* «رمز استلام آمن»: issued when the branch marks the order ready */}
+              {o.fulfilment_method === "PICKUP" && !o.pickup_code && (o.status === "PLACED" || o.status === "PREPARING") && (
+                <div className="muted customer-order-detail" data-testid="order-pickup-code-later">{t("ord.pickup_code_later")}</div>
               )}
 
               <div className="customer-order-total" style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>

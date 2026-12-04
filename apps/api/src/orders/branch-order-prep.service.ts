@@ -8,6 +8,7 @@ import { AuditLogService } from '../audit/audit-log.service';
 import { auditSelfFulfilment } from '../common/self-decision.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { issuePickupCode } from './pickup-code.util';
 
 /**
  * «إدارة طلبات الفرع v2» phase 2 (2026-11-24): the saved prep checklist and
@@ -313,6 +314,11 @@ export class BranchOrderPrepService {
         tx,
       );
       if (o.fulfilmentMethod === 'PICKUP') {
+        // «رمز استلام آمن»: the pickup code is issued now (CSPRNG), in this
+        // same transaction - never earlier, never in this answer, the audit
+        // row above or the notification below (the shopper reads it in her
+        // own order)
+        await issuePickupCode(tx, branchOrderId);
         await this.outbox.enqueue(
           {
             eventType: 'branch_order.ready_for_pickup',

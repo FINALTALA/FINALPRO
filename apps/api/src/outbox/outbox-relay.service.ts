@@ -174,6 +174,20 @@ const EVENT_TYPE_MAP: Record<string, EventMapping> = {
     targetType: 'BRANCH_ORDER',
     targetIdField: 'branch_order_id',
   },
+  // «تأكيد الطلب» (2026-12-04): a new order - to every owner of the store
+  // (STORE, with its branch), and «تم استلام طلبك» to the shopper
+  // (CUSTOMER). The order id only (buildSafeData's default) - never an
+  // address, a code or a price.
+  'branch_order.new_order_for_owner': {
+    type: 'NEW_ORDER_FOR_OWNER',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
+  'branch_order.placed': {
+    type: 'ORDER_PLACED',
+    targetType: 'BRANCH_ORDER',
+    targetIdField: 'branch_order_id',
+  },
   'checkout.low_stock_after_reserve': {
     type: 'LOW_STOCK_AFTER_RESERVE',
     targetType: 'STOCK',

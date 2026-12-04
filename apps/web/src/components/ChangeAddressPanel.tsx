@@ -118,9 +118,9 @@ export default function ChangeAddressPanel({
       // No local success message here: converting away from DELIVERY
       // unmounts this whole panel the moment onChanged()'s reload
       // lands (this component only renders while
-      // fulfilment_method === "DELIVERY") - the order card's own
-      // existing pickup_code display is what the customer actually
-      // sees afterward.
+      // fulfilment_method === "DELIVERY") - the order card then says
+      // the pickup code will show once the order is ready (it is issued
+      // at «جاهز», never at the conversion).
       await apiFetch(
         `/customers/me/orders/${branchOrderId}/change-address/convert-to-pickup`,
         { method: "POST", idempotencyKey: newIdempotencyKey("convert-to-pickup") },
