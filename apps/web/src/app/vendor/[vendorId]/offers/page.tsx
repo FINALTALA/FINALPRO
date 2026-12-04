@@ -39,6 +39,8 @@ interface OfferDto {
   brand_id: string | null;
   price_is_offer_level?: boolean;
   edit_via_draft?: boolean;
+  /** «يحتاج استكمال التصنيف» when false (not classified, or free-text colour / size) - never public until completed */
+  classification_complete?: boolean;
 }
 
 // Sprint 13 (list) + Sprint 17 (owner catalog: create/edit/archive,
@@ -214,6 +216,7 @@ export default function OwnerOffersPage() {
                   </th>
                   <td data-label={t("catalog.col.status")}>
                     <span className={`owner-status owner-status-${o.status.toLowerCase()}`}>{t(`catalog.status.${o.status}`)}</span>
+                    {o.classification_complete === false && o.status !== "ARCHIVED" && <span className="owner-chip owner-chip-warn" data-testid="catalog-needs-classification"> {t("classify.badge")}</span>}
                   </td>
                   <td data-label={t("catalog.col.brand")}>{o.brand_id ? t("catalog.brand.set") : "—"}</td>
                   <td data-label={t("catalog.col.matched")}>{o.canonical_product_id ? t("catalog.yes") : t("catalog.no")}</td>

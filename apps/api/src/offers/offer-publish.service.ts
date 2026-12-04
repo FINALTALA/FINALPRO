@@ -82,6 +82,32 @@ export class OfferPublishService {
       if (problems.length > 0) missing.push('template_attributes');
     }
 
+    // «سلامة تصنيف المنتجات المنشورة»: a published product is classified -
+    // its audience and a category of the fixed taxonomy (Sprint 27) - and
+    // the colours / sizes it declares are the taxonomy's own (a version
+    // with a free-text colour or size and no taxonomy code is not shown
+    // honestly by the filters). Nothing is guessed: the owner completes it.
+    const classification = await db.vendorOffer.findUnique({
+      where: { id: offer.id },
+      select: {
+        taxonomyVersion: true,
+        _count: { select: { audiences: true, categories: true } },
+      },
+    });
+    if (
+      !classification ||
+      classification.taxonomyVersion === null ||
+      classification._count.audiences === 0 ||
+      classification._count.categories === 0
+    ) {
+      missing.push('classification');
+    }
+    // the database's own definition (migration 20261217120100) - its publish
+    // trigger refuses the same products
+    const [{ loose }] = await db.$queryRaw<{ loose: boolean }[]>`
+      SELECT offer_has_unstructured_options(${offer.id}) AS loose`;
+    if (loose) missing.push('structured_options');
+
     const variants = await db.offerVariant.findMany({
       where: { vendorOfferId: offer.id },
       select: { id: true },

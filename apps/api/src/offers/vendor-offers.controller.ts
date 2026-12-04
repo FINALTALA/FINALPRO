@@ -160,6 +160,11 @@ export class VendorOffersController {
         offer.taxonomyVersion !== undefined &&
         !!offer.firstPublishedAt,
       status: offer.status,
+      // «سلامة تصنيف المنتجات المنشورة»: «يحتاج استكمال التصنيف» - an
+      // unclassified product is never public; the owner classifies it on
+      // its details page, then publishes it
+      classified:
+        offer.taxonomyVersion !== null && offer.taxonomyVersion !== undefined,
       brand_id: offer.brandId,
       category_template: offer.categoryTemplate,
       template_attributes: offer.templateAttributes,
@@ -343,7 +348,24 @@ export class VendorOffersController {
       where: { vendorId },
       orderBy: { createdAt: 'asc' },
     });
-    return offers.map((o) => this.offerToDto(o));
+    const loose = await this.unstructuredOfferIds(offers.map((o) => o.id));
+    return offers.map((o) => ({
+      ...this.offerToDto(o),
+      classification_complete: o.taxonomyVersion !== null && !loose.has(o.id),
+    }));
+  }
+
+  /**
+   * «سلامة تصنيف المنتجات المنشورة»: the products among `ids` that declare a
+   * colour or size as free text (no taxonomy code) - the database's own
+   * definition (offer_has_unstructured_options, migration 20261217120100).
+   */
+  private async unstructuredOfferIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM unnest(${ids}::text[]) AS id
+      WHERE offer_has_unstructured_options(id)`;
+    return new Set(rows.map((r) => r.id));
   }
 
   /**
@@ -375,7 +397,14 @@ export class VendorOffersController {
         message: 'Offer not found',
       });
     }
-    return this.offerToDto(offer);
+    const loose = await this.unstructuredOfferIds([offer.id]);
+    return {
+      ...this.offerToDto(offer),
+      // «يحتاج استكمال التصنيف» when false: not classified, or a colour /
+      // size typed as free text - never public until completed
+      classification_complete:
+        offer.taxonomyVersion !== null && !loose.has(offer.id),
+    };
   }
 
   @BlockWhenSuspended()

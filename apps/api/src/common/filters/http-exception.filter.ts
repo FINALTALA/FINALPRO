@@ -31,6 +31,24 @@ const DATABASE_RULES: { marker: string; code: string; message: string }[] = [
     message:
       'Classify this product (audience and category) before publishing it',
   },
+  // «سلامة تصنيف المنتجات المنشورة» (migration 20261217120000)
+  {
+    marker: 'OFFER_CLASSIFICATION_REQUIRED',
+    code: 'OFFER_CLASSIFICATION_REQUIRED',
+    message:
+      'A classified product keeps its audience and category - it is never made unclassified',
+  },
+  {
+    marker: 'OFFER_CLASSIFICATION_INVALID',
+    code: 'OFFER_CLASSIFICATION_INVALID',
+    message: 'A category of this product does not belong to its audience',
+  },
+  {
+    marker: 'OFFER_OPTIONS_NOT_STRUCTURED',
+    code: 'OFFER_OPTIONS_NOT_STRUCTURED',
+    message:
+      "A published product's colours and sizes come from the list - free text is not published",
+  },
   {
     marker: 'COMBINATION_FLAG_IMMUTABLE',
     code: 'COMBINATION_FLAG_IMMUTABLE',
@@ -102,7 +120,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
             typeof d === 'string' && d.startsWith(PHONE_INVALID_MARKER),
         )
         .map((d) => d.slice(PHONE_INVALID_MARKER.length));
-      if (!customCode && status === HttpStatus.BAD_REQUEST && phoneFields.length) {
+      if (
+        !customCode &&
+        status === HttpStatus.BAD_REQUEST &&
+        phoneFields.length
+      ) {
         code = 'PHONE_INVALID';
         message =
           'The phone number is not valid (international format, e.g. +970...)';

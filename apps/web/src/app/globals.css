@@ -10517,3 +10517,13 @@ html.shop-canvas body,
 .shop-canvas .compare-page,
 .shop-canvas .cart-page,
 .shop-canvas .shopping-profile { background: var(--shop-bg); }
+
+/* «سلامة تصنيف المنتجات المنشورة»: «يحتاج استكمال التصنيف» and its panel on the owner's product page */
+.owner-details .owner-chip.owner-chip-warn, .owner-chip-warn { background: #fff3d6; color: #7a4b00; border: 1px solid #f0d48a; }
+.owner-classify { border-inline-start: 4px solid #e0b252; }
+.owner-classify-form { display: grid; gap: 12px; max-width: 520px; }
+.owner-classify-form fieldset { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; padding: 0; border: 0; }
+.owner-classify-form legend { margin-bottom: 6px; font-weight: 700; }
+.owner-classify-choice { display: inline-flex; align-items: center; gap: 6px; }
+.owner-classify-field { display: grid; gap: 4px; }
+.owner-classify-field span { font-weight: 700; }

@@ -392,7 +392,7 @@ export default function OfferDetailPage() {
               <ul>
                 {check.missing.map((code) => {
                   // the barcode: its own screen, to enter / scan one or generate it
-                  const where = code === "barcode" ? `/vendor/${params.vendorId}/offers/${params.offerId}/barcodes` : code === "size_guide" ? "#measurements" : code === "primary_image" || code === "available_stock" ? "#variants" : "#offer-data";
+                  const where = code === "barcode" ? `/vendor/${params.vendorId}/offers/${params.offerId}/barcodes` : code === "classification" ? `/vendor/${params.vendorId}/offers/${params.offerId}/details#d-classify` : code === "size_guide" ? "#measurements" : code === "primary_image" || code === "available_stock" ? "#variants" : "#offer-data";
                   return (
                     <li key={code} data-code={code}>
                       {t(`wz.publish_reason.${code}`)}
