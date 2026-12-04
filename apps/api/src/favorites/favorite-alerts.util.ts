@@ -36,8 +36,15 @@ export async function enqueueVariantAvailabilityNotifications(
   });
   if (!variant) return;
 
+  // «أمان حساب المتسوقة»: a deactivated account's request is left as it is
+  // (not used up) - it may count again after a reactivation, never for a
+  // restock that happened while the account was closed
   const subscriptions = await tx.variantAvailabilitySubscription.findMany({
-    where: { offerVariantId: variant.id, active: true },
+    where: {
+      offerVariantId: variant.id,
+      active: true,
+      user: { deactivatedAt: null },
+    },
     select: { id: true, userId: true },
   });
   for (const sub of subscriptions) {

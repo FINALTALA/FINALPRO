@@ -83,6 +83,7 @@ export default function UserSettings({
             }
             testId="us-phone"
           />
+          <Row href="/account/security" title={t("us.security")} hint={t("us.security_hint")} testId="us-security" />
           <li>
             <button
               type="button"

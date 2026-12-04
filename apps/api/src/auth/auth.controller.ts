@@ -47,6 +47,7 @@ import {
 } from './workspace-session';
 import { RedisService } from '../redis/redis.service';
 import { loginRateLimitPerMinute } from './login-rate-limit';
+import { ACCOUNT_RECOVERY_WINDOW_MS } from '../common/account-erasure';
 
 const OTP_VERIFY_IDEMPOTENCY_TTL_MS = 5 * 60 * 1000; // Part 4, H.3's "short window (e.g. 5 minutes)"
 
@@ -54,7 +55,7 @@ const OTP_VERIFY_IDEMPOTENCY_TTL_MS = 5 * 60 * 1000; // Part 4, H.3's "short win
 // for 30 days from deactivatedAt, no longer. What happens after this
 // window (purge? permanent lockout?) is an explicit OPEN DECISION
 // (BR-018/NFR-RETAIN-001) - not built here.
-const REACTIVATION_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const REACTIVATION_WINDOW_MS = ACCOUNT_RECOVERY_WINDOW_MS;
 
 /**
  * confirmPasswordReset's explicit, always-replayable "core operation
@@ -627,6 +628,7 @@ export class AuthController {
     if (
       user &&
       user.deactivatedAt !== null &&
+      user.erasedAt === null &&
       Date.now() - user.deactivatedAt.getTime() <= REACTIVATION_WINDOW_MS
     ) {
       await this.otp.issue(dto.phone, 'ACCOUNT_REACTIVATION');
@@ -691,7 +693,11 @@ export class AuthController {
           message: 'This account is not currently deactivated',
         });
       }
-      if (Date.now() - fresh.deactivatedAt.getTime() > REACTIVATION_WINDOW_MS) {
+      // «أمان حساب المتسوقة»: an erased account is gone for good
+      if (
+        fresh.erasedAt !== null ||
+        Date.now() - fresh.deactivatedAt.getTime() > REACTIVATION_WINDOW_MS
+      ) {
         throw new HttpException(
           {
             code: 'RECOVERY_WINDOW_EXPIRED',
@@ -704,7 +710,12 @@ export class AuthController {
 
       const updated = await tx.user.update({
         where: { id: fresh.id },
-        data: { deactivatedAt: null, sessionVersion: { increment: 1 } },
+        // «أمان حساب المتسوقة»: no longer due for erasure
+        data: {
+          deactivatedAt: null,
+          erasureEligibleAt: null,
+          sessionVersion: { increment: 1 },
+        },
       });
       await this.auditLog.record(
         {

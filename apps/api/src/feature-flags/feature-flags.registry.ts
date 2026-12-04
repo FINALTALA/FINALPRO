@@ -39,6 +39,15 @@ export const FEATURE_FLAG_REGISTRY = {
   // first clean-up of a database's old holds runs only when an admin
   // switches it on, and can be stopped at once with no redeploy. The
   // lazy release on reserve/confirm/cancel/POS works either way.
+  // «أمان حساب المتسوقة ودورة إغلاقه» (2026-12-04): gates the final
+  // erasure of accounts whose 30-day recovery window is over
+  // (customers/account-erasure.service.ts). Off by default - irreversible,
+  // so it runs only once an admin switches it on; it erases only accounts
+  // closed under this policy (users.erasureEligibleAt), never older ones.
+  account_erasure_sweep_enabled: {
+    description:
+      'يتحكم بالحذف النهائي للبيانات الشخصية للحسابات المغلقة بعد انتهاء مهلة الاسترجاع (30 يوماً)',
+  },
   reservation_sweep_enabled: {
     description:
       'يتحكم بتشغيل التنظيف الدوري للحجوزات المنتهية وتحرير ما تحجزه من مخزون',

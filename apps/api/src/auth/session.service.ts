@@ -82,4 +82,44 @@ export class SessionService {
     pipeline.del(setKey);
     await pipeline.exec();
   }
+
+  /**
+   * «أمان حساب المتسوقة» (2026-12-04): ends every session of this user
+   * EXCEPT `keepToken` (the one making the request) - after a password
+   * change or «تسجيل الخروج من كل الأجهزة». The caller has already bumped
+   * User.sessionVersion, so even a session this misses (Redis trouble) is
+   * refused by SessionAuthGuard; `keepToken` is re-stamped with the new
+   * version (its remaining lifetime unchanged) so it alone stays valid.
+   * Returns how many other sessions were ended.
+   */
+  async revokeOthers(
+    userId: string,
+    keepToken: string,
+    newSessionVersion: number,
+  ): Promise<number> {
+    const setKey = USER_SESSIONS_KEY_PREFIX + userId;
+    const tokens = (await this.redis.smembers(setKey)).filter(
+      (t) => t !== keepToken,
+    );
+    const pipeline = this.redis.multi();
+    for (const token of tokens) {
+      pipeline.del(SESSION_KEY_PREFIX + token);
+      pipeline.srem(setKey, token);
+    }
+    await pipeline.exec();
+    const current = await this.get(keepToken);
+    if (current && current.userId === userId) {
+      await this.redis.set(
+        SESSION_KEY_PREFIX + keepToken,
+        JSON.stringify({ ...current, sessionVersion: newSessionVersion }),
+        'KEEPTTL',
+      );
+    }
+    return tokens.length;
+  }
+
+  /** Every session token of this user (to end their workspaces too). */
+  async tokensOf(userId: string): Promise<string[]> {
+    return this.redis.smembers(USER_SESSIONS_KEY_PREFIX + userId);
+  }
 }

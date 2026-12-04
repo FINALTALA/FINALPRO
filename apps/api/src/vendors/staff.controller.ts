@@ -25,6 +25,7 @@ import { IdempotencyCompletionService } from '../common/idempotency/idempotency-
 import { IdempotencyInterceptor } from '../common/idempotency/idempotency.interceptor';
 import { PrismaService } from '../prisma/prisma.service';
 import { TransferStaffDto } from './dto/transfer-staff.dto';
+import { shownPhone } from '../common/account-erasure';
 
 function staffDto(vendorUser: {
   id: string;
@@ -35,7 +36,7 @@ function staffDto(vendorUser: {
 }) {
   return {
     id: vendorUser.id,
-    phone: vendorUser.user.phone,
+    phone: shownPhone(vendorUser.user.phone),
     branch_id: vendorUser.branchId,
     branch_name: vendorUser.branch?.name ?? null,
     status: vendorUser.status,

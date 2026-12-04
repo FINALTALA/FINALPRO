@@ -5,6 +5,7 @@ import {
   ReviewTag,
 } from '../../generated/prisma/client';
 import { reviewMediaUrl } from './review-media.util';
+import { FORMER_CUSTOMER_LABEL } from '../common/account-erasure';
 
 /** PD-3 (decision 1): an author may edit their review this long after creating it. */
 export const REVIEW_EDIT_WINDOW_DAYS = 30;
@@ -81,7 +82,10 @@ export const PUBLIC_REVIEW_SELECT = {
   tags: true,
   authorDisplay: true,
   helpfulCount: true,
-  customer: { select: { displayName: true } },
+  // «أمان حساب المتسوقة»: an erased author shows as «مستخدمة سابقة»
+  customer: {
+    select: { displayName: true, user: { select: { erasedAt: true } } },
+  },
   media: {
     where: { status: 'VISIBLE' },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -144,9 +148,13 @@ export function publicReviewDto(
     canonical_product_id: r.canonicalProductId,
     vendor_id: r.vendorId,
     rating: r.rating,
-    body: r.body,
+    // «أمان حساب المتسوقة»: an erased author's review keeps its rating only
+    body: r.customer.user.erasedAt !== null ? '' : r.body,
     moderation_status: r.moderationStatus,
-    author: authorLabel(r.authorDisplay, r.customer.displayName),
+    author:
+      r.customer.user.erasedAt !== null
+        ? FORMER_CUSTOMER_LABEL
+        : authorLabel(r.authorDisplay, r.customer.displayName),
     verified_purchase: true,
     purchased,
     store: sellers.get(sellerVendorId) ?? null,

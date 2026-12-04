@@ -16,6 +16,16 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { Request } from 'express';
+import { Throttle } from '@nestjs/throttler';
+import * as bcrypt from 'bcryptjs';
+import { RedisService } from '../redis/redis.service';
+import { revokeWorkspacesForSession } from '../auth/workspace-session';
+import { lockCustomerCheckout } from '../checkout/reservation-customer-lock.util';
+import {
+  lockReservationRowIfExists,
+  releaseReservationItemHolds,
+} from '../checkout/stock-lock.util';
+import { ChangePasswordDto } from './dto/change-password.dto';
 import { AuditLogService } from '../audit/audit-log.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { loginRequiredResponse } from '../auth/login-required-response.util';
@@ -26,7 +36,6 @@ import {
 } from '../auth/session-auth.guard';
 import { SessionService } from '../auth/session.service';
 import {
-  lockCustomerAccountState,
   lockCustomerAddressState,
   lockVendorRowsSorted,
 } from '../common/customer-account-lock.util';
@@ -38,6 +47,19 @@ import { PrismaService } from '../prisma/prisma.service';
 import { CreateAddressDto } from './dto/create-address.dto';
 import { PatchAddressDto } from './dto/patch-address.dto';
 import { PatchMeDto } from './dto/patch-me.dto';
+import { ACCOUNT_RECOVERY_WINDOW_MS } from '../common/account-erasure';
+
+/** «أمان حساب المتسوقة»: a return still in progress (or still disputable /
+ * escalated) - an account with one is not closed. */
+const OPEN_RETURN_STATUSES = [
+  'REQUESTED',
+  'APPROVED_AWAITING_DROPOFF',
+  'RECEIVED',
+  'AWAITING_OWNER_DECISION',
+  'REFUND_PROCESSING',
+  'REJECTED',
+  'ESCALATED',
+] as const;
 
 const PHONE_CHANGE_IDEMPOTENCY_TTL_MS = 5 * 60 * 1000; // same short window as OTP-verify-adjacent endpoints
 
@@ -52,7 +74,126 @@ export class CustomersController {
     private readonly sessions: SessionService,
     private readonly phoneVerification: PhoneVerificationService,
     private readonly idempotencyCompletion: IdempotencyCompletionService,
+    private readonly redis: RedisService,
   ) {}
+
+  /**
+   * «أمان حساب المتسوقة» (2026-12-04): ends every OTHER session of this
+   * account (their store / platform workspaces with them) and keeps the
+   * one making the request. The new session version is committed first,
+   * so a session Redis fails to delete is still refused by the guard.
+   */
+  private async endOtherSessions(
+    userId: string,
+    keepToken: string,
+    newSessionVersion: number,
+  ): Promise<number> {
+    const others = (await this.sessions.tokensOf(userId)).filter(
+      (t) => t !== keepToken,
+    );
+    for (const token of others) {
+      await revokeWorkspacesForSession(this.redis, token);
+    }
+    return this.sessions.revokeOthers(userId, keepToken, newSessionVersion);
+  }
+
+  /**
+   * «أمان حساب المتسوقة» (2026-12-04): change the password from inside the
+   * account. A wrong current password gets one plain refusal (the same
+   * whatever is wrong, never which part) and is audited; 5 tries a minute.
+   * On success: this session stays signed in, every other session of the
+   * account ends. A shopping route: refused inside a workspace
+   * (SHOPPING_REQUIRED), like every customers/me route.
+   */
+  @Post('password')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async changePassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: ChangePasswordDto,
+    @Req() req: Request,
+  ) {
+    const account = await this.prisma.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { passwordHash: true },
+    });
+    const matches = await bcrypt.compare(
+      dto.current_password,
+      account.passwordHash,
+    );
+    if (!matches) {
+      await this.auditLog.record({
+        actorId: user.id,
+        correlationId: req.correlationId,
+        action: 'user.password_change_refused',
+        entityType: 'User',
+        entityId: user.id,
+      });
+      throw new BadRequestException({
+        code: 'PASSWORD_CHANGE_REFUSED',
+        message: 'The password could not be changed - check it and try again',
+      });
+    }
+    const passwordHash = await bcrypt.hash(dto.new_password, 10);
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.user.update({
+        where: { id: user.id },
+        data: { passwordHash, sessionVersion: { increment: 1 } },
+        select: { sessionVersion: true },
+      });
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'user.password_changed',
+          entityType: 'User',
+          entityId: user.id,
+        },
+        tx,
+      );
+      return row;
+    });
+    const ended = await this.endOtherSessions(
+      user.id,
+      req.sessionToken!,
+      updated.sessionVersion,
+    );
+    return { password_changed: true, other_sessions_ended: ended };
+  }
+
+  /**
+   * «تسجيل الخروج من كل الأجهزة» (2026-12-04): every other session of this
+   * account ends; this one stays. Audited (how many, never which).
+   */
+  @Post('sessions/end-others')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async endOthers(@CurrentUser() user: AuthenticatedUser, @Req() req: Request) {
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const row = await tx.user.update({
+        where: { id: user.id },
+        data: { sessionVersion: { increment: 1 } },
+        select: { sessionVersion: true },
+      });
+      await this.auditLog.record(
+        {
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'user.other_sessions_ended',
+          entityType: 'User',
+          entityId: user.id,
+        },
+        tx,
+      );
+      return row;
+    });
+    const ended = await this.endOtherSessions(
+      user.id,
+      req.sessionToken!,
+      updated.sessionVersion,
+    );
+    return { other_sessions_ended: ended };
+  }
 
   @Get()
   async me(@CurrentUser() user: AuthenticatedUser) {
@@ -267,7 +408,21 @@ export class CustomersController {
 
   // Sprint 22 (FR-AUTH-014, PDR-034): "account deletion" per SRS's own
   // literal route name - the actual behavior is FR-AUTH-014's
-  // deactivation workflow, never a hard delete.
+  // deactivation workflow (30 days to reactivate), then - «أمان حساب
+  // المتسوقة ودورة إغلاقه» (2026-12-04) - the erasure sweep removes the
+  // personal data (AccountErasureService).
+  //
+  // Refused while anything of hers is still open: an order not finished, a
+  // return not closed (incl. one rejected and still disputable, or
+  // escalated), an open «لم يصلني» report, or a LIVE checkout hold. On
+  // success, in ONE transaction: her remaining (expired, not yet swept)
+  // checkout holds are released and deleted, her cart is emptied, the
+  // account is deactivated (every session refused at once by the version
+  // bump; the Redis sessions and their workspaces are removed after).
+  // Saves, addresses, follows stay for a reactivation; nothing is sent to
+  // a deactivated account (OutboxRelayService). Lock order: the checkout
+  // lock (account row, then her reservation lock) -> her reservation rows
+  // -> the vendors she owns -> stock rows, the global order.
   @Delete()
   @HttpCode(200)
   @UseInterceptors(IdempotencyInterceptor)
@@ -275,33 +430,38 @@ export class CustomersController {
     @CurrentUser() user: AuthenticatedUser,
     @Req() req: Request,
   ) {
-    await this.prisma.$transaction(async (tx) => {
-      // Lock order (customer-account-lock.util.ts's own documented
-      // global order): User -> Vendors (sorted) -> active-order check
-      // -> write.
-      await lockCustomerAccountState(tx, user.id);
-
+    const profile = await this.prisma.customerProfile.findUniqueOrThrow({
+      where: { userId: user.id },
+      select: { id: true },
+    });
+    const done = await this.prisma.$transaction(async (tx) => {
+      await lockCustomerCheckout(tx, profile.id);
       const fresh = await tx.user.findUniqueOrThrow({ where: { id: user.id } });
       if (fresh.deactivatedAt !== null) {
         // Idempotent re-call (e.g. a retried request on the same
         // still-briefly-valid session) - already deactivated, report
         // success without resetting the 30-day recovery clock or
         // bumping sessionVersion again.
-        return;
+        return false;
       }
-
+      const reservations = await tx.checkoutReservation.findMany({
+        where: { customerId: profile.id },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      for (const r of reservations) {
+        await lockReservationRowIfExists(tx, r.id);
+      }
       // Review-round requirement: lock EVERY vendor this user OWNs,
       // sorted, BEFORE deciding anything - a plain per-user lock
       // cannot serialize this decision against a DIFFERENT co-owner's
-      // own concurrent deactivation for the SAME vendor (two different
-      // users each lock their own, different User row only).
+      // own concurrent deactivation for the SAME vendor.
       const ownedVendorIds = (
         await tx.vendorUser.findMany({
           where: { userId: user.id, role: 'OWNER' },
           select: { vendorId: true },
         })
       ).map((v) => v.vendorId);
-
       if (ownedVendorIds.length > 0) {
         await lockVendorRowsSorted(tx, ownedVendorIds);
         for (const vendorId of ownedVendorIds) {
@@ -311,9 +471,6 @@ export class CustomersController {
           if (vendor.status === 'CANCELLED') {
             continue; // a closed store has no "active ownership" to protect
           }
-          // Re-read fresh, under the vendor lock - the authoritative
-          // "who is an active owner right now" answer. ACTIVE + not
-          // deactivated, same two conditions the plan names explicitly.
           const activeOwners = await tx.vendorUser.findMany({
             where: {
               vendorId,
@@ -323,10 +480,7 @@ export class CustomersController {
             },
             select: { userId: true },
           });
-          const otherActiveOwners = activeOwners.filter(
-            (o) => o.userId !== user.id,
-          );
-          if (otherActiveOwners.length === 0) {
+          if (activeOwners.filter((o) => o.userId !== user.id).length === 0) {
             throw new ConflictException({
               code: 'ACTIVE_VENDOR_OWNERSHIP_BLOCKS_DEACTIVATION',
               message:
@@ -335,10 +489,6 @@ export class CustomersController {
           }
         }
       }
-
-      const profile = await tx.customerProfile.findUniqueOrThrow({
-        where: { userId: user.id },
-      });
       const activeOrder = await tx.branchOrder.findFirst({
         where: {
           customerOrder: { customerId: profile.id },
@@ -353,10 +503,75 @@ export class CustomersController {
             'You have an active order - it must be completed or cancelled first',
         });
       }
-
+      const openReturn = await tx.return.findFirst({
+        where: {
+          branchOrderItem: {
+            branchOrder: { customerOrder: { customerId: profile.id } },
+          },
+          status: { in: [...OPEN_RETURN_STATUSES] },
+        },
+        select: { id: true },
+      });
+      if (openReturn) {
+        throw new ConflictException({
+          code: 'OPEN_RETURN_BLOCKS_DEACTIVATION',
+          message:
+            'You have a return that is not closed yet - it must be finished first',
+        });
+      }
+      const openReport = await tx.branchOrder.findFirst({
+        where: {
+          customerOrder: { customerId: profile.id },
+          notReceivedReportedAt: { not: null },
+          disputeResolution: null,
+        },
+        select: { id: true },
+      });
+      if (openReport) {
+        throw new ConflictException({
+          code: 'OPEN_DELIVERY_DISPUTE_BLOCKS_DEACTIVATION',
+          message:
+            'You have an open «not received» report - it must be resolved first',
+        });
+      }
+      const liveHold = await tx.checkoutReservation.findFirst({
+        where: { customerId: profile.id, expiresAt: { gt: new Date() } },
+        select: { id: true },
+      });
+      if (liveHold) {
+        throw new ConflictException({
+          code: 'LIVE_CHECKOUT_BLOCKS_DEACTIVATION',
+          message:
+            'You are in the middle of a checkout - finish or cancel it first',
+        });
+      }
+      // what is left: expired holds the sweep has not released yet
+      let releasedUnits = 0;
+      for (const r of reservations) {
+        const row = await tx.checkoutReservation.findUnique({
+          where: { id: r.id },
+          include: { items: true },
+        });
+        if (!row) continue;
+        releasedUnits += (await releaseReservationItemHolds(tx, row.items))
+          .units;
+        await tx.checkoutReservation.delete({ where: { id: r.id } });
+      }
+      const cart = await tx.cartItem.deleteMany({
+        where: { customerId: profile.id },
+      });
+      const deactivatedAt = new Date();
       await tx.user.update({
         where: { id: user.id },
-        data: { deactivatedAt: new Date(), sessionVersion: { increment: 1 } },
+        data: {
+          deactivatedAt,
+          sessionVersion: { increment: 1 },
+          // «أمان حساب المتسوقة»: final erasure once the recovery window
+          // is over (only accounts closed under this policy get a date)
+          erasureEligibleAt: new Date(
+            deactivatedAt.getTime() + ACCOUNT_RECOVERY_WINDOW_MS,
+          ),
+        },
       });
       await this.auditLog.record(
         {
@@ -365,10 +580,29 @@ export class CustomersController {
           action: 'user.deactivated',
           entityType: 'User',
           entityId: user.id,
+          afterState: {
+            cart_lines_removed: cart.count,
+            held_units_released: releasedUnits,
+          },
         },
         tx,
       );
+      return true;
     });
+    if (done) {
+      // every session is already refused (version bump); remove them and
+      // their workspaces too (best effort - the guard is the guarantee)
+      try {
+        for (const token of await this.sessions.tokensOf(user.id)) {
+          await revokeWorkspacesForSession(this.redis, token);
+        }
+        await this.sessions.revokeAllForUser(user.id);
+      } catch (err) {
+        this.logger.warn(
+          `deactivate ${user.id}: removing the ended sessions failed (they are refused anyway): ${(err as Error).message}`,
+        );
+      }
+    }
     return { deactivated: true };
   }
 
