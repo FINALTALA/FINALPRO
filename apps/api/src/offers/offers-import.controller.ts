@@ -40,6 +40,7 @@ import { MatchingService } from '../matching/matching.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
 import { computeEffectivePrice } from './pricing/effective-price.util';
+import { recordNewPrices } from './pricing/price-records';
 import { ImportReport } from './dto/import-report.dto';
 import { isExpectedOfferVariantConflict } from './import/expected-offer-variant-conflict';
 import {
@@ -734,6 +735,14 @@ export class OffersImportController {
               changedBy: user.id,
               changedAt: now,
             },
+          });
+          // a version added to a public product: its first price record
+          // (reason IMPORT); a new imported product is a DRAFT - none yet
+          await recordNewPrices(tx, [variant.id], {
+            now,
+            actorId: user.id,
+            source: 'CSV_IMPORT',
+            reason: 'IMPORT',
           });
 
           await this.auditLog.record(

@@ -14,6 +14,7 @@ import { MatchingService } from '../matching/matching.service';
 import { modelProblem } from '../offers/offer-presentation';
 import { OfferPublishService } from '../offers/offer-publish.service';
 import { applyOfferPrice } from '../offers/pricing/apply-offer-price';
+import { recordNewPrices } from '../offers/pricing/price-records';
 import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import { resolveUnifiedPrice } from '../offers/pricing/unified-price.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
@@ -573,6 +574,7 @@ export class OfferEditDraftsService {
                 }),
                 userId,
                 correlationId,
+                source: 'EDIT_DRAFT',
               },
             );
           }
@@ -744,6 +746,12 @@ export class OfferEditDraftsService {
             });
             created.push({ id: variant.id, color: v.color, size: v.size });
           }
+          // a new version of a published product: its first price record
+          await recordNewPrices(
+            tx,
+            created.map((c) => c.id),
+            { now, actorId: userId, source: 'EDIT_DRAFT', reason: 'CREATED' },
+          );
           step('versions');
 
           // 5. images: a colour whose images changed (or a new colour) gets

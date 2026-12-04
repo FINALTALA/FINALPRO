@@ -4,6 +4,11 @@ import { AuditLogService } from '../../audit/audit-log.service';
 import { enqueueFavoriteNotification } from '../../favorites/favorite-alerts.util';
 import { OutboxEventService } from '../../outbox/outbox-event.service';
 import { computeEffectivePrice } from './effective-price.util';
+import {
+  PriceRecordSourceValue,
+  recordPriceChanges,
+  snapshotPrices,
+} from './price-records';
 import { priceKey, UnifiedPrice } from './unified-price.util';
 
 /**
@@ -24,6 +29,8 @@ export async function applyOfferPrice(
     price: UnifiedPrice;
     userId: string;
     correlationId: string;
+    /** Who / what changes the price - for the internal price record. */
+    source: PriceRecordSourceValue;
   },
 ) {
   const { vendorId, offerId, price, userId, correlationId } = args;
@@ -41,6 +48,14 @@ export async function applyOfferPrice(
   }
 
   const now = new Date();
+  // the internal price record: the state before (scheduled boundaries
+  // already passed recorded first), then one record per version whose
+  // sellable price changed - same transaction, same `now`
+  const snap = await snapshotPrices(
+    tx,
+    variants.map((v) => v.id),
+    now,
+  );
   let dropped = false;
   for (const v of variants) {
     const updated = await tx.offerVariant.update({
@@ -84,6 +99,7 @@ export async function applyOfferPrice(
       });
     }
   }
+  await recordPriceChanges(tx, snap, { actorId: userId, source: args.source });
   if (dropped) {
     // One follower notification for the product, not one per
     // combination (same event the per-variant path sends).

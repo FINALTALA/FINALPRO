@@ -398,6 +398,9 @@ export class DiscoveryBrowseService {
         vendor_created_at: Date;
         base_price: number;
         price: number;
+        record_price: number | null;
+        record_reference: number | null;
+        record_verified: boolean | null;
       }[]
     >(Prisma.sql`
       SELECT ov.id AS variant_id,
@@ -415,11 +418,22 @@ export class DiscoveryBrowseService {
                  THEN round(ov."basePrice" * (1 - ov."discountPercent" / 100), 2)
                WHEN ov."salePrice" IS NOT NULL THEN round(ov."salePrice", 2)
                ELSE round(ov."basePrice", 2)
-             END)::float8 AS price
+             END)::float8 AS price,
+             pr."effectivePrice"::float8 AS record_price,
+             pr."referencePrice"::float8 AS record_reference,
+             pr."discountVerified" AS record_verified
       FROM offer_variants ov
       JOIN canonical_product_variants cpv ON cpv.id = ov."canonicalVariantId"
       JOIN vendor_offers vo ON vo.id = ov."vendorOfferId"
       JOIN vendors v ON v.id = ov."vendorId"
+      -- «قواعد الخصم الصادق»: the version's latest price record (honest-price.util.ts)
+      LEFT JOIN LATERAL (
+        SELECT r."effectivePrice", r."referencePrice", r."discountVerified"
+        FROM variant_price_records r
+        WHERE r."offerVariantId" = ov.id
+        ORDER BY r."effectiveFrom" DESC
+        LIMIT 1
+      ) pr ON true
       WHERE cpv."canonicalProductId" = ANY(${ids}::text[])
         AND vo.status = 'ACTIVE'
         AND v."storefrontPublished" = true
@@ -430,6 +444,14 @@ export class DiscoveryBrowseService {
       rows.map((r) => ({ id: r.variant_id, vendorId: r.vendor_id })),
     );
 
+    // isHonestlyDiscounted() on these rows: below the base price AND the
+    // latest record is that same reduced state, verified (30 days at the
+    // regular price before it). Both sides are numeric(10,2) -> float8.
+    const honest = (o: (typeof rows)[number]) =>
+      o.price < o.base_price &&
+      o.record_verified === true &&
+      o.record_price === o.price &&
+      o.record_reference === o.base_price;
     const byProduct = new Map<string, typeof rows>();
     for (const r of rows) {
       const list = byProduct.get(r.product_id) ?? [];
@@ -458,9 +480,9 @@ export class DiscoveryBrowseService {
         sortPrice: Math.min(...prices),
         storeCount: new Set(offers.map((o) => o.vendor_id)).size,
         discountedStoreCount: new Set(
-          inStock.filter((o) => o.price < o.base_price).map((o) => o.vendor_id),
+          inStock.filter(honest).map((o) => o.vendor_id),
         ).size,
-        lowestDiscounted: shown !== undefined && shown.price < shown.base_price,
+        lowestDiscounted: shown !== undefined && honest(shown),
         availableOfferCount: inStock.length,
       };
     });

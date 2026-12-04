@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SizeGuidesService } from '../size-guides/size-guides.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { validateTemplateAttributes } from './catalog/clothing-category-templates';
+import { recordNewPrices } from './pricing/price-records';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -213,6 +214,24 @@ export class OfferPublishService {
         ...(isFirstPublish ? { firstPublishedAt: new Date() } : {}),
       },
     });
+    // «تاريخ الأسعار الداخلي»: a product's first publish starts its public
+    // price history - one CREATED record per version, effective now. Not
+    // for a re-publish (its history already runs) nor for an old product
+    // made ACTIVE again from INACTIVE (no history is invented for it).
+    if (isFirstPublish && offer.status === 'DRAFT') {
+      const variants = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM offer_variants WHERE "vendorOfferId" = ${offer.id} ORDER BY id FOR UPDATE`;
+      await recordNewPrices(
+        tx,
+        variants.map((v) => v.id),
+        {
+          now: updated.firstPublishedAt!,
+          actorId,
+          source: 'PUBLISH',
+          reason: 'CREATED',
+        },
+      );
+    }
     await this.auditLog.record(
       {
         actorId,

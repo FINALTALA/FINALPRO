@@ -6,10 +6,11 @@ import {
   VariantFulfilment,
   ZONES,
 } from '../fulfilment/fulfilment-eligibility.service';
+import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-} from '../offers/pricing/effective-price.util';
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { ReviewsService } from '../reviews/reviews.service';
 import { TaxonomyService } from '../taxonomy/taxonomy.service';
@@ -201,6 +202,7 @@ export class StoreComparisonService {
           orderBy: { changedAt: 'desc' },
           take: 1,
         },
+        priceRecords: LATEST_PRICE_RECORD,
       },
     });
     if (rows.length === 0) return null;
@@ -256,7 +258,8 @@ export class StoreComparisonService {
         size: r.sizeCode ?? attribute(attrs, 'size', 'المقاس'),
         price: computeEffectivePrice(r),
         basePrice: Number(String(r.basePrice)),
-        discounted: isEffectivelyDiscounted(r),
+        // «قواعد الخصم الصادق»: only an honest (documented) reduction
+        discounted: isHonestlyDiscounted(r),
         facts,
         // PRIMARY first, then the owner's order (the product page's order);
         // images only - a video is never shown as a picture.

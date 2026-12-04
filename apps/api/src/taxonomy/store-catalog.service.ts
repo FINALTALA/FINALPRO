@@ -3,10 +3,11 @@ import { primaryMediaUrl } from '../discovery/comparison.service';
 import { bucketForStock } from '../common/availability.util';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { normalizeColorName } from '../offers/color-name';
+import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-} from '../offers/pricing/effective-price.util';
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { CatalogOffer } from './store-catalog.util';
 
@@ -42,6 +43,7 @@ export class StoreCatalogService {
           include: {
             media: { select: { url: true, kind: true } },
             offerColor: { select: { sortOrder: true } },
+            priceRecords: LATEST_PRICE_RECORD,
           },
         },
       },
@@ -70,7 +72,8 @@ export class StoreCatalogService {
         : null;
       // sort / price filters keep a value for a sold-out product too
       const cheapest = shown ?? cheapestOf(variants);
-      const discounted = shown && isEffectivelyDiscounted(shown.v, now);
+      // «قواعد الخصم الصادق»: only an honest (documented) reduction
+      const discounted = shown && isHonestlyDiscounted(shown.v, now);
       const original = shown ? Number(String(shown.v.basePrice)) : null;
       const favoritable = variants
         .filter((x) => x.v.canonicalVariantId !== null)

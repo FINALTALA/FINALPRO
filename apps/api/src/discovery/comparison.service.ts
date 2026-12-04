@@ -7,10 +7,11 @@ import {
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { nameOrArabic } from '../common/text/optional-name';
 import { PrismaService } from '../prisma/prisma.service';
+import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-} from '../offers/pricing/effective-price.util';
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { MIN_REVIEWS_TO_DISPLAY } from '../reviews/rating-aggregate.util';
 
 export interface EligibleOffer {
@@ -226,6 +227,7 @@ export class ComparisonService {
           orderBy: { changedAt: 'desc' },
           take: 1,
         },
+        priceRecords: LATEST_PRICE_RECORD,
       },
     });
 
@@ -252,7 +254,8 @@ export class ComparisonService {
         vendorCreatedAt: v.vendor.createdAt,
         // Sprint 17 (blocker 1): shared, read-only computation.
         price: computeEffectivePrice(v),
-        isDiscounted: isEffectivelyDiscounted(v),
+        // «قواعد الخصم الصادق»: only an honest (documented) reduction
+        isDiscounted: isHonestlyDiscounted(v),
         availability: bucketForStock(totalStock),
         imageUrl: primaryMediaUrl(v.media),
         condition: v.condition,
