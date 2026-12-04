@@ -45,6 +45,8 @@ import {
   sizeGuideSnapshotDto,
 } from '../size-guides/size-guide-snapshot';
 
+import { deliveryAddressDto } from './delivery-address-copy';
+
 function minutesToTime(minutes: number): string {
   const h = Math.floor(minutes / 60)
     .toString()
@@ -57,7 +59,6 @@ const ORDER_INCLUDE = {
   vendor: { select: { displayName: true, legalName: true, slug: true } },
   branch: { select: { name: true } },
   customerOrder: { select: { customerId: true } },
-  address: true,
   deliveryWindow: {
     select: { dayOfWeek: true, startMinute: true, endMinute: true },
   },
@@ -107,6 +108,24 @@ function reviewSlot(r: ItemReviewRow | undefined) {
 }
 
 type OrderRow = Prisma.BranchOrderGetPayload<{ include: typeof ORDER_INCLUDE }>;
+
+/** «رمز استلام آمن»: the shopper sees her pickup code only while the order
+ * waits to be collected - ready («جاهز»), or an older order preparing on the
+ * old path (no preparation start recorded, so no «جاهز» step at all). */
+export function pickupCodeVisibleToShopper(o: {
+  fulfilmentMethod: string;
+  status: string;
+  readyAt: Date | null;
+  preparationStartedAt: Date | null;
+  pickupCode: string | null;
+}): boolean {
+  return (
+    o.fulfilmentMethod === 'PICKUP' &&
+    o.pickupCode !== null &&
+    o.status === 'PREPARING' &&
+    (o.readyAt !== null || o.preparationStartedAt === null)
+  );
+}
 
 function orderDto(o: OrderRow) {
   const amountRefunded = computeAmountRefunded(o.refunds);
@@ -237,21 +256,13 @@ function orderDto(o: OrderRow) {
           end_time: minutesToTime(o.deliveryWindow.endMinute),
         }
       : null,
-    // The customer's own order - their own saved address, never a
-    // leak (contrast BranchOrdersStaffController, which never includes
-    // this).
-    address: o.address
-      ? {
-          label: o.address.label,
-          lat: o.address.lat,
-          lng: o.address.lng,
-          landmark_note: o.address.landmarkNote,
-          phone_number_1: o.address.phoneNumber1,
-          phone_number_2: o.address.phoneNumber2,
-          zone: o.address.zone,
-        }
-      : null,
-    pickup_code: o.fulfilmentMethod === 'PICKUP' ? o.pickupCode : null,
+    // «عنوان التوصيل»: the address of THIS order as it was confirmed (or
+    // changed while PLACED) - the order's own copy, never her address book
+    address: deliveryAddressDto(o),
+    // «رمز استلام آمن»: hers alone, and only once the order is ready to be
+    // collected (or an older order preparing on the old path, which had it
+    // from confirm) - never before, never after it is collected / closed
+    pickup_code: pickupCodeVisibleToShopper(o) ? o.pickupCode : null,
     delivered_at: o.deliveredAt?.toISOString() ?? null,
     not_received_reported_at: o.notReceivedReportedAt?.toISOString() ?? null,
     not_received_reason: o.notReceivedReason,
@@ -845,7 +856,8 @@ export class CustomerOrdersController {
       );
       return result;
     });
-    return { id: branchOrderId, pickup_code: updated.pickupCode };
+    // «رمز استلام آمن»: no code yet - it is issued when the order is ready
+    return { id: branchOrderId, fulfilment_method: updated.fulfilmentMethod };
   }
 
   // PDR-027: after a second failed delivery attempt (ONLINE only),

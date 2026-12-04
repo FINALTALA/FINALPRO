@@ -8,6 +8,8 @@ import { Prisma } from '../../generated/prisma/client';
 import { ActorSnapshot, readActorSnapshot } from '../audit/audit-actor-context';
 import { VendorMembership } from '../auth/vendor-membership.guard';
 import { PrismaService } from '../prisma/prisma.service';
+import { AuditLogService } from '../audit/audit-log.service';
+import { deliveryAddressDto } from './delivery-address-copy';
 import {
   computeAmountDue,
   computeAmountRefunded,
@@ -257,6 +259,7 @@ export class BranchOrderQueueService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly reconciliation: FulfilmentReconciliationService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   async requireBranch(vendorId: string, branchId: string) {
@@ -617,10 +620,31 @@ export class BranchOrderQueueService {
     branchId: string,
     branchOrderId: string,
     viewer: Viewer,
+    correlationId?: string,
   ) {
     await this.requireBranch(vendorId, branchId);
     const o = await this.requireOrder(vendorId, branchId, branchOrderId);
     const owner = isOwner(viewer);
+    // «عنوان التوصيل» (2026-12-04): a DELIVERY order's address, needed to
+    // deliver it - here, in ONE order's details, for the owner (any branch)
+    // and this branch's team (the guard refuses another branch; another
+    // store's order is 404 above). Never in the queue rows, the prep sheet,
+    // a notification or the timeline. Each showing is recorded - who, which
+    // order - never the address itself.
+    const deliveryAddress = deliveryAddressDto(o);
+    if (deliveryAddress) {
+      await this.auditLog.record({
+        actorId: viewer.userId,
+        correlationId: correlationId ?? 'order-details',
+        action: 'branch_order.delivery_address_viewed',
+        entityType: 'BranchOrder',
+        entityId: o.id,
+        afterState: {
+          role: viewer.membership.role,
+          branch_id: o.branchId,
+        },
+      });
+    }
     const media = await this.prisma.offerVariantMedia.findMany({
       where: {
         vendorId,
@@ -718,11 +742,12 @@ export class BranchOrderQueueService {
             }
           : null,
       },
-      // the same as both roles' lists show today (RB-ORD-004: no address)
       customer: {
         name: o.customerOrder.customer.displayName,
         phone: o.customerOrder.customer.user.phone,
       },
+      // DELIVERY only (null for a pickup order) - see above
+      delivery_address: deliveryAddress,
       items,
       item_count: pieceCount(items),
       payment: owner

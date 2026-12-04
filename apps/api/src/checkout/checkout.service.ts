@@ -59,13 +59,9 @@ import {
 } from './minimum-order.util';
 import { deliveryNotAvailableBlocker } from './delivery-coverage.util';
 import { buildReturnPolicySnapshot } from '../returns/return-policy.util';
+import { deliveryAddressCopy } from '../orders/delivery-address-copy';
 
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
-// Sprint 22: exported - the order-address-change pickup-conversion
-// path issues a fresh pickup code the exact same way, reusing this
-// constant rather than a re-derived copy of it.
-export const PICKUP_CODE_MAX_ATTEMPTS = 10;
-
 // Sprint 20b (FR-CART-012, platform terms only): the one, current
 // version string reserve() requires every request to name exactly -
 // bumping this (when the actual terms text changes) immediately makes
@@ -128,13 +124,6 @@ import {
   lockCustomerCheckout,
   reservationUnitsLimitExceeded,
 } from './reservation-customer-lock.util';
-
-// Sprint 22: exported too, same reasoning as PICKUP_CODE_MAX_ATTEMPTS above.
-export function generatePickupCode(): string {
-  return Math.floor(Math.random() * 1_000_000)
-    .toString()
-    .padStart(6, '0');
-}
 
 export function isUniqueViolation(err: unknown): boolean {
   return (
@@ -1676,9 +1665,10 @@ export class CheckoutService {
         paymentTransactionId = transaction.id;
       }
 
+      // «رمز استلام آمن»: no pickup code at confirm - it is issued when the
+      // order is marked ready and shown in her order then (never here)
       const createdBranchOrders: {
         id: string;
-        pickup_code: string | null;
         fulfilment_method: string;
         total: number;
       }[] = [];
@@ -1755,12 +1745,26 @@ export class CheckoutService {
             returnPolicySnapshot.returnPolicySnapshotVersion,
         };
 
-        const branchOrder =
-          fulfilmentMethod === 'PICKUP'
-            ? await this.createPickupBranchOrderWithRetry(tx, baseData)
-            : await tx.branchOrder.create({
-                data: { ...baseData, pickupCode: null },
-              });
+        // «عنوان التوصيل»: a copy of the address as it is now - the order
+        // never re-reads her address book (she may edit it later)
+        const addressRow = slot?.addressId
+          ? await tx.address.findUnique({ where: { id: slot.addressId } })
+          : null;
+        if (fulfilmentMethod === 'DELIVERY' && !addressRow) {
+          throw new ConflictException({
+            code: 'ADDRESS_NOT_FOUND',
+            message: 'The delivery address of this checkout is gone',
+          });
+        }
+        const branchOrder = await tx.branchOrder.create({
+          data: {
+            ...baseData,
+            pickupCode: null,
+            ...(fulfilmentMethod === 'DELIVERY' && addressRow
+              ? deliveryAddressCopy(addressRow)
+              : {}),
+          },
+        });
 
         for (const item of items) {
           await tx.branchOrderItem.create({
@@ -1814,10 +1818,16 @@ export class CheckoutService {
           branchId,
           branchOrder.id,
         );
+        await this.enqueueNewOrderForOwnerAndShopper(
+          tx,
+          vendorId,
+          branchId,
+          branchOrder.id,
+          actorId,
+        );
 
         createdBranchOrders.push({
           id: branchOrder.id,
-          pickup_code: branchOrder.pickupCode,
           fulfilment_method: fulfilmentMethod,
           total,
         });
@@ -1871,23 +1881,6 @@ export class CheckoutService {
     });
   }
 
-  /**
-   * Codex review round 2 (fix #7): a partial unique index on
-   * (branchId, pickupCode) for active PICKUP orders (see
-   * BranchOrder.pickupCode's own schema.prisma comment) makes a
-   * collision a real, if rare, possibility - retried with a fresh
-   * random code rather than ever surfacing the raw unique-violation.
-   *
-   * Found via the round-2 collision e2e test: a plain try/catch around
-   * tx.branchOrder.create() is NOT enough - Postgres aborts the WHOLE
-   * transaction the instant one statement errors (25P02, "current
-   * transaction is aborted"), so a caught P2002 still leaves every
-   * later statement on this same `tx` failing until a rollback happens.
-   * Each attempt is wrapped in its own SAVEPOINT so a collision only
-   * rolls back that one failed INSERT, not the entire confirm()
-   * transaction (the BranchOrders/stock decrements already written for
-   * OTHER branches in this same checkout must survive).
-   */
   // Sprint 19: recipient snapshot taken HERE, inside the SAME
   // transaction reserve() already holds the stock row lock under -
   // never resolved later at relay time. Owner(s) AND the branch's
@@ -1961,28 +1954,54 @@ export class CheckoutService {
     }
   }
 
-  private async createPickupBranchOrderWithRetry(
+  /**
+   * «تأكيد الطلب» (2026-12-04): with the order itself, in the same
+   * transaction (so a retried / replayed confirm never adds a second one -
+   * the reservation is consumed, the idempotent replay returns the saved
+   * answer, and Notification is unique per (event, recipient)):
+   *  - every OWNER of the store: «طلب جديد» - whether or not the branch has
+   *    active employees (they get NEW_ORDER_FOR_EMPLOYEE above);
+   *  - the shopper: «تم استلام طلبك», with the order's link.
+   * The payloads carry ids only - never an address, a code or a price.
+   */
+  private async enqueueNewOrderForOwnerAndShopper(
     tx: Prisma.TransactionClient,
-    baseData: Prisma.BranchOrderUncheckedCreateInput,
-  ) {
-    for (let attempt = 0; attempt < PICKUP_CODE_MAX_ATTEMPTS; attempt++) {
-      await tx.$executeRaw`SAVEPOINT pickup_code_attempt`;
-      try {
-        const order = await tx.branchOrder.create({
-          data: { ...baseData, pickupCode: generatePickupCode() },
-        });
-        await tx.$executeRaw`RELEASE SAVEPOINT pickup_code_attempt`;
-        return order;
-      } catch (err) {
-        await tx.$executeRaw`ROLLBACK TO SAVEPOINT pickup_code_attempt`;
-        if (isUniqueViolation(err) && attempt < PICKUP_CODE_MAX_ATTEMPTS - 1) {
-          continue;
-        }
-        throw err;
-      }
+    vendorId: string,
+    branchId: string,
+    branchOrderId: string,
+    shopperUserId: string,
+  ): Promise<void> {
+    const owners = await tx.vendorUser.findMany({
+      where: { vendorId, role: 'OWNER', status: 'ACTIVE' },
+      select: { userId: true },
+    });
+    for (const owner of owners) {
+      await this.outbox.enqueue(
+        {
+          eventType: 'branch_order.new_order_for_owner',
+          audience: 'STORE',
+          payload: {
+            vendor_id: vendorId,
+            branch_id: branchId,
+            branch_order_id: branchOrderId,
+            recipient_user_id: owner.userId,
+          },
+        },
+        tx,
+      );
     }
-    throw new Error(
-      'unreachable: pickup code retry loop exhausted without returning or throwing',
+    await this.outbox.enqueue(
+      {
+        eventType: 'branch_order.placed',
+        audience: 'CUSTOMER',
+        payload: {
+          vendor_id: vendorId,
+          branch_id: branchId,
+          branch_order_id: branchOrderId,
+          recipient_user_id: shopperUserId,
+        },
+      },
+      tx,
     );
   }
 }

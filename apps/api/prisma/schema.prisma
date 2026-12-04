@@ -1388,6 +1388,13 @@ enum NotificationType {
   READY_FOR_PICKUP
   /// To the customer - her DELIVERY order was handed to the courier.
   ORDER_SENT
+  /// «تأكيد الطلب» (2026-12-04): to the customer - her order was received
+  /// (one per BranchOrder, at confirm; the order id only - never a code or
+  /// an address).
+  ORDER_PLACED
+  /// To the store OWNER(s) - a new order in one of her branches (with or
+  /// without active employees there). Employees keep NEW_ORDER_FOR_EMPLOYEE.
+  NEW_ORDER_FOR_OWNER
   /// «التأخر وسبب التأخير» (2026-11-25): to the STORE only (the owner + the
   /// order's own branch's active employees) - once per order, the first time
   /// the delay sweep finds it late now. Never to the customer.
@@ -3184,6 +3191,13 @@ model BranchOrder {
   /// (same already-established pattern as e.g. StaffInvite's own
   /// partial unique index). A terminal order's code is free to be
   /// reused by a later active one.
+  ///
+  /// «رمز استلام آمن» (2026-12-04): issued ONLY when a PICKUP order is
+  /// marked ready (mark-ready), from crypto.randomInt - never at confirm,
+  /// never for DELIVERY. Kept (not hashed) because the shopper re-opens it
+  /// in her order for the whole 7-day hold; it is read by her own order
+  /// view (once ready) and compared at hand-over - never in a store
+  /// response, an audit row, a notification or a log.
   pickupCode            String?
   /// Sprint 10 (RB-ORD-003, PDR-005): set only for an ONLINE-paid
   /// BranchOrder, pointing at the ONE sandbox transaction that covers
@@ -3201,6 +3215,20 @@ model BranchOrder {
   /// paymentTransactionId above.
   addressId             String?
   address               Address?                 @relation(fields: [addressId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  /// «عنوان التوصيل» (2026-12-04): the delivery address AS IT WAS when the
+  /// order was confirmed (or changed while PLACED) - a copy, never re-read
+  /// from the shopper's address book, which she may edit later. DELIVERY
+  /// only (null for PICKUP; CHECK in SQL). Shown to the shopper, the owner
+  /// and the order's own branch team in the ORDER DETAILS only - never in a
+  /// list, a notification, an audit row or the prep sheet.
+  deliveryAddressLabel        String?
+  deliveryAddressLat          Float?
+  deliveryAddressLng          Float?
+  deliveryAddressLandmarkNote String?
+  deliveryAddressPhone1       String?
+  deliveryAddressPhone2       String?
+  deliveryAddressZone         DeliveryZoneRegion?
+  deliveryAddressCapturedAt   DateTime?
   fulfilmentMethod      FulfilmentMethod
   paymentMethod         BranchOrderPaymentMethod
   status                BranchOrderStatus        @default(PLACED)

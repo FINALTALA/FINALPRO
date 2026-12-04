@@ -124,6 +124,16 @@ export interface OrderItem {
   unit_price?: number;
   line_total?: number;
 }
+export interface DeliveryAddress {
+  label: string | null;
+  lat: number;
+  lng: number;
+  landmark_note: string | null;
+  phone_number_1: string;
+  phone_number_2: string | null;
+  zone: string | null;
+}
+
 export interface OrderDetail {
   id: string;
   number: string;
@@ -143,6 +153,10 @@ export interface OrderDetail {
   /** 2026-11-25: «متأخر الآن» and the team's delay reasons (store only) */
   delay?: OrderDelay;
   customer: { name: string | null; phone: string };
+  /** «عنوان التوصيل»: a DELIVERY order's own address (the copy taken at
+   * confirm) - in one order's details only, never in the queue; null for
+   * pickup. The server decides who gets it (owner, this branch's team). */
+  delivery_address?: DeliveryAddress | null;
   items: OrderItem[];
   item_count: number;
   payment: {

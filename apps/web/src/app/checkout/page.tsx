@@ -42,7 +42,8 @@ registerTranslations({
     "co.order_n": "طلب #{id}",
     "co.pickup": "استلام من المحل",
     "co.delivery": "توصيل",
-    "co.pickup_code": "رمز الاستلام: {code}",
+    "co.pickup_code_later": "سيظهر رمز الاستلام في «طلباتي» عندما يصبح طلبكِ جاهزاً في الفرع.",
+    "co.view_order": "عرض الطلب",
     "co.keep_shopping": "متابعة التسوق",
     "co.loading": "جارٍ التحميل...",
     "co.confirm_title": "تأكيد الطلب",
@@ -97,7 +98,8 @@ registerTranslations({
     "co.order_n": "Order #{id}",
     "co.pickup": "Pickup from the shop",
     "co.delivery": "Delivery",
-    "co.pickup_code": "Pickup code: {code}",
+    "co.pickup_code_later": "Your pickup code will show in «My orders» once your order is ready at the branch.",
+    "co.view_order": "View order",
     "co.keep_shopping": "Continue shopping",
     "co.loading": "Loading...",
     "co.confirm_title": "Confirm the order",
@@ -239,7 +241,6 @@ interface ReserveResponse {
 
 interface ConfirmedBranchOrder {
   id: string;
-  pickup_code: string | null;
   fulfilment_method: string;
   total: number;
 }
@@ -513,11 +514,15 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
               <div>{fmt(t("co.order_n"), { id: o.id.slice(0, 8) })}</div>
               <div className="muted">{o.fulfilment_method === "PICKUP" ? t("co.pickup") : t("co.delivery")}</div>
               <div className="product-card-price">{o.total} ₪</div>
-              {o.pickup_code && (
-                <div style={{ marginTop: 8, fontWeight: 600 }}>
-                  {fmt(t("co.pickup_code"), { code: o.pickup_code })}
+              {/* «رمز استلام آمن»: never here - it is issued when the order is ready */}
+              {o.fulfilment_method === "PICKUP" && (
+                <div className="muted" style={{ marginTop: 8 }} data-testid="checkout-pickup-code-later">
+                  {t("co.pickup_code_later")}
                 </div>
               )}
+              <a href={`/cart?tab=orders&order=${encodeURIComponent(o.id)}`} className="button-link" style={{ marginTop: 8 }}>
+                {t("co.view_order")}
+              </a>
             </div>
           ))}
           <a href="/discovery" className="button-link">

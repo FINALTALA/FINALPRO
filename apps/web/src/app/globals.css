@@ -6761,6 +6761,8 @@ html[data-embed="management"] .mypage-back { display: none; }
 .cart-orders .customer-order-actions { padding-top: 3px; }.cart-orders .customer-order-actions .button-secondary { border-color: rgba(255,221,191,.34); background: rgba(255,250,244,.08); color: #fffaf3; }
 @media (max-width: 760px) { .cart-orders .customer-order-card { padding: 17px; }.cart-orders .customer-order-head { align-items: flex-start !important; gap: 10px; }.cart-orders .customer-order-item { align-items: flex-start !important; flex-direction: column; } }
 .cart-orders .customer-order-card { gap: 12px; }
+/* «تأكيد الطلب»: the order a «تم استلام طلبك» notification opened */
+.cart-orders .customer-order-card.customer-order-focus { outline: 2px solid currentColor; outline-offset: 3px; }
 .cart-orders .customer-order-overview { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; align-items: stretch; }
 .cart-orders .customer-order-items { grid-column: 1 / -1; margin-top: 0 !important; padding: 11px 14px; }
 .cart-orders .customer-order-fulfilment,
