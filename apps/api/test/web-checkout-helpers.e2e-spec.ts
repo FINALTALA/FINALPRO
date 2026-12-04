@@ -149,7 +149,7 @@ describe('Sprint 14 / TB-1 - cart line state', () => {
     id: 'l1',
     quantity: 1,
     availability: 'available',
-    max_quantity: null,
+    quantity_available: true,
     purchase_limit: 10,
     purchasable: true,
   };
@@ -158,26 +158,24 @@ describe('Sprint 14 / TB-1 - cart line state', () => {
     expect(lineState(base)).toBe('ok');
     expect(lineState({ ...base, availability: 'sold_out' })).toBe('sold_out');
     expect(lineState({ ...base, purchasable: false })).toBe('unavailable');
-    // The server only sends max_quantity when the line asks for too much.
-    expect(lineState({ ...base, quantity: 5, max_quantity: 2 })).toBe(
+    // The server only says whether the saved quantity can be prepared now.
+    expect(lineState({ ...base, quantity: 5, quantity_available: false })).toBe(
       'exceeds_max',
     );
     // A pre-limit line above the public limit can't be checked out either.
-    expect(lineState({ ...base, quantity: 12, max_quantity: 10 })).toBe(
-      'exceeds_max',
-    );
+    expect(lineState({ ...base, quantity: 12 })).toBe('exceeds_max');
   });
 
-  it('names the reported maximum only when the quantity fails, the limit when over it, and no number for low stock', () => {
-    expect(lineMessage({ ...base, quantity: 5, max_quantity: 2 })).toContain(
-      '2',
-    );
-    const overLimit = lineMessage({ ...base, quantity: 12, max_quantity: 10 });
+  it('never names a stock figure: the limit when over it, a plain message otherwise', () => {
+    const short = lineMessage({
+      ...base,
+      quantity: 5,
+      quantity_available: false,
+    });
+    expect(short).toContain('لا تتوفر هذه الكمية');
+    expect(short).not.toMatch(/\d/);
+    const overLimit = lineMessage({ ...base, quantity: 12 });
     expect(overLimit).toContain('الحد الأقصى 10');
-    // Over the limit AND over stock: the (smaller) available figure.
-    expect(lineMessage({ ...base, quantity: 12, max_quantity: 7 })).toContain(
-      '7',
-    );
     const low = lineMessage({ ...base, availability: 'low_stock' });
     expect(low).toBe('كمية محدودة.');
     expect(low).not.toMatch(/\d/);

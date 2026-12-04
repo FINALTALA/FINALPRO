@@ -39,6 +39,9 @@ import { colorDisplayName, swatchBackground } from "@/lib/colorName";
 import "@/lib/pdpText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
 import { CompositionView } from "@/components/CompositionView";
+
+/** The public most of one version per order (the cart's CART_LINE_LIMIT). */
+const PDP_PURCHASE_LIMIT = 10;
 import type { Composition } from "@/lib/composition";
 import { specValueText } from "@/lib/specCodes";
 import "@/lib/offerWizardText";
@@ -301,6 +304,8 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const t = (key: string) => translate(lang, key);
   const sgText = SIZE_GUIDE_TEXT[lang];
   const [adding, setAdding] = useState(false);
+  // «سلامة السلة»: the quantity chosen for ONE version (back to 1 when the version changes)
+  const [qtyFor, setQtyFor] = useState<{ id: string | null; n: number }>({ id: null, n: 1 });
   const [added, setAdded] = useState(false);
   const [cartError, setCartError] = useState<UiMsg | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -400,7 +405,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     try {
       await apiFetch("/cart/items", {
         method: "POST",
-        body: { vendor_id: data.vendor_id, offer_variant_id: addedId, quantity: 1 },
+        body: { vendor_id: data.vendor_id, offer_variant_id: addedId, quantity: qtyFor.id === addedId ? qtyFor.n : 1 },
         idempotencyKey: newIdempotencyKey("cart-add"),
       });
       setAdded(true);
@@ -979,6 +984,19 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
             )}
 
             <div className="pdp-cart-row">
+              {/* «سلامة السلة»: − n + for a version that can be bought - up to the
+                  public limit (10); the server decides what one branch can fill
+                  and says so without any stock figure */}
+              {buyState === "buy" && chosen && (() => {
+                const qty = qtyFor.id === chosen.id ? qtyFor.n : 1;
+                return (
+                  <div className="pdp-qty" role="group" aria-label={t("pdp.qty")}>
+                    <button type="button" aria-label={t("pdp.qty_less")} disabled={adding || qty <= 1} onClick={() => setQtyFor({ id: chosen.id, n: qty - 1 })} data-testid="pdp-qty-less">−</button>
+                    <output aria-live="polite" data-testid="pdp-qty">{qty}</output>
+                    <button type="button" aria-label={t("pdp.qty_more")} disabled={adding || qty >= PDP_PURCHASE_LIMIT} onClick={() => setQtyFor({ id: chosen.id, n: qty + 1 })} data-testid="pdp-qty-more">+</button>
+                  </div>
+                );
+              })()}
               {/* «دقة صفحة المنتج قبل السلة»: one state - ask for the missing choice
                   (focus moves there), buy, or say why not (sold out ≠ not purchasable). */}
               <button type="button" className={`pdp-cart${buyState === "pick_color" || buyState === "pick_size" ? " is-pick" : ""}`}

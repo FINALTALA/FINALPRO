@@ -21,7 +21,11 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { lockDeliveryWindowRow } from '../delivery-windows/delivery-window-locking.util';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
-import { groupByVendorAndBranch, GroupingItem } from './checkout-grouping.util';
+import {
+  branchesCoveringAll,
+  groupByVendorAndBranch,
+  GroupingItem,
+} from './checkout-grouping.util';
 import {
   assertItemsPurchasable,
   assertItemsPurchasableReadOnly,
@@ -281,8 +285,11 @@ export class CheckoutService {
       quantity: ci.quantity,
     }));
 
-    const availabilityByVariant =
-      await this.buildAvailabilityMap(groupingItems);
+    // her own live hold is the one she will replace: it counts as available
+    const availabilityByVariant = await this.buildAvailabilityMap(
+      groupingItems,
+      customerId,
+    );
     const { groups, unavailableItems } = groupByVendorAndBranch(
       groupingItems,
       availabilityByVariant,
@@ -428,8 +435,12 @@ export class CheckoutService {
           cart_item_ids: g.cartItemIds,
           items,
           subtotal,
-          fragmented: g.fragmented,
+          // «سلامة السلة والحجز واختيار الفرع»: one group per store; when no
+          // single branch can prepare all of it, it is blocked (no branch,
+          // nothing reserved from it) - NO_SINGLE_BRANCH_FOR_STORE
+          blocked_reason: g.blockedReason,
           eligible_branches: eligibleBranches,
+          // a neutral default («فرع متاح»), never "nearest"
           suggested_branch_id: g.eligibleBranchIds[0] ?? null,
         };
       }),
@@ -465,6 +476,9 @@ export class CheckoutService {
    */
   private async buildAvailabilityMap(
     items: GroupingItem[],
+    /** her own LIVE hold counts as available again (she replaces it) */
+    customerId?: string,
+    db: Prisma.TransactionClient | PrismaService = this.prisma,
   ): Promise<
     Map<
       string,
@@ -481,12 +495,27 @@ export class CheckoutService {
       string,
       { branchId: string; availableQuantity: number; createdAt: Date }[]
     >();
+    const own = new Map<string, number>();
+    if (customerId) {
+      const held = await db.checkoutReservationItem.findMany({
+        where: {
+          reservation: { customerId, expiresAt: { gt: new Date() } },
+          offerVariantId: { in: items.map((i) => i.offerVariantId) },
+        },
+        select: { branchId: true, offerVariantId: true, quantity: true },
+      });
+      for (const h of held) {
+        const key = `${h.branchId}:${h.offerVariantId}`;
+        own.set(key, (own.get(key) ?? 0) + h.quantity);
+      }
+    }
     for (const [variantId, rows] of stock) {
       map.set(
         variantId,
         rows.map((r) => ({
           branchId: r.branchId,
-          availableQuantity: r.available,
+          availableQuantity:
+            r.available + (own.get(`${r.branchId}:${variantId}`) ?? 0),
           createdAt: r.branchCreatedAt,
         })),
       );
@@ -736,6 +765,67 @@ export class CheckoutService {
           branchMinimumOrderValue,
           customerNote: group.customer_note ?? null,
         });
+      }
+
+      // «سلامة السلة والحجز واختيار الفرع»: the server's own groups, never the
+      // browser's - one group per store (a store is never split between
+      // branches), built from the cart lines read above; the chosen branch
+      // must still be able to prepare EVERY line of its store's group in its
+      // quantity (live availability, her own replaced hold counted back).
+      // No other branch is chosen for her, nothing is moved. The locked
+      // stock check below stays the final guarantee.
+      {
+        const seen = new Set<string>();
+        for (const g of resolvedGroups) {
+          if (seen.has(g.vendorId)) {
+            throw new ConflictException({
+              code: 'STORE_SPLIT_NOT_ALLOWED',
+              message:
+                "A store's products are prepared by ONE branch - choose one branch for this store",
+              details: [{ vendor_id: g.vendorId }],
+            });
+          }
+          seen.add(g.vendorId);
+        }
+        const availability = await this.buildAvailabilityMap(
+          resolvedGroups.flatMap((g) =>
+            g.items.map((i) => ({
+              cartItemId: i.cartItemId,
+              vendorId: g.vendorId,
+              offerVariantId: i.offerVariantId,
+              quantity: i.quantity,
+            })),
+          ),
+          customerId,
+          tx,
+        );
+        for (const g of resolvedGroups) {
+          const eligible = branchesCoveringAll(
+            g.items.map((i) => ({
+              cartItemId: i.cartItemId,
+              vendorId: g.vendorId,
+              offerVariantId: i.offerVariantId,
+              quantity: i.quantity,
+            })),
+            availability,
+          );
+          if (eligible.length === 0) {
+            throw new ConflictException({
+              code: 'NO_SINGLE_BRANCH_FOR_STORE',
+              message:
+                "No single branch can prepare all of this store's products in these quantities",
+              details: [{ vendor_id: g.vendorId }],
+            });
+          }
+          if (!eligible.includes(g.branchId)) {
+            throw new ConflictException({
+              code: 'BRANCH_NOT_ELIGIBLE',
+              message:
+                "This branch can no longer prepare all of this store's products - review your choice",
+              details: [{ vendor_id: g.vendorId, branch_id: g.branchId }],
+            });
+          }
+        }
       }
 
       // Codex review round 4 on commit 95a8430 (fix #1): one single,
@@ -1209,6 +1299,9 @@ export class CheckoutService {
     return {
       reservation_id: reservation.id,
       expires_at: reservation.expiresAt.toISOString(),
+      // the page counts down from (expires_at - server_time), never from its
+      // own clock; confirm() decides
+      server_time: new Date().toISOString(),
       items: reservation.items.map((i) => ({
         vendor_id: i.vendorId,
         branch_id: i.branchId,

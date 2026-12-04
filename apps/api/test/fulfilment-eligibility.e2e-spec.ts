@@ -505,7 +505,7 @@ describe('PD-2 fulfilment facts = checkout (e2e)', () => {
       .set('Authorization', `Bearer ${b.token}`)
       .expect(200);
     expect(cart.body.find((i: { id: string }) => i.id === bItem)).toMatchObject(
-      { availability: 'sold_out', max_quantity: null },
+      { availability: 'sold_out', quantity_available: false },
     );
     // B, who saw it available a moment ago, is refused by reserve itself.
     const late = await request(http())
@@ -609,7 +609,7 @@ describe('PD-2 fulfilment facts = checkout (e2e)', () => {
       cart.body.find((i: { id: string }) => i.id === y.body.id),
     ).toMatchObject({
       availability: 'sold_out',
-      max_quantity: null,
+      quantity_available: false,
       purchasable: true,
     });
   });

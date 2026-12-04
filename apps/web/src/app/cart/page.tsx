@@ -436,16 +436,6 @@ function Cart() {
                     {message}
                   </p>
                 )}
-                {state === "exceeds_max" && item.max_quantity !== null && (
-                  <button
-                    className="button-link"
-                    style={{ marginTop: 8 }}
-                    disabled={busy}
-                    onClick={() => updateQuantity(item, item.max_quantity!)}
-                  >
-                    {fmt(t("cart.set_quantity"), { n: item.max_quantity })}
-                  </button>
-                )}
               </div>
             );
           })}

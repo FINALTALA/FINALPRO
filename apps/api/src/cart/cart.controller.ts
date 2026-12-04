@@ -104,11 +104,12 @@ export class CartController {
   }
 
   /**
-   * «دقة صفحة المنتج قبل السلة»: refuses an add whose version is sold out
-   * now (409 VARIANT_SOLD_OUT) or whose resulting line quantity no single
-   * sellable branch can fill (409 QUANTITY_NOT_AVAILABLE; details carry the
-   * most this line can hold, capped at CART_LINE_LIMIT, and what is already
-   * in the cart). Read-only - reserve / confirm keep the real lock.
+   * «دقة صفحة المنتج قبل السلة» + «سلامة السلة والحجز واختيار الفرع»: refuses
+   * a line quantity - an add, or a change of a cart line - whose version is
+   * sold out now (409 VARIANT_SOLD_OUT) or that no single sellable branch can
+   * fill (409 QUANTITY_NOT_AVAILABLE). The details carry only what is
+   * already in the cart - never a branch's stock or a number derived from
+   * it. Read-only: nothing is held for a cart line (reserve holds).
    */
   private async assertAddable(
     vendorId: string,
@@ -131,13 +132,9 @@ export class CartController {
     if (lineQuantity > oneBranch) {
       throw new ConflictException({
         code: 'QUANTITY_NOT_AVAILABLE',
-        message: 'The requested quantity is not available',
-        details: [
-          {
-            max_quantity: Math.min(oneBranch, CART_LINE_LIMIT),
-            in_cart: inCart,
-          },
-        ],
+        message:
+          'This quantity is not available right now - choose a smaller quantity',
+        details: [{ in_cart: inCart }],
       });
     }
   }
@@ -167,12 +164,11 @@ export class CartController {
   // Sprint 14 (PDR-017, approved baseline 3.4): the cart is the one
   // surface that may show a quantity limit - each line reports its
   // availability bucket, whether the offer/store is still purchasable,
-  // the public per-line `purchase_limit`, and - TB-1 - `max_quantity`
-  // ONLY when the line asks for more than it can get: the most ONE
-  // branch can fulfil right now (checkout never splits a line), capped
-  // at the purchase limit, so the cart never reveals stock above it.
-  // Otherwise null. The real stock/eligibility enforcement stays in
-  // quote/reserve/confirm.
+  // the public per-line `purchase_limit`, and `quantity_available` -
+  // whether ONE sellable branch can prepare the saved quantity right now
+  // (checkout never splits a store). A yes/no, never a figure: the cart
+  // reveals no branch stock. The real stock/eligibility enforcement stays
+  // in quote/reserve/confirm.
   @Get()
   async list(@CurrentUser() user: AuthenticatedUser) {
     const customerId = await this.requireCustomerId(user);
@@ -222,13 +218,13 @@ export class CartController {
       const stock = purchasable
         ? (available.get(item.offerVariantId)?.maxSingleBranch ?? 0)
         : 0;
-      const canGet = Math.min(stock, CART_LINE_LIMIT);
       return {
         ...cartItemDto(item),
         availability: bucketForStock(stock),
         purchase_limit: CART_LINE_LIMIT,
-        max_quantity:
-          purchasable && stock > 0 && item.quantity > canGet ? canGet : null,
+        // «سلامة السلة»: whether ONE branch can fill this line's quantity now
+        // - a yes / no, never the stock behind it
+        quantity_available: purchasable && stock > 0 && item.quantity <= stock,
         purchasable,
         pickup_opening: purchasable
           ? (pickupOpening.get(item.id) ?? null)
@@ -419,6 +415,19 @@ export class CartController {
         existing.offerVariantId,
         dto.quantity,
         id,
+      );
+      // «سلامة السلة والحجز واختيار الفرع»: the real availability, not only
+      // the 10 limit - a quantity that cannot be bought is never saved (the
+      // line keeps its saved quantity; the refusal names only that)
+      const saved = await tx.cartItem.findUniqueOrThrow({
+        where: { id },
+        select: { quantity: true },
+      });
+      await this.assertAddable(
+        existing.vendorId,
+        existing.offerVariantId,
+        dto.quantity,
+        saved.quantity,
       );
       return tx.cartItem.update({
         where: { id },

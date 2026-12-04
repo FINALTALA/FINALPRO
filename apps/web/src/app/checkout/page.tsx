@@ -53,13 +53,23 @@ registerTranslations({
     "co.not_available": "غير متاح",
     "co.review_new_prices": "مراجعة بالأسعار الجديدة",
     "co.cancel_back": "إلغاء والعودة",
-    "co.hold_valid": "الحجز صالح لمدة {n} دقيقة تقريباً - أكملي الدفع قبل انتهاء الوقت.",
+    "co.hold_left": "الحجز صالح لمدة {time} - أكملي الطلب قبل انتهاء الوقت.",
+    "co.hold_expired": "انتهت مدة الحجز - لم يُنشأ أي طلب ولم يُخصم أي مبلغ.",
+    "co.restart": "ابدئي الطلب من جديد",
     "co.total": "الإجمالي: {total} ₪",
     "co.confirm": "تأكيد الطلب",
     "co.title": "إتمام الطلب",
     "co.unavailable_items": "بعض العناصر لم تعد متوفرة بالكمية المطلوبة ولن تُشترى الآن.",
     "co.subtotal": "المجموع الفرعي: {n} ₪",
-    "co.fragmented": "تعذّر تغطية كل العناصر من فرع واحد - قُسّمت تلقائياً على أقرب فرع مؤهل.",
+    "co.blocked": "لا يوجد فرع واحد يستطيع تجهيز كل منتجات هذا المتجر بهذه الكميات.",
+    "co.blocked_hint": "لن يُضمّن هذا المتجر في الطلب. خفّضي الكمية أو احذفي منتجات منه في السلة، ثم أعيدي المحاولة.",
+    "co.edit_cart": "تعديل السلة",
+    "co.branch_many": "كل هذه الفروع تستطيع تجهيز كل منتجات هذا المتجر - اخترنا لكِ فرعاً متاحاً، ويمكنك اختيار غيره.",
+    "co.err.no_group": "لا يوجد متجر يمكن إتمام طلبه حالياً - عدّلي السلة.",
+    "co.review.BRANCH_NOT_ELIGIBLE": "الفرع الذي اخترتِه لم يعد يستطيع تجهيز كل منتجات هذا المتجر - حدّثنا الخيارات، راجعي اختيارك.",
+    "co.review.NO_SINGLE_BRANCH_FOR_STORE": "لم يعد هناك فرع واحد يستطيع تجهيز كل منتجات أحد المتاجر - حدّثنا الخيارات، راجعيها.",
+    "co.review.STORE_SPLIT_NOT_ALLOWED": "منتجات المتجر الواحد تُجهَّز من فرع واحد - حدّثنا الخيارات، راجعيها.",
+    "co.review.INSUFFICIENT_STOCK": "تغيّر التوفر قبل الحجز - حدّثنا الخيارات، راجعي اختيارك.",
     "co.branch": "الفرع",
     "co.method": "طريقة الاستلام",
     "co.no_method_branch": "لا توجد طريقة استلام أو توصيل متاحة لهذا الفرع حالياً - اختاري فرعاً آخر.",
@@ -108,13 +118,23 @@ registerTranslations({
     "co.not_available": "Not available",
     "co.review_new_prices": "Review the new prices",
     "co.cancel_back": "Cancel and go back",
-    "co.hold_valid": "The hold is valid for about {n} minutes - complete payment before it runs out.",
+    "co.hold_left": "The hold is valid for {time} - complete the order before it runs out.",
+    "co.hold_expired": "The hold has expired - no order was created and nothing was charged.",
+    "co.restart": "Start the order again",
     "co.total": "Total: ₪{total}",
     "co.confirm": "Confirm the order",
     "co.title": "Checkout",
     "co.unavailable_items": "Some items are no longer available in the quantity asked for and won't be bought now.",
     "co.subtotal": "Subtotal: ₪{n}",
-    "co.fragmented": "Not every item could come from one branch - they were split automatically to the nearest eligible branch.",
+    "co.blocked": "No single branch can prepare all of this store's products in these quantities.",
+    "co.blocked_hint": "This store won't be part of the order. Lower a quantity or remove products of it in your cart, then try again.",
+    "co.edit_cart": "Edit the cart",
+    "co.branch_many": "Each of these branches can prepare all of this store's products - an available one is chosen for you; you can choose another.",
+    "co.err.no_group": "No store can be completed right now - edit your cart.",
+    "co.review.BRANCH_NOT_ELIGIBLE": "The branch you chose can no longer prepare all of this store's products - the options were refreshed, review your choice.",
+    "co.review.NO_SINGLE_BRANCH_FOR_STORE": "No single branch can prepare all of one store's products any more - the options were refreshed, review them.",
+    "co.review.STORE_SPLIT_NOT_ALLOWED": "One store's products are prepared by one branch - the options were refreshed, review them.",
+    "co.review.INSUFFICIENT_STOCK": "Availability changed before the hold - the options were refreshed, review your choice.",
     "co.branch": "Branch",
     "co.method": "How you receive it",
     "co.no_method_branch": "This branch has no pickup or delivery available right now - choose another branch.",
@@ -190,7 +210,8 @@ interface QuoteGroup {
   cart_item_ids: string[];
   items: QuoteItem[];
   subtotal: number;
-  fragmented: boolean;
+  /** «سلامة السلة»: no single branch can prepare all of it - not part of the order */
+  blocked_reason: "NO_SINGLE_BRANCH_FOR_STORE" | null;
   eligible_branches: EligibleBranch[];
   suggested_branch_id: string | null;
 }
@@ -226,6 +247,8 @@ const CURRENT_PLATFORM_TERMS_VERSION = "2026-10-v1";
 interface ReserveResponse {
   reservation_id: string;
   expires_at: string;
+  /** the server's clock when it answered - the countdown is (expires_at - server_time) */
+  server_time?: string;
   items: {
     offer_variant_id: string;
     unit_price: number;
@@ -278,7 +301,16 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
   };
   const [busy, setBusy] = useState(false);
   const [reservation, setReservation] = useState<ReserveResponse | null>(null);
-  const [expiresInMinutes, setExpiresInMinutes] = useState(0);
+  // «سلامة السلة»: the hold's end on THIS page's clock, from the server's own
+  // (expires_at - server_time) - display only; confirm() is decided by the server
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(0);
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => {
+    if (deadline === null) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [deadline]);
   // Generated once per reservation, not per confirm() call - a
   // double-click or network retry of the SAME confirm attempt must
   // reuse the same key so the backend's IdempotencyInterceptor can
@@ -322,6 +354,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
         setAddresses(addressList);
         const initial: Record<string, GroupChoice> = {};
         for (const g of quoteRes.groups) {
+          if (g.blocked_reason) continue; // no branch can take it: no choice to make
           const branchId = g.suggested_branch_id ?? g.eligible_branches[0]?.branch_id ?? "";
           initial[groupKey(g)] = {
             branchId,
@@ -347,7 +380,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
         }
         setError({ api: err, key: "co.err.quote" });
       });
-  }, [router]);
+  }, [router, reloadKey]);
 
   function updateChoice(key: string, patch: Partial<GroupChoice>) {
     setChoices((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
@@ -359,11 +392,17 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
 
   async function reserve() {
     if (!quote) return;
-    if (!allGroupsFulfillable(quote.groups.map((g) => choices[groupKey(g)]?.fulfilmentMethod ?? null))) {
+    // a blocked store group is never sent: nothing of it is held or ordered
+    const activeGroups = quote.groups.filter((g) => !g.blocked_reason);
+    if (activeGroups.length === 0) {
+      setError({ key: "co.err.no_group" });
+      return;
+    }
+    if (!allGroupsFulfillable(activeGroups.map((g) => choices[groupKey(g)]?.fulfilmentMethod ?? null))) {
       setError({ key: "co.err.no_method" });
       return;
     }
-    for (const g of quote.groups) {
+    for (const g of activeGroups) {
       const choice = choices[groupKey(g)];
       if (
         choice?.fulfilmentMethod === "DELIVERY" &&
@@ -380,7 +419,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
     setBusy(true);
     setError(null);
     try {
-      const groups = quote.groups.map((g) => {
+      const groups = activeGroups.map((g) => {
         const choice = choices[groupKey(g)];
         return {
           cart_item_ids: g.cart_item_ids,
@@ -407,14 +446,22 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
         idempotencyKey: newIdempotencyKey("checkout-reserve"),
       });
       setReservation(res);
-      setExpiresInMinutes(
-        Math.max(0, Math.round((new Date(res.expires_at).getTime() - Date.now()) / 60000)),
-      );
+      const left = new Date(res.expires_at).getTime() - new Date(res.server_time ?? res.expires_at).getTime();
+      setNowMs(Date.now());
+      setDeadline(Date.now() + Math.max(0, res.server_time ? left : 10 * 60_000));
       setConfirmIdempotencyKey(newIdempotencyKey("checkout-confirm"));
     } catch (err) {
       // PD-5.1: the slot rule is the server's - say why a window was refused
       // (co.slot.<code>; worded at render by errorText).
-      setError({ api: err, key: "co.err.reserve" });
+      // «سلامة السلة»: a choice the server no longer accepts - never
+      // redistributed: say why and refresh the options for her to review
+      if (err instanceof ApiError && ["BRANCH_NOT_ELIGIBLE", "NO_SINGLE_BRANCH_FOR_STORE", "STORE_SPLIT_NOT_ALLOWED", "INSUFFICIENT_STOCK"].includes(err.code)) {
+        setError({ key: `co.review.${err.code}` });
+        setQuote(null);
+        setReloadKey((k) => k + 1);
+      } else {
+        setError({ api: err, key: "co.err.reserve" });
+      }
     } finally {
       setBusy(false);
     }
@@ -458,6 +505,8 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
         if (hasChanges(summary)) setPriceChange(summary);
         else setError({ api: err, key: "co.err.confirm" });
       } else if (err instanceof ApiError && err.code === "RESERVATION_EXPIRED") {
+        setDeadline(Date.now());
+        setNowMs(Date.now());
         setError({ text: expiredReservationMessage(lang) });
         setReservation(null);
       } else if (err instanceof ApiError && err.code === "RESERVATION_NOT_FOUND") {
@@ -484,6 +533,15 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
     setReservation(null);
     setPriceChange(null);
     setPaymentError(null);
+  }
+
+  /** «ابدئي الطلب من جديد»: release what is left of the hold and quote the cart again. */
+  async function restartCheckout() {
+    await cancelReservationAndRestart();
+    setDeadline(null);
+    setError(null);
+    setQuote(null);
+    setReloadKey((k) => k + 1);
   }
 
   // Sprint 14: after CHECKOUT_PRICE_CHANGED the customer reviews the new
@@ -537,7 +595,9 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
   }
 
   if (reservation) {
-    const expiresIn = expiresInMinutes;
+    const remainingMs = deadline === null ? 0 : Math.max(0, deadline - nowMs);
+    const expired = deadline !== null && remainingMs <= 0;
+    const mmss = `${Math.floor(remainingMs / 60000)}:${String(Math.floor((remainingMs % 60000) / 1000)).padStart(2, "0")}`;
     const total =
       reservation.items.reduce((s, i) => s + i.unit_price * i.quantity, 0) +
       reservation.slots.reduce((s, sl) => s + sl.delivery_fee, 0);
@@ -594,10 +654,21 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
           </div>
         )}
 
-        {!priceChange && (
+        {!priceChange && expired && (
+          <div className="card" style={{ maxWidth: 560 }} role="alert" data-testid="checkout-hold-expired">
+            <strong>{t("co.hold_expired")}</strong>
+            <div style={{ marginTop: 12 }}>
+              <button className="button" onClick={() => void restartCheckout()} disabled={busy}>
+                {t("co.restart")}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!priceChange && !expired && (
           <div className="card" style={{ maxWidth: 560 }}>
-            <p className="muted">
-              {fmt(t("co.hold_valid"), { n: expiresIn })}
+            <p className="muted" role="timer" aria-live="off" data-testid="checkout-hold-countdown">
+              {fmt(t("co.hold_left"), { time: mmss })}
             </p>
             <div className="product-card-price" style={{ marginTop: 8 }}>
               {fmt(t("co.total"), { total })}
@@ -657,6 +728,19 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
       <div style={{ maxWidth: 640, width: "100%", display: "flex", flexDirection: "column", gap: 16 }}>
         {quote.groups.map((g) => {
           const key = groupKey(g);
+          if (g.blocked_reason) {
+            // «سلامة السلة»: kept in the cart, never split, nothing held from it
+            return (
+              <div key={key} className="card checkout-group-blocked" role="alert" data-testid="checkout-group-blocked">
+                <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                  {g.items.map((i) => pickText(lang, i.title_en, i.title_ar)).join(t("co.list_sep"))}
+                </div>
+                <p style={{ margin: "6px 0" }}><strong>{t("co.blocked")}</strong></p>
+                <p className="muted" style={{ margin: "0 0 8px" }}>{t("co.blocked_hint")}</p>
+                <a href="/cart" className="button-link">{t("co.edit_cart")}</a>
+              </div>
+            );
+          }
           const choice = choices[key];
           if (!choice) return null;
           const branch = branchFor(g, choice.branchId);
@@ -666,11 +750,6 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
                 {g.items.map((i) => pickText(lang, i.title_en, i.title_ar)).join(t("co.list_sep"))}
               </div>
               <div className="muted">{fmt(t("co.subtotal"), { n: g.subtotal })}</div>
-              {g.fragmented && (
-                <p className="muted">
-                  {t("co.fragmented")}
-                </p>
-              )}
 
               <div className="field">
                 <label>{t("co.branch")}</label>
@@ -696,6 +775,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
                     </option>
                   ))}
                 </select>
+                {g.eligible_branches.length > 1 && <p className="muted" style={{ margin: "6px 0 0" }}>{t("co.branch_many")}</p>}
               </div>
 
               <div className="field">
@@ -852,20 +932,20 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
           </div>
         )}
 
-        {quote.groups.length > 0 && (
+        {quote.groups.some((g) => !g.blocked_reason) && (
           <button
             className="button"
             onClick={reserve}
             disabled={
               busy ||
               !termsAccepted ||
-              !allGroupsFulfillable(quote.groups.map((g) => choices[groupKey(g)]?.fulfilmentMethod ?? null))
+              !allGroupsFulfillable(quote.groups.filter((g) => !g.blocked_reason).map((g) => choices[groupKey(g)]?.fulfilmentMethod ?? null))
             }
           >
             {t("co.continue")}
           </button>
         )}
-        {quote.groups.length === 0 && (
+        {!quote.groups.some((g) => !g.blocked_reason) && (
           <p className="muted">{t("co.nothing")}</p>
         )}
       </div>
