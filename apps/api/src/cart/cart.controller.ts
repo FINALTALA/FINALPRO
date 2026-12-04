@@ -2,6 +2,7 @@ import {
   Body,
   ConflictException,
   Controller,
+  HttpException,
   Delete,
   Get,
   NotFoundException,
@@ -31,6 +32,7 @@ import { assertItemsPurchasable } from '../checkout/purchase-eligibility.util';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
 import { AddCartItemDto } from './dto/add-cart-item.dto';
 import { UpdateCartItemDto } from './dto/update-cart-item.dto';
+import { MergeGuestCartDto } from './dto/merge-guest-cart.dto';
 import {
   CART_LINE_LIMIT,
   assertWithinCartLineLimit,
@@ -85,7 +87,9 @@ function cartItemDto(item: {
 // Deliberately no fulfilment/branch concept here at all - that's
 // chosen at checkout (RB-ORD-002), not add-to-cart. PDR-002 restricts
 // cart entirely to signed-in customers - SessionAuthGuard is the whole
-// boundary; there is no guest cart anywhere in this codebase to merge.
+// boundary. «سلة الزائرة» (2026-12-04): a visitor's cart lives ONLY in her
+// browser (never stored here, no public endpoint); once she signs in it is
+// offered to POST /cart/merge-guest below, which rebuilds every line here.
 @Controller('cart')
 @UseGuards(SessionAuthGuard)
 export class CartController {
@@ -396,6 +400,157 @@ export class CartController {
     return responseBody;
   }
 
+  /**
+   * «سلة الزائرة والدمج الآمن» (2026-12-04): the signed-in shopper's own
+   * visitor cart (kept in her browser until now) joins her cart here. Only
+   * the version id and the quantity come from the browser - the store, the
+   * product, the price and the availability are all read here, with the
+   * SAME rules as adding to the cart (the version and its product exist and
+   * are on sale, the store is published and its subscription active, the
+   * line limit of 10 for the version across her cart, one sellable branch
+   * able to supply the whole line).
+   *
+   * A line that does not pass is NOT added and NOT changed (never lowered to
+   * what would fit): it is reported back with its reason, so the page keeps
+   * it for her to see. The others are added (an existing line of the same
+   * version grows). Nothing is held - this is a cart, not a reservation.
+   * One transaction, one SAVEPOINT per line (a refused line rolls back only
+   * itself), the idempotent answer recorded with it: a retried request
+   * never adds twice. A workspace request is refused SHOPPING_REQUIRED by
+   * SessionAuthGuard like every cart route. The answer carries ids,
+   * quantities she sent and reason codes - never a stock figure.
+   */
+  @Post('merge-guest')
+  @UseInterceptors(IdempotencyInterceptor)
+  async mergeGuest(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: MergeGuestCartDto,
+    @Req() req: Request,
+  ) {
+    const customerId = await this.requireCustomerId(user);
+    // the same version twice in one request is one line (her two adds)
+    const wanted = new Map<string, number>();
+    for (const line of dto.items) {
+      wanted.set(
+        line.offer_variant_id,
+        (wanted.get(line.offer_variant_id) ?? 0) + line.quantity,
+      );
+    }
+    const variants = await this.prisma.offerVariant.findMany({
+      where: { id: { in: [...wanted.keys()] } },
+      select: { id: true, vendorId: true },
+    });
+    const vendorOf = new Map(variants.map((v) => [v.id, v.vendorId]));
+    // a fixed order (store, then version) for the locks taken below
+    const order = [...wanted.keys()].sort((a, b) => {
+      const va = vendorOf.get(a) ?? '';
+      const vb = vendorOf.get(b) ?? '';
+      return va < vb ? -1 : va > vb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+    });
+
+    type NotAddedReason =
+      | 'NOT_AVAILABLE'
+      | 'SOLD_OUT'
+      | 'QUANTITY_NOT_AVAILABLE'
+      | 'LINE_LIMIT_EXCEEDED';
+    const merged: {
+      offer_variant_id: string;
+      quantity: number;
+      cart_item_id: string;
+    }[] = [];
+    const notAdded: {
+      offer_variant_id: string;
+      quantity: number;
+      reason: NotAddedReason;
+    }[] = [];
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const variantId of order) {
+        const quantity = wanted.get(variantId)!;
+        const vendorId = vendorOf.get(variantId);
+        if (!vendorId) {
+          notAdded.push({
+            offer_variant_id: variantId,
+            quantity,
+            reason: 'NOT_AVAILABLE',
+          });
+          continue;
+        }
+        await tx.$executeRaw`SAVEPOINT guest_line`;
+        try {
+          await assertItemsPurchasable(
+            tx,
+            this.subscriptionGate,
+            req.correlationId,
+            [{ vendorId, offerVariantId: variantId }],
+          );
+          await lockCartVariant(tx, customerId, variantId);
+          const existing = await tx.cartItem.findUnique({
+            where: {
+              customerId_vendorId_offerVariantId: {
+                customerId,
+                vendorId,
+                offerVariantId: variantId,
+              },
+            },
+            select: { id: true, quantity: true },
+          });
+          const lineQuantity = (existing?.quantity ?? 0) + quantity;
+          await assertWithinCartLineLimit(
+            tx,
+            customerId,
+            variantId,
+            lineQuantity,
+            existing?.id ?? null,
+          );
+          await this.assertAddable(
+            vendorId,
+            variantId,
+            lineQuantity,
+            existing?.quantity ?? 0,
+          );
+          const item = await tx.cartItem.upsert({
+            where: {
+              customerId_vendorId_offerVariantId: {
+                customerId,
+                vendorId,
+                offerVariantId: variantId,
+              },
+            },
+            create: {
+              customerId,
+              vendorId,
+              offerVariantId: variantId,
+              quantity,
+            },
+            update: { quantity: { increment: quantity } },
+            select: { id: true },
+          });
+          await tx.$executeRaw`RELEASE SAVEPOINT guest_line`;
+          merged.push({
+            offer_variant_id: variantId,
+            quantity,
+            cart_item_id: item.id,
+          });
+        } catch (err) {
+          await tx.$executeRaw`ROLLBACK TO SAVEPOINT guest_line`;
+          await tx.$executeRaw`RELEASE SAVEPOINT guest_line`;
+          const reason = guestLineRefusal(err);
+          if (!reason) throw err;
+          notAdded.push({ offer_variant_id: variantId, quantity, reason });
+        }
+      }
+      const body = { merged, not_added: notAdded };
+      await this.idempotencyCompletion.complete(
+        tx,
+        req.idempotencyClaimId,
+        body,
+        201,
+      );
+      return body;
+    });
+  }
+
   @Put('items/:id')
   async updateItem(
     @CurrentUser() user: AuthenticatedUser,
@@ -444,5 +599,37 @@ export class CartController {
     }
     await this.prisma.cartItem.delete({ where: { id } });
     return { deleted: true };
+  }
+}
+
+/** «سلة الزائرة»: why one visitor-cart line was not added (a code only - the
+ * refusal's own details, e.g. a branch figure, never reach the answer). */
+function guestLineRefusal(
+  err: unknown,
+):
+  | 'NOT_AVAILABLE'
+  | 'SOLD_OUT'
+  | 'QUANTITY_NOT_AVAILABLE'
+  | 'LINE_LIMIT_EXCEEDED'
+  | null {
+  if (!(err instanceof HttpException)) return null;
+  const body = err.getResponse() as { code?: unknown } | string;
+  const code = typeof body === 'object' ? body.code : undefined;
+  switch (code) {
+    case 'CART_LINE_LIMIT_EXCEEDED':
+      return 'LINE_LIMIT_EXCEEDED';
+    case 'VARIANT_SOLD_OUT':
+      return 'SOLD_OUT';
+    case 'QUANTITY_NOT_AVAILABLE':
+      return 'QUANTITY_NOT_AVAILABLE';
+    case 'OFFER_VARIANT_NOT_FOUND':
+    case 'ITEM_NOT_PURCHASABLE':
+      return 'NOT_AVAILABLE';
+    default:
+      // a store that cannot sell now (suspended, subscription) and any other
+      // refusal of the purchase rules: not available
+      return err.getStatus() >= 400 && err.getStatus() < 500
+        ? 'NOT_AVAILABLE'
+        : null;
   }
 }

@@ -38,6 +38,7 @@ import { colorThumbnails } from "@/lib/colorThumbnails";
 import { colorDisplayName, swatchBackground } from "@/lib/colorName";
 import "@/lib/pdpText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
+import { addGuestLine, GUEST_LINE_LIMIT, type GuestAddResult } from "@/lib/guestCart";
 import { CompositionView } from "@/components/CompositionView";
 import type { Composition } from "@/lib/composition";
 import { specValueText } from "@/lib/specCodes";
@@ -302,6 +303,10 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const sgText = SIZE_GUIDE_TEXT[lang];
   const [adding, setAdding] = useState(false);
   const [added, setAdded] = useState(false);
+  // «سلة الزائرة»: a visitor's quantity (signed-in adds stay one piece) and
+  // the answer of her last add to the cart on this device
+  const [guestQty, setGuestQty] = useState({ id: "", n: 1 });
+  const [guestAdd, setGuestAdd] = useState<GuestAddResult | null>(null);
   const [cartError, setCartError] = useState<UiMsg | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [availabilityBusy, setAvailabilityBusy] = useState(false);
@@ -388,12 +393,33 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
 
   async function addToCart() {
     if (!live) return;
-    if (!token) {
-      router.push(loginRedirectHref());
-      return;
-    }
     // only a complete, existing choice reaches the cart (the button asks otherwise)
     if (!data || !chosen) return;
+    if (!token) {
+      // «سلة الزائرة»: kept on this device only - no stock held, nothing sent;
+      // checked by the server when she signs in. A copy of what this page
+      // shows is kept for her cart's display (never trusted later).
+      const primary = chosen.media?.find((m) => m.kind === "PRIMARY" && m.media_type === "IMAGE")?.url ?? data.images[0] ?? null;
+      const price = Number.parseFloat(chosen.sale_price ?? chosen.base_price);
+      setGuestAdd(
+        addGuestLine({
+          offer_variant_id: chosen.id,
+          vendor_id: data.vendor_id,
+          quantity: guestQty.id === chosen.id ? guestQty.n : 1,
+          display: {
+            title_ar: data.title_ar,
+            title_en: data.title_en,
+            store_name: data.vendor_display_name,
+            color_name: colorName,
+            size_label: chosen.size_label ?? null,
+            unit_price: Number.isFinite(price) ? price : null,
+            image_url: primary,
+            href: `${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`,
+          },
+        }),
+      );
+      return;
+    }
     const addedId = chosen.id;
     setAdding(true);
     setCartError(null);
@@ -977,6 +1003,23 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 {t("pdp.added_pre")}<Link href="/cart">{t("pdp.go_to_cart")}</Link>{t("pdp.added_post")}
               </div>
             )}
+            {!token && guestAdd === "added" && (
+              <div className="notice-banner" role="status" data-testid="pdp-guest-added">
+                {t("pdp.guest_added")}<Link href="/cart">{t("pdp.go_to_cart")}</Link>
+              </div>
+            )}
+            {!token && (guestAdd === "limit" || guestAdd === "full") && (
+              <div className="error-banner" role="alert" data-testid="pdp-guest-refused">{t(guestAdd === "limit" ? "pdp.guest_limit" : "pdp.guest_full")}</div>
+            )}
+            {hydrated && !token && buyState === "buy" && chosen && (
+              <div className="guest-qty" role="group" aria-label={t("pdp.qty")} data-testid="pdp-guest-qty">
+                <button type="button" aria-label={t("pdp.qty_less")} disabled={(guestQty.id === chosen.id ? guestQty.n : 1) <= 1}
+                  onClick={() => setGuestQty({ id: chosen.id, n: Math.max(1, (guestQty.id === chosen.id ? guestQty.n : 1) - 1) })}>−</button>
+                <output aria-live="polite">{guestQty.id === chosen.id ? guestQty.n : 1}</output>
+                <button type="button" aria-label={t("pdp.qty_more")} disabled={(guestQty.id === chosen.id ? guestQty.n : 1) >= GUEST_LINE_LIMIT}
+                  onClick={() => setGuestQty({ id: chosen.id, n: Math.min(GUEST_LINE_LIMIT, (guestQty.id === chosen.id ? guestQty.n : 1) + 1) })}>+</button>
+              </div>
+            )}
 
             <div className="pdp-cart-row">
               {/* «دقة صفحة المنتج قبل السلة»: one state - ask for the missing choice
@@ -999,7 +1042,7 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                       : buyState === "pick_color" ? t("pdp.btn_pick_color")
                         : buyState === "pick_size" ? t("pdp.btn_pick_size")
                           : adding ? t("pdp.adding")
-                            : token || !hydrated ? t("pdp.add_to_cart") : t("pdp.sign_in_to_buy")}
+                            : t("pdp.add_to_cart")}
               </button>
               {live && (
                 <SaveButton
@@ -1009,6 +1052,12 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 />
               )}
             </div>
+            {/* «سلة الزائرة»: signing in first brings her back to this very product */}
+            {hydrated && !token && live && (
+              <p className="muted" style={{ margin: "6px 0 0" }}>
+                <Link href={loginRedirectHref()} data-testid="pdp-guest-sign-in">{t("pdp.guest_sign_in")}</Link>
+              </p>
+            )}
             {opts && !combo && !allSoldOut && buyState !== "not_purchasable" && (
               <p className="pdp-availability-hint" role="status">{t("pdp.availability_pick_option")}</p>
             )}

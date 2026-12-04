@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/States";
 import CheckoutPage from "@/app/checkout/page";
 import OrdersPage from "@/app/orders/page";
 import { CartIcon, ClipboardIcon } from "@/components/Icons";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, newIdempotencyKey } from "@/lib/api";
 import {
   CartLineState,
   cartQuantityErrorMessage,
@@ -28,6 +28,9 @@ import { pickText } from "@/lib/localized";
 import { fmt } from "@/lib/shopText";
 import { type UiMsg, uiMsgText } from "@/lib/storeText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
+import { GuestCartView, RefusedGuestLines } from "@/components/GuestCartView";
+import { useHydrated, useSessionToken } from "@/lib/useSession";
+import { applyMergeAnswer, type MergeAnswer, pendingGuestLines } from "@/lib/guestCart";
 
 // TB-25: the cart's own words (Arabic unchanged).
 registerTranslations({
@@ -56,6 +59,8 @@ registerTranslations({
     "cart.adjust_first": "عدّلي العناصر المختارة أولاً.",
     "cart.checkout_dialog": "إتمام الطلب",
     "cart.close_checkout": "إغلاق إتمام الطلب",
+    "cart.merged": "أُضيفت إلى سلتك {n} من المنتجات التي اخترتِها قبل تسجيل الدخول.",
+    "cart.merge_failed": "تعذّر نقل سلة هذا الجهاز إلى حسابك الآن - بقيت كما هي، أعيدي فتح السلة لاحقاً.",
   },
   en: {
     "cart.err.load": "Couldn't load your cart",
@@ -82,6 +87,8 @@ registerTranslations({
     "cart.adjust_first": "Adjust the chosen items first.",
     "cart.checkout_dialog": "Checkout",
     "cart.close_checkout": "Close checkout",
+    "cart.merged": "{n} of the products you chose before signing in joined your cart.",
+    "cart.merge_failed": "Couldn't move this device's cart to your account right now - it is kept as it was; open the cart again later.",
   },
 });
 
@@ -126,6 +133,32 @@ export default function CartPage() {
       <Cart />
     </Suspense>
   );
+}
+
+type GuestMergeResult = { merged: number } | "failed" | null;
+
+/**
+ * «سلة الزائرة والدمج الآمن»: once signed in, the lines she chose as a
+ * visitor (on this browser) are offered to the server - version ids and
+ * quantities only. Only after a CLEAR answer are the added lines removed
+ * here; refused ones stay, marked, for her to see. No answer (network,
+ * 5xx): nothing changes on this device. A lost session rejects (sign in).
+ */
+async function postGuestMerge(): Promise<GuestMergeResult> {
+  const lines = pendingGuestLines();
+  if (lines.length === 0) return null;
+  try {
+    const answer = await apiFetch<MergeAnswer>("/cart/merge-guest", {
+      method: "POST",
+      body: { items: lines.map((l) => ({ offer_variant_id: l.offer_variant_id, quantity: l.quantity })) },
+      idempotencyKey: newIdempotencyKey("guest-merge"),
+    });
+    applyMergeAnswer(lines, answer);
+    return { merged: answer.merged.length };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) throw err;
+    return "failed";
+  }
 }
 
 function Cart() {
@@ -190,12 +223,34 @@ function Cart() {
       });
   }
 
+  // «سلة الزائرة»: a visitor (no session) gets her device's cart here; only
+  // «طلباتي» needs signing in
+  const sessionToken = useSessionToken();
+  const hydrated = useHydrated();
+  const guest = hydrated && !sessionToken && activeTab === "cart";
+
+  /** After the merge (see postGuestMerge): what she is told, then her cart. */
+  function afterMerge(result: GuestMergeResult) {
+    if (result === "failed") setError({ key: "cart.merge_failed" });
+    else if (result && result.merged > 0) setNotice(fmt(t("cart.merged"), { n: result.merged }));
+    load();
+  }
+
+  function sessionLost() {
+    clearSession();
+    router.replace(loginRedirectHref());
+  }
+
+  function mergeThenLoad() {
+    postGuestMerge().then(afterMerge, sessionLost);
+  }
+
   useEffect(() => {
     if (!getSessionToken()) {
-      router.replace(loginRedirectHref());
+      if (activeTab === "orders") router.replace(loginRedirectHref());
       return;
     }
-    load();
+    postGuestMerge().then(afterMerge, sessionLost);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [router]);
 
@@ -309,6 +364,17 @@ function Cart() {
     setCheckoutOpen(true);
   }
 
+  if (guest) {
+    return (
+      <div className="cart-page page-shell">
+        <div className="wide-shell cart-content cart-workspace" style={{ maxWidth: 1120 }}>
+          <h1 style={{ fontSize: "1.25rem" }}>{t("cart.my_cart")}</h1>
+          <GuestCartView />
+        </div>
+      </div>
+    );
+  }
+
   if (activeTab === "cart" && error && !items) {
     return (
       <div className="cart-page page-shell">
@@ -341,7 +407,8 @@ function Cart() {
 
         {activeTab === "cart" ? <>
           {error && <div className="error-banner" role="alert">{errorText(error)}</div>}
-          {notice && <div className="notice-banner" role="status">{notice}</div>}
+          {notice && <div className="notice-banner" role="status" data-testid="cart-merge-notice">{notice}</div>}
+          <RefusedGuestLines onRetry={mergeThenLoad} />
 
           {cartItems.length === 0 && (
           <EmptyState

@@ -10,6 +10,7 @@ import PasswordInput from "@/components/PasswordInput";
 import { ErrorBanner } from "@/components/States";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
 import { setSessionToken } from "@/lib/session";
+import { hasPendingGuestLines } from "@/lib/guestCart";
 import { otpErrorText } from "@/lib/otpErrors";
 import { useLang } from "@/lib/useLang";
 import styles from "../auth-pages.module.css";
@@ -79,7 +80,8 @@ export default function RegisterPage() {
         body: { phone: normalizePhoneInput(phone), password, verification_token: verificationToken },
       });
       setSessionToken(res.session_token);
-      router.push("/");
+      // «سلة الزائرة»: her visitor cart joins the new account's cart there
+      router.push(hasPendingGuestLines() ? "/cart" : "/");
     });
   }
 
