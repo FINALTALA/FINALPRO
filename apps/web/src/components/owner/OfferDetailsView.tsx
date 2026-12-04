@@ -10,6 +10,7 @@ import { CompositionView } from "@/components/CompositionView";
 import type { Composition } from "@/lib/composition";
 import { ErrorBanner } from "@/components/States";
 import { OfferCollectionsSummary } from "./collections/OfferCollectionsSummary";
+import { ClassifyProductPanel, RepublishButton, UnstructuredOptionsNote } from "./ClassifyProductPanel";
 import "@/lib/storePosText";
 import { ApiError, apiFetch } from "@/lib/api";
 import { templateFieldLabel } from "@/lib/clothingTemplates";
@@ -31,6 +32,8 @@ interface OfferDto {
   template_attributes: Record<string, unknown> | null;
   price_is_offer_level?: boolean;
   edit_via_draft?: boolean;
+  /** false: «يحتاج استكمال التصنيف» (not classified, or a colour / size typed as free text) */
+  classification_complete?: boolean;
   composition?: Composition | null;
   country_of_origin?: string | null;
 }
@@ -304,6 +307,9 @@ export function OfferDetailsView({
           <div className="owner-summary-body">
             <div className="owner-summary-chips">
               <span className={`owner-status owner-status-${offer.status.toLowerCase()}`}>{t(`catalog.status.${offer.status}`)}</span>
+              {offer.classification_complete === false && offer.status !== "ARCHIVED" && (
+                <span className="owner-chip owner-chip-warn" data-testid="details-needs-classification">{t("classify.badge")}</span>
+              )}
               {categoryChip && <span className="owner-chip owner-chip-quiet">{categoryChip}</span>}
             </div>
             <h1 className="owner-summary-title" dir="rtl" lang="ar">{offer.title_ar}</h1>
@@ -348,6 +354,13 @@ export function OfferDetailsView({
             </div>
           </div>
         </section>
+
+        {/* «يحتاج استكمال التصنيف»: classify it right here, then publish it again */}
+        {classification && !classification.classified && offer.status !== "ARCHIVED" && (
+          <ClassifyProductPanel vendorId={params.vendorId} offerId={offer.id} status={offer.status} missing={check?.missing ?? null} onChanged={load} />
+        )}
+        {/* classified, but a colour / size is free text: what to do (nothing is converted for her) */}
+        {classification?.classified && offer.classification_complete === false && offer.status !== "ARCHIVED" && <UnstructuredOptionsNote />}
 
         {/* 2. colours, images and sizes: one row per colour */}
         <section className="owner-card" aria-labelledby="d-colors" data-testid="details-colors">
@@ -526,6 +539,8 @@ export function OfferDetailsView({
                 <dt>{t("details.ready")}</dt>
                 <dd>
                   {check.ready ? t("details.ready.yes") : check.missing.map((m) => t(`wz.publish_reason.${m}`)).join("، ")}
+                  {/* a classified product the owner may put (back) on the public pages */}
+                  {check.ready && classification?.classified && <> <RepublishButton vendorId={params.vendorId} offerId={offer.id} onDone={load} /></>}
                   {/* putting it back needs a barcode: the way to add (or generate) one, right here */}
                   {check.missing.includes("barcode") && (
                     onManageBarcodes ? (
