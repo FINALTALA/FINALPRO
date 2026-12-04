@@ -29,8 +29,12 @@ import { TaxonomyService } from '../taxonomy/taxonomy.service';
 import {
   PriceConfig,
   computeEffectivePrice,
-  isEffectivelyDiscounted,
 } from '../offers/pricing/effective-price.util';
+import {
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+  LatestPriceRecord,
+} from '../offers/pricing/honest-price.util';
 import { SalesRankReadService } from '../sales-rank/sales-rank-read.service';
 
 // Sprint 8 (RB-STOREF-002, PDR-012 / RB-COMP-001, PDR-015): the public,
@@ -62,6 +66,8 @@ export interface OfferSummaryRow {
   createdAt: Date;
   variants: (PriceConfig & {
     id: string;
+    /** The latest price record (LATEST_PRICE_RECORD) - the honest-discount rule. */
+    priceRecords: LatestPriceRecord[];
     canonicalVariantId: string | null;
     branchStocks: { branchId: string; quantity: number }[];
     media: { url: string; kind: string }[];
@@ -115,7 +121,7 @@ export function offerSummaryDto(
     -1,
   );
   const discount =
-    cheapestIndex >= 0 && isEffectivelyDiscounted(offer.variants[cheapestIndex])
+    cheapestIndex >= 0 && isHonestlyDiscounted(offer.variants[cheapestIndex])
       ? {
           price: prices[cheapestIndex],
           original: Number(String(offer.variants[cheapestIndex].basePrice)),
@@ -226,6 +232,7 @@ export class StoreOffersPublicController {
           include: {
             branchStocks: { select: { branchId: true, quantity: true } },
             media: { select: { url: true, kind: true } },
+            priceRecords: LATEST_PRICE_RECORD,
           },
         },
       },
@@ -256,6 +263,7 @@ export class StoreOffersPublicController {
                       select: { branchId: true, quantity: true },
                     },
                     media: { select: { url: true, kind: true } },
+                    priceRecords: LATEST_PRICE_RECORD,
                   },
                 },
               },
@@ -279,7 +287,8 @@ export class StoreOffersPublicController {
       ),
     );
     const all = offers.map((o) => offerSummaryDto(o, availability));
-    // Sprint 17: "discounted" = the LIVE effective price is below basePrice.
+    // Sprint 17: "discounted" = the LIVE effective price is below basePrice;
+    // since «قواعد الخصم الصادق» only an HONEST reduction (honest-price.util.ts).
     // «صحة بطاقة المنتج v1»: the list holds exactly the products whose card
     // shows a discount - the lowest-priced variant IN STOCK is discounted -
     // so a sold-out product never appears as a misleading sale.
@@ -322,6 +331,8 @@ export class StoreOffersPublicController {
             branchStocks: { select: { branchId: true, quantity: true } },
             // Product colours: the version's own colour (name, swatch).
             offerColor: true,
+            // the honest-discount rule (variantPriceView)
+            priceRecords: LATEST_PRICE_RECORD,
             // Keep media attached to its exact sellable variant. The
             // flattened `images` response below remains for legacy clients,
             // while product-detail clients can switch galleries when a

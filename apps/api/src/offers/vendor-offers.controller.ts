@@ -65,6 +65,11 @@ import {
   computeDiscountedPrice,
   computeEffectivePrice,
 } from './pricing/effective-price.util';
+import {
+  recordNewPrices,
+  recordPriceChanges,
+  snapshotPrices,
+} from './pricing/price-records';
 
 const MEDIA_LIMITS: Record<'IMAGE' | 'VIDEO', number> = { IMAGE: 10, VIDEO: 3 };
 
@@ -926,6 +931,14 @@ export class VendorOffersController {
             changedAt: now,
           },
         });
+        // a new version of a public product: its first price record (a
+        // draft's version gets one when the product is published)
+        await recordNewPrices(tx, [created.id], {
+          now,
+          actorId: user.id,
+          source: 'OWNER_EDIT',
+          reason: 'CREATED',
+        });
 
         await this.auditLog.record(
           {
@@ -1285,6 +1298,9 @@ export class VendorOffersController {
         data.identifierValue = nextIdentifierValue;
       }
 
+      // the internal price record: the sellable state before this write
+      const priceNow = new Date();
+      const priceSnap = await snapshotPrices(tx, [variantId], priceNow);
       const updated = await tx.offerVariant.update({
         where: { id: variantId },
         data,
@@ -1301,7 +1317,7 @@ export class VendorOffersController {
         (variant.discountEndAt?.getTime() ?? null) !==
           (nextDiscountEndAt?.getTime() ?? null);
       if (priceChanged) {
-        const now = new Date();
+        const now = priceNow;
         // Sprint 19 (FR-FAV-005 E.0, review-round): a genuine
         // IMMEDIATE discount only - computeEffectivePrice(..., now)
         // reflects a future-dated discountStartAt as "not active yet"
@@ -1361,6 +1377,10 @@ export class VendorOffersController {
           },
         });
       }
+      await recordPriceChanges(tx, priceSnap, {
+        actorId: user.id,
+        source: 'OWNER_EDIT',
+      });
 
       await this.auditLog.record(
         {

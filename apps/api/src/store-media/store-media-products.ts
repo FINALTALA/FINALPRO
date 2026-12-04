@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
+import { LATEST_PRICE_RECORD } from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { offerSummaryDto } from '../vendors/store-offers-public.controller';
 
@@ -34,6 +35,7 @@ export class StoreMediaProducts {
           include: {
             branchStocks: { select: { branchId: true, quantity: true } },
             media: { select: { url: true, kind: true } },
+            priceRecords: LATEST_PRICE_RECORD,
           },
         },
       },

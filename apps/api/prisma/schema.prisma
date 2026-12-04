@@ -89,6 +89,7 @@ model User {
   decidedNameChangeRequests    CanonicalNameChangeRequest[]
   storeFollows                 StoreFollow[]
   priceChangesMade             PriceHistory[]
+  priceRecordsMade             VariantPriceRecord[]
   importBatchesCreated         ImportBatch[]
   bulkPublishRuns              BulkPublishRun[]
   notifications                Notification[]
@@ -1954,6 +1955,7 @@ model VendorOffer {
   countryOfOrigin    String?
 
   variants                OfferVariant[]
+  priceRecords            VariantPriceRecord[]
   /// Phase A++ (item 6): images shared by every colour (after the colour's own).
   sharedMedia             VendorOfferSharedMedia[]
   /// «ريلز المتجر» (2026-11-26): the store reels this product appears in.
@@ -2292,6 +2294,9 @@ model OfferVariant {
   cartItems                CartItem[]
   checkoutReservationItems CheckoutReservationItem[]
   priceHistory             PriceHistory[]
+  /// «تاريخ الأسعار الداخلي»: every sellable price this version really had
+  /// while its product was public (append-only) - see VariantPriceRecord.
+  priceRecords             VariantPriceRecord[]
   /// Sprint 21b: exchange requests whose chosen replacement is THIS
   /// variant (Return.replacementOfferVariantId) - never the original
   /// returned item's own variant (that relation is BranchOrderItem's,
@@ -2508,6 +2513,75 @@ model PriceHistory {
 
   @@index([vendorId, offerVariantId, changedAt])
   @@map("price_history")
+}
+
+/// «تاريخ الأسعار الداخلي وقواعد الخصم الصادق» (2026-12-03): the internal
+/// record of every sellable price a version really had while its product
+/// was public - one row per change of (effectivePrice, referencePrice), in
+/// effect from `effectiveFrom` until the version's next row. Internal only
+/// (no shopper / owner screen). Append-only: triggers refuse UPDATE, DELETE
+/// and TRUNCATE, and refuse a row for a never-published product (a draft).
+/// No row was created for existing versions (no assumed history). Written
+/// in the SAME transaction as the price change (offers/pricing/
+/// price-records.ts); a scheduled discount's start / end - which no write
+/// performs - is recorded at its exact boundary by PriceRecordSweepService.
+/// Never read as price_history (that stays the configuration log).
+enum PriceRecordReason {
+  CREATED
+  PRICE_CHANGE
+  DISCOUNT
+  DISCOUNT_REMOVED
+  IMPORT
+  SYSTEM_ADJUSTMENT
+  /// the version stopped / started being on public sale (product paused,
+  /// archived, store unpublished / suspended / subscription ended ...) -
+  /// written by DB triggers (migration 20261215120100), price unchanged or not
+  UNLISTED
+  RELISTED
+}
+
+enum PriceRecordSource {
+  OWNER_EDIT
+  EDIT_DRAFT
+  PUBLISH
+  CSV_IMPORT
+  SCHEDULE
+  SYSTEM
+  LISTING
+}
+
+model VariantPriceRecord {
+  id               String            @id @default(uuid())
+  vendorId         String
+  vendorOfferId    String
+  vendorOffer      VendorOffer       @relation(fields: [vendorOfferId], references: [id], onDelete: Restrict)
+  offerVariantId   String
+  offerVariant     OfferVariant      @relation(fields: [vendorId, offerVariantId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  /// What the shopper paid from effectiveFrom on (effective-price.util.ts).
+  effectivePrice   Decimal           @db.Decimal(10, 2)
+  /// The regular (base) price this was reduced from - null unless a reduction.
+  referencePrice   Decimal?          @db.Decimal(10, 2)
+  /// A reduction whose reference price had been this version's recorded
+  /// regular price for 30 continuous days when the reduction started (a
+  /// fact fixed at that moment). Only such a reduction is shown to shoppers
+  /// as a crossed-out price / percentage (offers/pricing/honest-price.util.ts).
+  discountVerified Boolean           @default(false)
+  /// On public sale from effectiveFrom on: product ACTIVE, store published,
+  /// ACTIVE and subscribed. Only listed time counts toward the 30 days - a
+  /// pause breaks them (UNLISTED / RELISTED rows, written by DB triggers).
+  listed           Boolean           @default(true)
+  currency         String            @default("ILS")
+  effectiveFrom    DateTime
+  reason           PriceRecordReason
+  source           PriceRecordSource
+  /// Who acted - null only for SCHEDULE / SYSTEM (CHECK).
+  actorId          String?
+  actor            User?             @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  recordedAt       DateTime          @default(now())
+
+  @@unique([offerVariantId, effectiveFrom])
+  @@index([vendorOfferId])
+  @@map("variant_price_records")
 }
 
 /// Part 3, G.2 (FR-VEND-004, BR-SUBSCRIPTION). Sprint 3 remediation

@@ -10,10 +10,11 @@ import {
   primaryMediaUrl,
 } from '../discovery/comparison.service';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
+import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-} from '../offers/pricing/effective-price.util';
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** A store product a shopper may see (and so save): ACTIVE, its store published and active. */
@@ -288,6 +289,7 @@ export class SavedProductsService {
               include: {
                 media: { select: { url: true, kind: true } },
                 offerColor: { select: { sortOrder: true } },
+                priceRecords: LATEST_PRICE_RECORD,
               },
             },
           },
@@ -340,7 +342,8 @@ export class SavedProductsService {
           availability: bucketForStock(
             inStock.reduce((n, x) => n + x.available, 0),
           ),
-          discounted: !!cheapest && isEffectivelyDiscounted(cheapest.v, now),
+          // «قواعد الخصم الصادق»: only an honest (documented) reduction
+          discounted: !!cheapest && isHonestlyDiscounted(cheapest.v, now),
           href: `/store/${o.vendor.slug}/products/${o.id}`,
           vendor_name: o.vendor.displayName ?? o.vendor.legalName,
           store_count: 1,

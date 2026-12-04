@@ -32,6 +32,7 @@ import { bucketForStock } from '../common/availability.util';
 import { generateStoreInventoryBarcode } from '../common/barcode.util';
 import { MatchingService } from '../matching/matching.service';
 import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
+import { recordNewPrices } from '../offers/pricing/price-records';
 import {
   priceKey,
   resolveUnifiedPrice,
@@ -257,6 +258,7 @@ export class OfferTaxonomyController {
           price,
           userId: user.id,
           correlationId: req.correlationId,
+          source: 'OWNER_EDIT',
         },
       );
     });
@@ -624,6 +626,13 @@ export class OfferTaxonomyController {
               changedBy: user.id,
               changedAt: now,
             },
+          });
+          // a new combination of a public product: its first price record
+          await recordNewPrices(tx, [variant.id], {
+            now,
+            actorId: user.id,
+            source: 'OWNER_EDIT',
+            reason: 'CREATED',
           });
           if (proposed) {
             // Same audit action the legacy path writes for a proposal.

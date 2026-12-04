@@ -1,9 +1,6 @@
 import { bucketForStock } from '../common/availability.util';
-import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-  PriceConfig,
-} from './pricing/effective-price.util';
+import { isEffectivelyDiscounted } from './pricing/effective-price.util';
+import { HonestPriceInput, shopperPrice } from './pricing/honest-price.util';
 
 /**
  * Phase A++ (item 3): the pieces of the shopper's product page that the
@@ -17,15 +14,22 @@ interface Labels {
   sizeByCode: Map<string, { label: string }>;
 }
 
-/** The price a shopper sees: the base price and, only while a discount is live, the effective price. */
-export function variantPriceView(v: PriceConfig, now: Date = new Date()) {
+/**
+ * The price a shopper sees: the base price and, only while an HONEST
+ * reduction is live (honest-price.util.ts), the reduced price. A reduction
+ * that is not documented (no 30 days at the regular price before it) is
+ * shown as the current price alone: base_price = what she pays, no sale
+ * price - never a crossed-out price nobody really sold at.
+ */
+export function variantPriceView(v: HonestPriceInput, now: Date = new Date()) {
+  const p = shopperPrice(v, now);
+  if (p.discounted)
+    return { base_price: String(v.basePrice), sale_price: p.price.toString() };
   return {
-    base_price: String(v.basePrice),
-    // Sprint 17 (blocker 1): the live effective price (manual override OR
-    // an active scheduled discount), computed read-only.
-    sale_price: isEffectivelyDiscounted(v, now)
-      ? computeEffectivePrice(v, now).toString()
-      : null,
+    base_price: isEffectivelyDiscounted(v, now)
+      ? p.price.toString()
+      : String(v.basePrice),
+    sale_price: null,
   };
 }
 

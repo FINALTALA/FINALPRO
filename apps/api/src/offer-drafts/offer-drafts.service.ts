@@ -660,8 +660,10 @@ export class OfferDraftsService {
         id: key,
         condition: 'NEW',
         currency: 'ILS' as const,
+        // a draft has no price record yet: the preview shows what the new
+        // product will show once published - the current price only
         ...(price
-          ? variantPriceView(price, now)
+          ? variantPriceView({ ...price, priceRecords: [] }, now)
           : { base_price: null, sale_price: null }),
         specs_text_ar: p.description_ar?.trim() || null,
         specs_text_en: p.description_en?.trim() || null,

@@ -7,10 +7,11 @@ import {
 import { nameOrArabic } from '../common/text/optional-name';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { normalizeColorName } from '../offers/color-name';
+import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
-  computeEffectivePrice,
-  isEffectivelyDiscounted,
-} from '../offers/pricing/effective-price.util';
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaxonomyService } from '../taxonomy/taxonomy.service';
 import { primaryMediaUrl } from './comparison.service';
@@ -155,6 +156,7 @@ export class StoreOfferCardsService {
           include: {
             media: { select: { url: true, kind: true } },
             offerColor: { select: { sortOrder: true } },
+            priceRecords: LATEST_PRICE_RECORD,
           },
         },
       },
@@ -169,7 +171,8 @@ export class StoreOfferCardsService {
       const variants = o.variants.map((v) => ({
         v,
         price: computeEffectivePrice(v, now),
-        discounted: isEffectivelyDiscounted(v, now),
+        // «قواعد الخصم الصادق»: only an honest (documented) reduction
+        discounted: isHonestlyDiscounted(v, now),
         available: available.get(v.id)?.total ?? 0,
       }));
       const inStock = variants.filter((x) => x.available > 0);

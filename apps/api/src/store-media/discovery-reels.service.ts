@@ -7,7 +7,10 @@ import {
 import { taxonomyOfferFilter } from '../discovery/discovery-filters';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
-import { isEffectivelyDiscounted } from '../offers/pricing/effective-price.util';
+import {
+  isHonestlyDiscounted,
+  LATEST_PRICE_RECORD,
+} from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { TaxonomyService } from '../taxonomy/taxonomy.service';
 import { reelMediaUrl } from './reels.service';
@@ -35,8 +38,8 @@ export interface DiscoveryReelsQuery {
  *   = the product taxonomy, the same parsing and filter as /discovery/all
  *   (TaxonomyService.parseFilterCodes + taxonomyOfferFilter, the same 400
  *   UNKNOWN_AUDIENCE / UNKNOWN_CATEGORY for an unknown code);
- * - `filter=discounts` = an effectively discounted product (its own store's
- *   price - the reel shows that store's product);
+ * - `filter=discounts` = an honestly discounted product - honest-price.util.ts
+ *   (its own store's price - the reel shows that store's product);
  * - `filter=trend` = a product whose canonical product is offered by more
  *   than one published store (discovery's storeCount > 1);
  * - `following` = stores the signed-in shopper follows (none for a visitor).
@@ -124,12 +127,16 @@ export class DiscoveryReelsService {
     ];
     const matching = await this.prisma.vendorOffer.findMany({
       where: { AND: [{ id: { in: offerIds } }, offerMatch] },
-      select: { id: true, canonicalProductId: true, variants: true },
+      select: {
+        id: true,
+        canonicalProductId: true,
+        variants: { include: { priceRecords: LATEST_PRICE_RECORD } },
+      },
     });
     let qualifying = matching;
     if (filter === 'discounts') {
       qualifying = matching.filter((o) =>
-        o.variants.some((v) => isEffectivelyDiscounted(v)),
+        o.variants.some((v) => isHonestlyDiscounted(v)),
       );
     } else if (filter === 'trend') {
       const canon = [
