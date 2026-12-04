@@ -66,12 +66,15 @@ export default function UserSettings({
         <ul className="us-list">
           <Row href="/account/addresses" title={t("us.addresses")} hint={t("us.addresses_hint")} testId="us-addresses" />
           <Row href="/account/availability-alerts" title={t("us.alerts")} hint={t("us.alerts_hint")} testId="us-alerts" />
+          <Row href="/account/notifications" title={t("us.notif_prefs")} hint={t("us.notif_prefs_hint")} testId="us-notif-prefs" />
         </ul>
       </div>
 
       <div className="us-group" role="group" aria-labelledby="us-g-account">
         <h3 id="us-g-account" className="us-group-title">{t("us.group.account")}</h3>
         <ul className="us-list">
+          <Row href="/account/profile" title={t("us.name")} hint={t("us.name_hint")} testId="us-name" />
+          <Row href="/account/consent" title={t("us.legal")} hint={t("us.legal_hint")} testId="us-legal" />
           <Row
             href="/account/phone"
             title={t("us.phone")}

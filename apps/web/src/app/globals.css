@@ -10555,3 +10555,9 @@ html.shop-canvas body,
 .guest-qty button { width: 32px; height: 32px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: 1.1rem; cursor: pointer; }
 .guest-qty button:disabled { opacity: .35; cursor: default; }
 .guest-qty output { min-width: 24px; text-align: center; font-weight: 700; }
+
+/* «الموافقة على الشروط والخصوصية»: two separate, never pre-ticked boxes; the prompt */
+.legal-consents { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.legal-consent { display: flex; gap: 8px; align-items: flex-start; line-height: 1.5; }
+.legal-consent input { margin-top: 4px; flex: none; }
+.legal-prompt { margin: 10px auto; max-width: 1120px; }

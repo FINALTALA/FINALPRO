@@ -8,6 +8,7 @@ import { CatalogModule } from './catalog/catalog.module';
 import { CheckoutModule } from './checkout/checkout.module';
 import { CorrelationIdMiddleware } from './common/middleware/correlation-id.middleware';
 import { CustomersModule } from './customers/customers.module';
+import { LegalModule } from './legal/legal.module';
 import { DeliveryWindowsModule } from './delivery-windows/delivery-windows.module';
 import { DiscoveryModule } from './discovery/discovery.module';
 import { FavoritesModule } from './favorites/favorites.module';
@@ -56,6 +57,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     HealthModule,
     AuthModule,
     CustomersModule,
+    LegalModule,
     VendorsModule,
     CatalogModule,
     MatchingModule,

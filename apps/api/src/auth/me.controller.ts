@@ -13,6 +13,7 @@ import {
   countUnread,
   customerScope,
   listInbox,
+  markAllRead,
   markRead,
 } from './notification-inbox';
 import { WorkspaceNeutral } from './workspace-session';
@@ -113,6 +114,15 @@ export class MeController {
   @Get('notifications/unread-count')
   async unreadCount(@CurrentUser() user: AuthenticatedUser) {
     return countUnread(this.prisma, this.bellScope(user.id));
+  }
+
+  // «تعليم الكل كمقروء» (2026-12-04): the shopping bell only (CUSTOMER
+  // notifications of this account) - the store and platform inboxes are not
+  // touched. Declared before ':id/read' so the path is not taken as an id.
+  @Post('notifications/read-all')
+  @HttpCode(200)
+  async markAllNotificationsRead(@CurrentUser() user: AuthenticatedUser) {
+    return markAllRead(this.prisma, this.bellScope(user.id));
   }
 
   // Idempotent: marking an already-read notification read again is a

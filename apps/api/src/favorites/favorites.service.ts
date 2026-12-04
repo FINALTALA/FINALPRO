@@ -6,6 +6,11 @@ import {
 import { eligibleProductWhere } from '../discovery/comparison.service';
 import { optionalName } from '../common/text/optional-name';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  ALERT_GROUP,
+  SWITCHABLE_ALERT_TYPES,
+  type SwitchableAlertType,
+} from './notification-preference-types';
 
 function favoriteDto(r: {
   id: string;
@@ -190,20 +195,18 @@ export class FavoritesService {
       where: { userId },
     });
     const byType = new Map(rows.map((r) => [r.alertType, r.enabled]));
-    const alertTypes: ('PRICE_DROP' | 'BACK_IN_STOCK' | 'NEW_OFFER')[] = [
-      'PRICE_DROP',
-      'BACK_IN_STOCK',
-      'NEW_OFFER',
-    ];
-    return alertTypes.map((alertType) => ({
+    // «إدارة إشعارات المتسوقة»: saved-product alerts and followed-store
+    // alerts, each with its group (the always-on kinds have no switch)
+    return SWITCHABLE_ALERT_TYPES.map((alertType) => ({
       alert_type: alertType,
+      group: ALERT_GROUP[alertType],
       enabled: byType.get(alertType) ?? true,
     }));
   }
 
   async setPreference(
     userId: string,
-    alertType: 'PRICE_DROP' | 'BACK_IN_STOCK' | 'NEW_OFFER',
+    alertType: SwitchableAlertType,
     enabled: boolean,
   ) {
     await this.prisma.notificationPreference.upsert({

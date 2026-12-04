@@ -116,6 +116,19 @@ export async function countUnread(prisma: PrismaService, scope: InboxScope) {
   return { unread_count: count };
 }
 
+/**
+ * «تعليم الكل كمقروء» (2026-12-04): every unread notification IN THIS SCOPE
+ * (the shopping bell: hers, audience CUSTOMER) - never another account's,
+ * never a store or platform one. Returns how many changed.
+ */
+export async function markAllRead(prisma: PrismaService, scope: InboxScope) {
+  const result = await prisma.notification.updateMany({
+    where: { AND: [scope, { readAt: null }] },
+    data: { readAt: new Date() },
+  });
+  return { marked: result.count };
+}
+
 /** Idempotent for a row in scope; 404 for anything outside it. */
 export async function markRead(
   prisma: PrismaService,
