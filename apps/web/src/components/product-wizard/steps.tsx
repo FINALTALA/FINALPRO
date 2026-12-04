@@ -37,6 +37,8 @@ import { discountProblem } from "@/lib/discountWindow";
 import { countryName, partText } from "@/lib/composition";
 import type { Lang } from "@/lib/i18n";
 import { CompositionField } from "./CompositionField";
+import { VideoListEditor } from "./VideoListEditor";
+import { MAX_SHARED_VIDEOS, MAX_VIDEOS_PER_COLOR } from "@/lib/productVideos";
 import { fill } from "@/lib/offerWizardText";
 import type { TaxonomyDto } from "@/lib/taxonomy";
 import type { SaveState } from "@/lib/useDraftAutosave";
@@ -366,7 +368,10 @@ export function StepImages({ payload, update, taxonomy, lang, t, showProblems, c
     update((p) => {
       const sizes = { ...(p.sizes ?? {}) };
       delete sizes[key];
-      return pruneVersions({ ...p, colors: (p.colors ?? []).filter((c) => c.key !== key), sizes });
+      // its videos go with it - and the main reel, if it was one of them
+      const gone = (p.colors ?? []).find((c) => c.key === key)?.videos ?? [];
+      const primary_video = p.primary_video && gone.includes(p.primary_video) ? null : p.primary_video;
+      return pruneVersions({ ...p, colors: (p.colors ?? []).filter((c) => c.key !== key), sizes, ...(p.primary_video !== undefined ? { primary_video } : {}) });
     });
     setTyping((x) => {
       const next = { ...x };
@@ -608,6 +613,18 @@ export function StepImages({ payload, update, taxonomy, lang, t, showProblems, c
                 )}
               </ol>
               {c.images.length === 0 && <p className={showProblems ? "wz-field-error" : "wz-hint"}>{t("wz.images.missing")}</p>}
+              <VideoListEditor
+                vendorId={vendorId}
+                ids={c.videos ?? []}
+                max={MAX_VIDEOS_PER_COLOR}
+                title={t("wz.videos.title")}
+                onChange={(f) => patchColor(c.key, (x) => ({ ...x, videos: f(x.videos ?? []) }))}
+                primary={payload.primary_video ?? null}
+                onPrimary={(id) => update((p) => ({ ...p, primary_video: id }))}
+                t={t}
+                lang={lang}
+                testid={`wz-videos-${c.key}`}
+              />
             </li>
           );
         })}
@@ -622,6 +639,24 @@ export function StepImages({ payload, update, taxonomy, lang, t, showProblems, c
           advice={advice}
           onAdvice={(url, a) => setAdvice((x) => ({ ...x, [url]: a }))}
         />
+      )}
+      {chosen.length > 0 && (
+        <section className="wz-color-card wz-shared" data-testid="wz-shared-videos-card">
+          <p className="wz-hint">{t("wz.videos.note")}</p>
+          <VideoListEditor
+            vendorId={vendorId}
+            ids={payload.shared_videos ?? []}
+            max={MAX_SHARED_VIDEOS}
+            title={t("wz.videos.shared_title")}
+            onChange={(f) => update((p) => ({ ...p, shared_videos: f(p.shared_videos ?? []) }))}
+            primary={payload.primary_video ?? null}
+            onPrimary={(id) => update((p) => ({ ...p, primary_video: id }))}
+            t={t}
+            lang={lang}
+            testid="wz-shared-videos"
+          />
+          <p className="wz-hint">{t("wz.videos.primary_hint")}</p>
+        </section>
       )}
     </div>
   );

@@ -1958,6 +1958,8 @@ model VendorOffer {
   sharedMedia             VendorOfferSharedMedia[]
   /// «ريلز المتجر» (2026-11-26): the store reels this product appears in.
   reelProducts            ReelProduct[]
+  /// «فيديوهات المنتج»: this product's own videos (one may be its primary reel).
+  productVideos           ProductVideo[]
   /// «قصص المتجر» (2026-11-26): the stories pointing to this product.
   stories                 Story[]
   /// Product colours (migration 20261118120000): the product's own named colours, in order.
@@ -5140,6 +5142,8 @@ model OfferColor {
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @default(now()) @updatedAt
   variants      OfferVariant[]
+  /// «فيديوهات المنتج»: this colour's own videos.
+  videos        ProductVideo[]
 
   @@unique([vendorOfferId, id])
   @@unique([vendorOfferId, nameKey])
@@ -5661,6 +5665,9 @@ model Reel {
   vendorId      String
   vendor        Vendor        @relation(fields: [vendorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
   status        ReelStatus    @default(DRAFT)
+  /// STORE = a store reel (its products in reel_products); PRODUCT = a
+  /// product video (attached through product_videos). Never changes (trigger).
+  kind          ReelKind      @default(STORE)
   /// File name inside STORE_MEDIA_DIR/<vendorId>/ (random, never reused).
   videoFile     String
   /// Optional still (a frame the owner's browser captured), same folder.
@@ -5684,11 +5691,46 @@ model Reel {
   reports       ContentReport[]
   /// «الحفظ وأحببته»: the shoppers' private saves of this reel.
   saves         Favorite[]
+  /// kind PRODUCT, once attached to its product.
+  productVideo  ProductVideo?
 
   @@unique([vendorId, id])
+  @@unique([vendorId, videoFile])
   @@index([vendorId, status, publishedAt(sort: Desc)])
   @@index([deletedAt])
   @@map("reels")
+}
+
+enum ReelKind {
+  STORE
+  PRODUCT
+}
+
+/// «فيديوهات المنتج والريل الإعلاني الموحّد» (2026-12-03): a product video
+/// (a reel of kind PRODUCT) attached to ONE product of the same store, to
+/// one of its colours (null = shared by every colour), at a place 0..4 in
+/// that gallery. At most one per product `isPrimary` = the product's
+/// «الريل الإعلاني الأساسي», the only one that is a public reel. DB guards
+/// (migration 20261216120000): same store (composite FKs), the colour of
+/// that product, a PRODUCT reel only, never moved, <= 5 live per colour,
+/// one primary per product and it is visible (PUBLISHED, not deleted) -
+/// checked at commit.
+model ProductVideo {
+  reelId        String       @id
+  vendorId      String
+  vendorOfferId String
+  offerColorId  String?
+  sortOrder     Int
+  isPrimary     Boolean      @default(false)
+  createdAt     DateTime     @default(now())
+  reel          Reel         @relation(fields: [vendorId, reelId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  vendorOffer   VendorOffer  @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  offerColor    OfferColor?  @relation(fields: [offerColorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([vendorId, reelId])
+  @@index([vendorOfferId])
+  @@index([offerColorId])
+  @@map("product_videos")
 }
 
 /// «ريلز المتجر» (2026-11-26): the products shown in a reel, in the owner's

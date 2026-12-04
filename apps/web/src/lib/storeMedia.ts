@@ -14,6 +14,8 @@ export const STILL_ACCEPT = "image/jpeg,image/png,image/webp";
 export const REEL_LIMITS = { maxBytes: 25 * MB, maxMs: 30_000 };
 export const STORY_VIDEO_LIMITS = { maxBytes: 15 * MB, maxMs: 15_000 };
 export const STILL_MAX_BYTES = 5 * MB;
+/** A store reel shows 2..10 products (one product's video is added with the product). */
+export const REEL_MIN_PRODUCTS = 2;
 export const REEL_MAX_PRODUCTS = 10;
 
 /** A product as a reel / story shows it (the store page's own card fields, or the owner's view). */
@@ -67,6 +69,8 @@ export interface OwnerReel {
   reactions?: ReactionTotals;
   shown_now: boolean;
   hidden_reason: ReelHiddenReason | null;
+  /** «ريل قديم يحتاج ربطًا بالمنتج»: an older store reel with one product (link 2+, or convert). */
+  needs_products?: boolean;
   products: MediaProduct[];
 }
 
@@ -97,6 +101,11 @@ export function publishReel(vendorId: string, reelId: string) {
 
 export function hideReel(vendorId: string, reelId: string) {
   return apiFetch(`/vendors/${vendorId}/reels/${reelId}/hide`, { method: "POST" });
+}
+
+/** «تحويله إلى فيديو للمنتج»: an older one-product store reel becomes that product's video. */
+export function convertReelToProductVideo(vendorId: string, reelId: string) {
+  return apiFetch<{ id: string; offer_id: string; is_primary: boolean }>(`/vendors/${vendorId}/reels/${reelId}/convert-to-product-video`, { method: "POST" });
 }
 
 export function deleteReel(vendorId: string, reelId: string) {

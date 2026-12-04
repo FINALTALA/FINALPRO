@@ -39,6 +39,7 @@ import { colorDisplayName, swatchBackground } from "@/lib/colorName";
 import "@/lib/pdpText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
 import { CompositionView } from "@/components/CompositionView";
+import type { ProductPageVideos } from "@/lib/productVideos";
 import type { Composition } from "@/lib/composition";
 import { specValueText } from "@/lib/specCodes";
 import "@/lib/offerWizardText";
@@ -272,6 +273,8 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const offerId = source.mode === "live" ? source.offerId : source.draftId;
   const options = useFetch<OfferOptionsDto>(source.mode === "live" ? `/storefronts/${source.slug}/offers/${source.offerId}/options` : null);
   const store = useFetch<StorefrontDto>(slug ? `/storefronts/${slug}` : null);
+  // «فيديوهات المنتج»: the published product's gallery videos + the store reels showing it
+  const pageVideos = useFetch<ProductPageVideos>(source.mode === "live" ? `/storefronts/${source.slug}/offers/${source.offerId}/videos` : null);
   const info = useFetch<StoreInfoDto>(slug ? `/storefronts/${slug}/info` : null);
   const followStatus = useFetch<{ following: boolean }>(token && live ? `/customers/me/following/${slug}` : null, true);
 
@@ -550,6 +553,16 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
     if (!galleryItems.some((g) => g.url === url)) galleryItems.push({ url, alt: title });
   }
   const images = galleryItems.map((img) => img.url);
+  // «فيديوهات المنتج»: after the images - the chosen colour's videos, then the
+  // ones shared by every colour (a store reel is never part of the gallery)
+  const allVideos = pageVideos.data?.videos ?? [];
+  const videos = [
+    ...allVideos.filter((v) => v.color_id !== null && v.color_id === (variant.color_id ?? null)),
+    ...allVideos.filter((v) => v.color_id === null),
+  ];
+  const mediaCount = images.length + videos.length;
+  const shownVideo = imageIndex >= images.length ? (videos[imageIndex - images.length] ?? null) : null;
+  const storeReel = pageVideos.data?.store_reels[0] ?? null;
   // PD-2: availability and the cart button follow the server's facts - of the
   // CHOSEN version («دقة صفحة المنتج قبل السلة»; a legacy offer: its chip).
   const ctx = data.fulfilment_context ?? null;
@@ -790,15 +803,30 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
             {/* Only the gallery reveals (live page only - the owner's preview stays still);
                 the cart and the details beside it never move. */}
             <GalleryWrap className="pdp-gallery">
-              {images.length > 1 && (
+              {mediaCount > 1 && (
                 <div className="pdp-thumbs" role="tablist" aria-label={t("pdp.images")}>
                   {images.map((src, i) => (
                     <button key={src} type="button" role="tab" aria-selected={i === imageIndex} className={i === imageIndex ? "active" : ""} onClick={() => setImageIndex(i)} onMouseEnter={() => setImageIndex(i)} aria-label={fmt(t("pdp.image_n"), { n: i + 1 })}>
                       <SafeImage src={src} alt="" />
                     </button>
                   ))}
+                  {videos.map((v, k) => {
+                    const i = images.length + k;
+                    return (
+                      <button key={v.id} type="button" role="tab" aria-selected={i === imageIndex} className={`pdp-thumb-video${i === imageIndex ? " active" : ""}`} onClick={() => setImageIndex(i)} aria-label={fmt(t("pdp.video_n"), { n: k + 1 })} data-testid="pdp-video-thumb">
+                        {v.poster_url ? <SafeImage src={v.poster_url} alt="" /> : <span className="pdp-thumb-video-blank" />}
+                        <span className="pdp-thumb-play" aria-hidden="true">▶</span>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
+              {shownVideo ? (
+                <div className="pdp-image pdp-video">
+                  {/* the shopper starts it herself: never autoplay, never sound by itself */}
+                  <video key={shownVideo.id} src={shownVideo.video_url} poster={shownVideo.poster_url ?? undefined} controls playsInline preload="metadata" aria-label={fmt(t("pdp.video_n"), { n: imageIndex - images.length + 1 })} data-testid="pdp-video" />
+                </div>
+              ) : (
               <button type="button" className="pdp-image" onClick={() => images.length && setZoomOpen(true)} aria-label={t("pdp.zoom")}>
                 {images.length > 0 ? (
                   <SafeImage src={images[imageIndex] ?? images[0]} alt={galleryItems[imageIndex]?.alt ?? title} />
@@ -808,7 +836,14 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                 {discountPercent !== null && <span className="pdp-image-badge" dir="ltr">-{discountPercent}%</span>}
                 {representative && <span className="pdp-image-note">{t("pdp.representative")}</span>}
               </button>
+              )}
             </GalleryWrap>
+            {/* a store reel (2+ products) that shows this product: a small link, never in the gallery */}
+            {storeReel && slug && (
+              <Link href={`/store/${slug}?reel=${storeReel.id}`} className="pdp-in-reel" data-testid="pdp-in-store-reel">
+                ▶ {t("pdp.in_store_reel")}
+              </Link>
+            )}
 
             {live && canonicalId && (
               <ProductReviews canonicalId={canonicalId} storeSlug={slug ?? ""} onAggregate={setRating} />

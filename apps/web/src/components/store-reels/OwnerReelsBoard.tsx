@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { pickText } from "@/lib/localized";
 import { fmt } from "@/lib/shopText";
 import {
+  convertReelToProductVideo,
   deleteReel,
   errorCode,
   hideReel,
@@ -49,6 +50,7 @@ function OwnerReelCard({
   busy,
   onOpen,
   onEdit,
+  onConvert,
   onPublish,
   onHide,
   onDelete,
@@ -58,6 +60,7 @@ function OwnerReelCard({
   busy: boolean;
   onOpen: () => void;
   onEdit: () => void;
+  onConvert: () => void;
   onPublish: () => void;
   onHide: () => void;
   onDelete: () => void;
@@ -72,6 +75,11 @@ function OwnerReelCard({
         <span className={`srl-chip is-${reel.status.toLowerCase()}${reel.shown_now ? "" : " is-off"}`}>{t(`srl.status.${reel.status}`)}</span>
         <small>{fmt(t("srl.views"), { n: reel.view_count })} · {fmt(t("srl.n_products"), { n: reel.products.length })}</small>
         {reel.hidden_reason && <small className="srl-reason">{t(`srl.reason.${reel.hidden_reason}`)}</small>}
+        {reel.needs_products && (
+          <p className="srl-reason" role="note" data-testid="reel-legacy-single">
+            <strong>{t("srl.legacy.title")}</strong> {t("srl.legacy.hint")}
+          </p>
+        )}
         <div className="srl-card-actions">
           {reel.status !== "PUBLISHED" && (
             <button type="button" className="srl-link-btn" disabled={busy} onClick={onPublish} data-testid="reel-publish">
@@ -82,6 +90,9 @@ function OwnerReelCard({
             <button type="button" className="srl-link-btn" disabled={busy} onClick={onHide} data-testid="reel-hide">{t("srl.hide")}</button>
           )}
           <button type="button" className="srl-link-btn" disabled={busy} onClick={onEdit}>{t("srl.edit_products")}</button>
+          {reel.needs_products && reel.products.length === 1 && (
+            <button type="button" className="srl-link-btn" disabled={busy} onClick={onConvert} data-testid="reel-convert">{t("srl.legacy.convert")}</button>
+          )}
           <button type="button" className="srl-link-btn is-danger" disabled={busy} onClick={onDelete} data-testid="reel-delete">{t("srl.delete")}</button>
         </div>
       </div>
@@ -164,6 +175,9 @@ export default function OwnerReelsBoard({
             busy={busyId === r.id}
             onOpen={() => setViewerAt(i)}
             onEdit={() => setEditor({ reel: r })}
+            onConvert={() => {
+              if (window.confirm(t("srl.legacy.convert_confirm"))) void act(r, () => convertReelToProductVideo(vendorId, r.id));
+            }}
             onPublish={() => void act(r, () => publishReel(vendorId, r.id))}
             onHide={() => void act(r, () => hideReel(vendorId, r.id))}
             onDelete={() => setConfirm(r)}

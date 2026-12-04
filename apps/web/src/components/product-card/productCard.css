@@ -272,3 +272,7 @@
 .product-card.women-product-card[data-card] .women-product-card-name:focus-visible,
 .product-card.women-product-card[data-card] .women-product-card-image:focus-visible,
 .product-card.women-product-card[data-card] .women-product-card-reel:focus-visible { outline: 2px solid #2B2526; outline-offset: 2px; border-radius: 4px; }
+
+/* «فيديوهات المنتج»: the primary reel's silent hover preview (desktop only) - over the photo, never in the way of a click */
+.product-card-preview { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .product-card-preview { display: none; } }

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import SafeImage from "@/components/SafeImage";
 import StoreCircle from "@/components/StoreCircle";
 import BestsellerBadge from "@/components/BestsellerBadge";
@@ -9,6 +9,7 @@ import type { BestsellerMark } from "@/lib/types";
 import { useLang } from "@/lib/useLang";
 import { translate } from "@/lib/i18n";
 import { availabilityLabel, compareStoresLabel, fmt, storeCountLabel } from "@/lib/shopText";
+import { usePrimaryReelPreview } from "@/lib/productVideos";
 import "./productCard.css";
 
 /**
@@ -54,6 +55,11 @@ export interface UnifiedCardView {
   /** The product's own aggregated rating; undefined = the card has none to show. */
   rating?: { value: number | null; count: number };
   bestseller?: BestsellerMark | null;
+  /**
+   * «فيديوهات المنتج»: the store product whose «الريل الإعلاني الأساسي» the
+   * card previews silently on hover (desktop only; none = no preview).
+   */
+  previewOfferId?: string | null;
 }
 
 export default function UnifiedProductCard({
@@ -73,6 +79,9 @@ export default function UnifiedProductCard({
   const t = (key: string) => translate(lang, key);
   const soldOut = view.availability === "sold_out";
   const lowStock = view.availability === "low_stock";
+  // a silent preview of the primary reel on hover - desktop, no «reduce motion», only if one exists
+  const preview = usePrimaryReelPreview(view.previewOfferId);
+  const [hovered, setHovered] = useState(false);
   const open = (className: string, children: ReactNode, label?: string) =>
     view.href ? (
       <Link href={view.href} className={className} aria-label={label}>{children}</Link>
@@ -83,11 +92,14 @@ export default function UnifiedProductCard({
   return (
     <article className={`product-card women-product-card${soldOut ? " is-sold-out" : ""}`} data-card="unified"
       data-testid="product-card" data-product-id={view.dataId}>
-      <div className="product-card-media women-product-card-media">
+      <div className="product-card-media women-product-card-media" onMouseEnter={() => preview && setHovered(true)} onMouseLeave={() => setHovered(false)}>
         {open(
           "women-product-card-image",
           view.imageUrl ? <SafeImage src={view.imageUrl} alt={view.name} loading="lazy" /> : <span className="product-card-noimage">{t("shop.no_image")}</span>,
           view.name,
+        )}
+        {preview && hovered && (
+          <video className="product-card-preview" src={preview.video_url} poster={preview.poster_url ?? undefined} muted autoPlay loop playsInline aria-hidden="true" data-testid="product-card-preview" />
         )}
         {view.bestseller && <BestsellerBadge mark={view.bestseller} />}
 

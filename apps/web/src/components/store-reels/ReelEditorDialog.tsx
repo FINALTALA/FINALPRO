@@ -7,6 +7,7 @@ import { fmt } from "@/lib/shopText";
 import {
   REEL_LIMITS,
   REEL_MAX_PRODUCTS,
+  REEL_MIN_PRODUCTS,
   VIDEO_ACCEPT,
   captureVideoPoster,
   clock,
@@ -159,6 +160,7 @@ export default function ReelEditorDialog({
           )}
           <input type="search" className="srl-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("srl.ed.search")} aria-label={t("srl.ed.search")} />
           {chosen.length >= REEL_MAX_PRODUCTS && <p className="srl-muted" role="status">{t("srl.ed.max_reached")}</p>}
+          {chosen.length < REEL_MIN_PRODUCTS && <p className="srl-muted" role="status" data-testid="reel-min-two">{t("srl.ed.min_two")}</p>}
           <ul className="srl-pick" aria-busy={results === null}>
             {(results ?? []).map((p) => {
               const on = chosen.some((c) => c.id === p.id);
@@ -179,16 +181,16 @@ export default function ReelEditorDialog({
       {error && <p className="srl-error" role="alert">{error}</p>}
       <div className="srl-dialog-actions">
         {reelId && editing && (
-          <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void save(false)} data-testid="reel-save">
+          <button type="button" className="button" disabled={busy || chosen.length < REEL_MIN_PRODUCTS} onClick={() => void save(false)} data-testid="reel-save">
             {t("srl.ed.save")}
           </button>
         )}
         {reelId && !editing && (
           <>
-            <button type="button" className="button" disabled={busy || chosen.length === 0} onClick={() => void save(true)} data-testid="reel-save-publish">
+            <button type="button" className="button" disabled={busy || chosen.length < REEL_MIN_PRODUCTS} onClick={() => void save(true)} data-testid="reel-save-publish">
               {t("srl.ed.save_publish")}
             </button>
-            <button type="button" className="button button-secondary" disabled={busy || chosen.length === 0} onClick={() => void save(false)} data-testid="reel-save-draft">
+            <button type="button" className="button button-secondary" disabled={busy || chosen.length < REEL_MIN_PRODUCTS} onClick={() => void save(false)} data-testid="reel-save-draft">
               {t("srl.ed.save_draft")}
             </button>
           </>

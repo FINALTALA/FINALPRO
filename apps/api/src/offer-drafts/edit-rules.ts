@@ -107,6 +107,8 @@ export const EDIT_GROUPS = [
   'images',
   'sizes',
   'shared_images',
+  // «فيديوهات المنتج»: per colour, shared, and the primary reel
+  'videos',
   'model',
   'measurements',
   // fabric composition and country of origin, together
@@ -155,6 +157,16 @@ export function groupValue(p: DraftPayload, g: EditGroup): unknown {
       );
     case 'shared_images':
       return p.shared_images ?? [];
+    case 'videos':
+      return [
+        Object.fromEntries(
+          (p.colors ?? [])
+            .filter((c) => (c.videos ?? []).length > 0)
+            .map((c) => [c.key, c.videos]),
+        ),
+        p.shared_videos ?? [],
+        p.primary_video ?? null,
+      ];
     case 'model':
       return p.model?.height_cm || p.model?.size ? p.model : null;
     case 'measurements':

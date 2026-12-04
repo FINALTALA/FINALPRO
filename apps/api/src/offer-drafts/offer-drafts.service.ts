@@ -30,6 +30,10 @@ import {
   variantPriceView,
 } from '../offers/public-offer-view';
 import { OfferPublishService } from '../offers/offer-publish.service';
+import {
+  assertDraftVideos,
+  syncProductVideos,
+} from '../store-media/product-videos.util';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   measureKeysFor,
@@ -310,6 +314,8 @@ export class OfferDraftsService {
             await this.familyNames(),
           );
     const draft = await this.prisma.$transaction(async (tx) => {
+      // «فيديوهات المنتج»: only this store's own, unused product videos
+      await assertDraftVideos(tx, vendorId, payload, null);
       const created = await tx.offerDraft.create({
         data: {
           vendorId,
@@ -913,6 +919,8 @@ export class OfferDraftsService {
       if (d.editOfOfferId) {
         assertEditAllowed(d.baseSnapshot as unknown as EditSnapshot, payload);
       }
+      // «فيديوهات المنتج»: this store's product videos, unused or this product's own
+      await assertDraftVideos(tx, vendorId, payload, d.editOfOfferId);
       const ledger = new Set<string>((d.uploads as string[]) ?? []);
       // an edit draft's ledger holds only images uploaded for it: the
       // product's own files are never deleted by applying an edit
@@ -1947,6 +1955,17 @@ export class OfferDraftsService {
           });
         }
       }
+
+      // «فيديوهات المنتج»: the draft's videos become this product's - per
+      // colour / shared, in order, the primary reel - in this transaction
+      await syncProductVideos(tx, this.auditLog, {
+        vendorId,
+        offerId: offer.id,
+        payload: p,
+        colorIdOf: (key) => colorIdOf.get(key),
+        userId,
+        correlationId,
+      });
 
       // Opening stock: each colour x size x branch exactly as entered.
       const mutations = created.flatMap((v) =>

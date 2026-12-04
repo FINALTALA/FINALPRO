@@ -4,6 +4,7 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
+import { Prisma } from '../../generated/prisma/client';
 import { PeriodicTask } from '../common/periodic-task.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { removeStoreMedia } from './store-media.util';
@@ -13,6 +14,8 @@ const SWEEP_INTERVAL_MS = 60 * 60_000;
 /** Deleted / expired items stay private this long (for reports), then the file goes. */
 export const PRIVATE_RETENTION_DAYS = 30;
 const BATCH = 200;
+/** «فيديوهات المنتج»: an upload never saved with a product is removed after this. */
+export const PRODUCT_VIDEO_UPLOAD_TTL_MS = 24 * 60 * 60_000;
 
 /**
  * «ريلز المتجر» / «قصص المتجر» (2026-11-26): hourly file clean-up. A reel the
@@ -21,6 +24,13 @@ const BATCH = 200;
  * files are removed (`fileDeletedAt`; the row and its audit stay). A story
  * draft never published is deleted after 24 h. Runs whatever the feature
  * flag says - retention is a promise, not a feature.
+ *
+ * «فيديوهات المنتج» (2026-12-03): a product video uploaded but never saved
+ * with a product - not attached to any product, still DRAFT, and named by
+ * no OPEN draft (a new product or an edit in progress) - is removed 24 h
+ * after its upload: the row is marked deleted and its files go at once
+ * (nobody but its owner ever saw it). An attached video, a published /
+ * hidden reel, and a video an open draft refers to are never touched.
  */
 @Injectable()
 export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
@@ -48,12 +58,13 @@ export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
     const reels = await this.purgeReels(now);
     const stories = await this.purgeStories(now);
     const drafts = await this.dropStoryDrafts(now);
-    if (reels || stories || drafts) {
+    const uploads = await this.dropProductVideoUploads(now);
+    if (reels || stories || drafts || uploads) {
       this.logger.log(
-        `Store media clean-up: ${reels} reel file(s), ${stories} story file(s), ${drafts} story draft(s)`,
+        `Store media clean-up: ${reels} reel file(s), ${stories} story file(s), ${drafts} story draft(s), ${uploads} unsaved product video upload(s)`,
       );
     }
-    return { reels, stories, drafts };
+    return { reels, stories, drafts, uploads };
   }
 
   private cutoff(now: Date) {
@@ -99,6 +110,51 @@ export class StoreMediaSweepService implements OnModuleInit, OnModuleDestroy {
       });
     }
     return due.length;
+  }
+
+  /**
+   * Unsaved product video uploads older than 24 h. Each one is re-checked
+   * under its row lock (a draft save takes a share lock on the videos it
+   * names, so a save in progress is either seen here or waits for this).
+   */
+  private async dropProductVideoUploads(now: Date): Promise<number> {
+    const cutoff = new Date(now.getTime() - PRODUCT_VIDEO_UPLOAD_TTL_MS);
+    const unsaved = (alias: Prisma.Sql) => Prisma.sql`
+      ${alias}.kind = 'PRODUCT'
+      AND ${alias}.status = 'DRAFT'
+      AND ${alias}."deletedAt" IS NULL
+      AND ${alias}."createdAt" < ${cutoff}
+      AND NOT EXISTS (SELECT 1 FROM product_videos pv WHERE pv."reelId" = ${alias}.id)
+      AND NOT EXISTS (
+        SELECT 1 FROM offer_drafts d
+        WHERE d.status = 'OPEN' AND position(${alias}.id IN d.payload::text) > 0
+      )`;
+    const due = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT r.id FROM reels r WHERE ${unsaved(Prisma.sql`r`)}
+      ORDER BY r."createdAt" ASC LIMIT ${BATCH}`;
+    let dropped = 0;
+    for (const { id } of due) {
+      const gone = await this.prisma.$transaction(async (tx) => {
+        const still = await tx.$queryRaw<
+          { vendorId: string; videoFile: string; posterFile: string | null }[]
+        >`
+          SELECT r."vendorId", r."videoFile", r."posterFile" FROM reels r
+          WHERE r.id = ${id} AND ${unsaved(Prisma.sql`r`)}
+          FOR UPDATE OF r`;
+        if (still.length === 0) return null;
+        await tx.reel.update({
+          where: { id },
+          data: { deletedAt: now, fileDeletedAt: now },
+        });
+        return still[0];
+      });
+      if (gone) {
+        await removeStoreMedia(gone.vendorId, gone.videoFile);
+        await removeStoreMedia(gone.vendorId, gone.posterFile);
+        dropped++;
+      }
+    }
+    return dropped;
   }
 
   private async dropStoryDrafts(now: Date): Promise<number> {

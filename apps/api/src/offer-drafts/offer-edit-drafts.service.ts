@@ -40,6 +40,10 @@ import {
   groupValue,
 } from './edit-rules';
 import { OfferDraftsService } from './offer-drafts.service';
+import {
+  productVideoFields,
+  syncProductVideos,
+} from '../store-media/product-videos.util';
 
 type Tx = Prisma.TransactionClient;
 
@@ -160,6 +164,16 @@ export class OfferEditDraftsService {
     const measurements = (
       await this.sizeGuides.offerMeasurements(vendorId, offerId)
     ).measurements;
+    // «فيديوهات المنتج»: per colour key, shared, the primary reel
+    const videos = await productVideoFields(
+      db as Tx,
+      offerId,
+      new Map(Object.entries(colorIds).map(([key, id]) => [id, key])),
+    );
+    for (const c of colors) {
+      const own = videos.byKey.get(c.key);
+      if (own?.length) c.videos = own;
+    }
     const payload: DraftPayload = {
       layout: 5,
       step: 1,
@@ -194,6 +208,8 @@ export class OfferEditDraftsService {
         ? { model: { height_cm: o.modelHeightCm, size: o.modelSize } }
         : {}),
       shared_images: o.sharedMedia.map((m) => m.url),
+      ...(videos.shared.length ? { shared_videos: videos.shared } : {}),
+      primary_video: videos.primary,
       description_ar: first?.specsTextAr ?? '',
       description_en: first?.specsTextEn ?? '',
       // fabric composition and country of origin - its own group
@@ -805,6 +821,21 @@ export class OfferEditDraftsService {
           }
           step('images');
 
+          // 5b. «فيديوهات المنتج»: the product's videos, their colours, order
+          //     and primary reel exactly as the draft says (a video removed
+          //     here is deleted; the primary cleared or moved)
+          if (changed.has('videos')) {
+            await syncProductVideos(tx, this.auditLog, {
+              vendorId,
+              offerId,
+              payload: p,
+              colorIdOf: (key) => colorIdOf.get(key),
+              userId,
+              correlationId,
+            });
+          }
+          step('videos');
+
           // 6. the size table: a new version (old orders keep theirs)
           if (changed.has('measurements')) {
             await this.sizeGuides.writeOfferMeasurements(
@@ -1019,6 +1050,7 @@ function takeGroup(next: DraftPayload, cur: DraftPayload, g: EditGroup) {
         ...(cur.colors ?? []).map((c) => ({
           ...c,
           images: mineByKey.get(c.key)?.images ?? c.images,
+          videos: mineByKey.get(c.key)?.videos ?? c.videos,
         })),
         ...(next.colors ?? []).filter((c) => !curKeys.has(c.key)),
       ];
@@ -1043,6 +1075,14 @@ function takeGroup(next: DraftPayload, cur: DraftPayload, g: EditGroup) {
       return;
     case 'shared_images':
       next.shared_images = cur.shared_images;
+      return;
+    case 'videos':
+      next.colors = (next.colors ?? []).map((c) => {
+        const now = (cur.colors ?? []).find((x) => x.key === c.key);
+        return { ...c, videos: now?.videos ?? [] };
+      });
+      next.shared_videos = cur.shared_videos ?? [];
+      next.primary_video = cur.primary_video ?? null;
       return;
     case 'model':
       next.model = cur.model ?? null;

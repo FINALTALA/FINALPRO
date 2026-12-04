@@ -11,7 +11,12 @@ import { isEffectivelyDiscounted } from '../offers/pricing/effective-price.util'
 import { PrismaService } from '../prisma/prisma.service';
 import { TaxonomyService } from '../taxonomy/taxonomy.service';
 import { reelMediaUrl } from './reels.service';
-import { publicReelWhere } from './reels.rules';
+import {
+  publicReelWhere,
+  reelHasProduct,
+  reelProductIds,
+  REEL_PRODUCTS_INCLUDE,
+} from './reels.rules';
 import { StoreMediaProducts } from './store-media-products';
 
 /** The home panel draws at random from at most this many matching reels. */
@@ -93,7 +98,8 @@ export class DiscoveryReelsService {
       where: {
         AND: [
           publicReelWhere(),
-          { products: { some: { vendorOffer: offerMatch } } },
+          // a store reel through its products, a product reel through its own product
+          reelHasProduct(offerMatch),
           ...(q.following
             ? [{ vendor: { followers: { some: { userId: q.userId! } } } }]
             : []),
@@ -102,10 +108,7 @@ export class DiscoveryReelsService {
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: DISCOVERY_REELS_LIMIT,
       include: {
-        products: {
-          orderBy: { sortOrder: 'asc' },
-          select: { vendorOfferId: true },
-        },
+        ...REEL_PRODUCTS_INCLUDE,
         vendor: {
           select: {
             id: true,
@@ -119,9 +122,7 @@ export class DiscoveryReelsService {
     });
     if (reels.length === 0) return { items: [] };
 
-    const offerIds = [
-      ...new Set(reels.flatMap((r) => r.products.map((p) => p.vendorOfferId))),
-    ];
+    const offerIds = [...new Set(reels.flatMap((r) => reelProductIds(r)))];
     const matching = await this.prisma.vendorOffer.findMany({
       where: { AND: [{ id: { in: offerIds } }, offerMatch] },
       select: { id: true, canonicalProductId: true, variants: true },
@@ -164,7 +165,7 @@ export class DiscoveryReelsService {
     }
     const ok = new Set(qualifying.map((o) => o.id));
     const kept = reels.filter((r) =>
-      r.products.some((p) => ok.has(p.vendorOfferId)),
+      reelProductIds(r).some((id) => ok.has(id)),
     );
 
     // Every published product of a kept reel, as the store page shows it.
@@ -179,7 +180,7 @@ export class DiscoveryReelsService {
     const byVendor = new Map<string, string[]>();
     for (const r of kept) {
       const list = byVendor.get(r.vendorId) ?? [];
-      list.push(...r.products.map((p) => p.vendorOfferId));
+      list.push(...reelProductIds(r));
       byVendor.set(r.vendorId, list);
     }
     const summaries = new Map<
@@ -210,14 +211,14 @@ export class DiscoveryReelsService {
             name: r.vendor.displayName ?? r.vendor.legalName,
             logo_url: r.vendor.logoUrl,
           },
-          products: r.products
-            .map((p) => {
-              const s = summaries.get(r.vendorId)?.get(p.vendorOfferId);
+          kind: r.kind,
+          products: reelProductIds(r)
+            .map((offerId) => {
+              const s = summaries.get(r.vendorId)?.get(offerId);
               return s
                 ? {
                     ...s,
-                    canonical_product_id:
-                      canonicalOf.get(p.vendorOfferId) ?? null,
+                    canonical_product_id: canonicalOf.get(offerId) ?? null,
                   }
                 : null;
             })

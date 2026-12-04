@@ -55,6 +55,7 @@ export default function StoreOfferCard<T extends StoreOfferCardDto>({
     <UnifiedProductCard
       view={{
         dataId: offer.id,
+        previewOfferId: offer.id,
         name: pickText(lang, offer.title_en, offer.title_ar),
         imageUrl: offer.image_url,
         href: `/store/${slug}/products/${offer.id}`,
