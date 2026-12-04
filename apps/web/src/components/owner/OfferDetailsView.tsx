@@ -11,6 +11,7 @@ import type { Composition } from "@/lib/composition";
 import { ErrorBanner } from "@/components/States";
 import { OfferCollectionsSummary } from "./collections/OfferCollectionsSummary";
 import { ClassifyProductPanel, RepublishButton, UnstructuredOptionsNote } from "./ClassifyProductPanel";
+import { OwnerProductVideos } from "./OwnerProductVideos";
 import "@/lib/storePosText";
 import { ApiError, apiFetch } from "@/lib/api";
 import { templateFieldLabel } from "@/lib/clothingTemplates";
@@ -409,6 +410,9 @@ export function OfferDetailsView({
             </div>
           )}
         </section>
+
+        {/* «فيديوهات المنتج»: the product's videos and its main reel (hide / show / delete) */}
+        <OwnerProductVideos vendorId={params.vendorId} offerId={offer.id} />
 
         {/* 3. stock by branch, colour and size */}
         <section className="owner-card" aria-labelledby="d-stock" data-testid="details-stock">

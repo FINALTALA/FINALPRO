@@ -106,6 +106,11 @@ export interface DraftColor {
   swatch?: string | null;
   /** Own upload URLs, in order; [0] is the colour's main image. */
   images: string[];
+  /**
+   * «فيديوهات المنتج»: this colour's product videos (reel ids of kind
+   * PRODUCT, uploaded to this store), in order - at most 5.
+   */
+  videos?: string[];
 }
 
 /**
@@ -166,6 +171,13 @@ export interface DraftPayload {
   model?: DraftModel | null;
   /** Phase A++ (item 6): images shared by every colour - never a colour's main image. */
   shared_images?: string[];
+  /** «فيديوهات المنتج»: videos shown with every colour (at most 5). */
+  shared_videos?: string[];
+  /**
+   * «الريل الإعلاني الأساسي»: one of this product's videos (any colour or
+   * shared) - the product's public reel. null / absent: none.
+   */
+  primary_video?: string | null;
   /**
    * «مجموعات المتجر» (optional): the store's own collections the new product
    * joins on publish (added last in each). An edit of a published product
@@ -205,6 +217,26 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 export const MAX_SIZES_PER_COLOR = 30;
 /** Same per-version image limit as OfferVariantMedia (MEDIA_LIMITS.IMAGE). */
 export const MAX_IMAGES_PER_COLOR = 10;
+/** «فيديوهات المنتج»: per colour, and shared by every colour. */
+export const MAX_VIDEOS_PER_COLOR = 5;
+export const MAX_SHARED_VIDEOS = 5;
+const VIDEO_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A list of video ids: shape only (ownership is checked with the database). */
+function videoIds(raw: unknown, what: string, max: number): string[] {
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw)) throw invalid(`${what} must be a list`);
+  if (raw.length > max) throw invalid(`at most ${max} ${what}`);
+  const ids: string[] = [];
+  for (const id of raw) {
+    if (typeof id !== 'string' || !VIDEO_ID.test(id))
+      throw invalid(`${what}: a video id is expected`);
+    if (ids.includes(id)) throw invalid(`${what}: the same video twice`);
+    ids.push(id);
+  }
+  return ids;
+}
 export const MAX_TITLE = 200;
 const MAX_DESCRIPTION = 4000;
 const MAX_SPEC = 120;
@@ -478,6 +510,15 @@ export function normaliseDraftPayload(
         ...(hex ? { hex } : {}),
         ...(swatch ? { swatch } : {}),
         images: urls,
+        ...(c.videos !== undefined
+          ? {
+              videos: videoIds(
+                c.videos,
+                'videos per colour',
+                MAX_VIDEOS_PER_COLOR,
+              ),
+            }
+          : {}),
       });
     }
   }
@@ -607,6 +648,31 @@ export function normaliseDraftPayload(
       if (!urls.includes(url)) urls.push(url);
     }
     out.shared_images = urls;
+  }
+  if (raw.shared_videos !== undefined) {
+    out.shared_videos = videoIds(
+      raw.shared_videos,
+      'shared videos',
+      MAX_SHARED_VIDEOS,
+    );
+  }
+  {
+    // one video is in one place only; the primary reel is one of them
+    const all = [
+      ...(out.colors ?? []).flatMap((c) => c.videos ?? []),
+      ...(out.shared_videos ?? []),
+    ];
+    if (new Set(all).size !== all.length)
+      throw invalid('the same video is used twice in this product');
+    if (raw.primary_video !== undefined) {
+      const primary = raw.primary_video;
+      if (
+        primary !== null &&
+        (typeof primary !== 'string' || !all.includes(primary))
+      )
+        throw invalid('primary_video must be one of the product videos');
+      out.primary_video = primary as string | null;
+    }
   }
   if (raw.sections !== undefined) {
     const list = raw.sections;

@@ -93,6 +93,7 @@ export default function ProductCard({
     <UnifiedProductCard
       view={{
         dataId: canonicalId ?? card.cheapest_offer.offer_id,
+        previewOfferId: card.cheapest_offer.offer_id,
         name,
         imageUrl: card.image_url,
         href: openHref,

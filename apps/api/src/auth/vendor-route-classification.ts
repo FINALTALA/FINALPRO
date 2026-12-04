@@ -122,6 +122,11 @@ export const SUSPENDED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/reels/:reelId/poster',
   'PUT vendors/:vendorId/reels/:reelId/products',
   'POST vendors/:vendorId/reels/:reelId/publish',
+  'POST vendors/:vendorId/reels/:reelId/convert-to-product-video',
+  // «فيديوهات المنتج»: uploading / showing a product video is catalogue editing
+  'POST vendors/:vendorId/product-videos',
+  'POST vendors/:vendorId/product-videos/:videoId/poster',
+  'POST vendors/:vendorId/product-videos/:videoId/show',
   // «قصص المتجر» (2026-11-26): uploading / linking / publishing a story is
   // storefront editing. Taking one down stays ALLOW.
   'POST vendors/:vendorId/stories',
@@ -288,6 +293,12 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/reels/:reelId/poster',
   'POST vendors/:vendorId/reels/:reelId/hide',
   'DELETE vendors/:vendorId/reels/:reelId',
+  // «فيديوهات المنتج»: reads, and taking a video down, never wait
+  'GET vendors/:vendorId/product-videos',
+  'GET vendors/:vendorId/product-videos/:videoId/video',
+  'GET vendors/:vendorId/product-videos/:videoId/poster',
+  'POST vendors/:vendorId/product-videos/:videoId/hide',
+  'DELETE vendors/:vendorId/product-videos/:videoId',
   // «قصص المتجر» (2026-11-26): reads, and taking a story down.
   'GET vendors/:vendorId/stories',
   'GET vendors/:vendorId/stories/:storyId/file',

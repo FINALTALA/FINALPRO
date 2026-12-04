@@ -7845,6 +7845,21 @@ html[data-embed="management"] .mypage-back { display: none; }
 }
 /* PD-1: a variant without its own images shows the offer's images. */
 .pdp-image-note { position: absolute; bottom: 14px; inset-inline-start: 14px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 253, 249, .9); color: #2d0000; font-size: .8rem; font-weight: 700; box-shadow: 0 4px 10px rgba(45, 0, 0, .12); }
+/* «فيديوهات المنتج» (2026-12-03): a video in the product gallery - no autoplay, the shopper starts it */
+.pdp-video { cursor: default; background: #1d1414; }
+.pdp-video video { display: block; width: 100%; height: 100%; object-fit: contain; background: #1d1414; }
+.pdp-thumbs button.pdp-thumb-video { position: relative; }
+.pdp-thumb-video-blank { display: block; width: 100%; height: 100%; background: #2b2222; }
+.pdp-thumb-play { position: absolute; inset: 0; display: grid; place-items: center; color: #fffaf5; font-size: 1.1rem; text-shadow: 0 1px 4px rgba(0, 0, 0, .55); pointer-events: none; }
+.pdp-in-reel { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--pdp-wine); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+/* the owner's product details: the product's videos */
+.owner-videos { display: grid; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.owner-videos li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid rgba(0, 0, 0, .08); }
+.owner-video-actions { display: inline-flex; gap: 6px; }
+/* the product entry: a video tile among the images */
+.wz-video { position: relative; }
+.wz-video-blank { display: block; width: 100%; aspect-ratio: 3 / 4; background: #2b2222; border-radius: 6px; }
+.wz-video-play { position: absolute; top: 30%; inset-inline: 0; text-align: center; color: #fffaf5; font-size: 1.3rem; text-shadow: 0 1px 4px rgba(0, 0, 0, .55); pointer-events: none; }
 
 /* PD-2: the delivery row's zone picker (server-decided facts). */
 .pdp-service-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }

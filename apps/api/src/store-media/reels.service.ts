@@ -5,14 +5,19 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
-import { Prisma, Reel } from '../../generated/prisma/client';
+import { Prisma, Reel, ReelKind } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { primaryMediaUrl } from '../discovery/comparison.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { ContentReactionsService } from './content-reactions.service';
-import { publicReelWhere } from './reels.rules';
+import {
+  galleryVideoWhere,
+  publicReelWhere,
+  reelProductIds,
+  REEL_PRODUCTS_INCLUDE,
+} from './reels.rules';
 import { StoreMediaProducts } from './store-media-products';
 import {
   checkStill,
@@ -22,7 +27,9 @@ import {
   writeStoreMedia,
 } from './store-media.util';
 
-/** 1..10 products per reel (owner decision 2026-11-26). */
+/** A store reel shows 2..10 products (a single product's reel is a product
+ * video - «فيديوهات المنتج», 2026-12-03; was 1..10 since 2026-11-26). */
+export const REEL_MIN_PRODUCTS = 2;
 export const REEL_MAX_PRODUCTS = 10;
 /** The public answer holds at most this many reels (newest first). */
 export const REEL_PUBLIC_LIMIT = 100;
@@ -90,9 +97,20 @@ export class ReelsService {
     }
   }
 
-  private async requireOwnReel(vendorId: string, reelId: string) {
+  /**
+   * The owner's own reel, not deleted. With `kind`: only that kind - the
+   * store reels board never touches a product video (it is managed with its
+   * product) and the product video routes never touch a store reel; the
+   * other kind answers the same 404.
+   */
+  async requireOwnReel(vendorId: string, reelId: string, kind?: ReelKind) {
     const reel = await this.prisma.reel.findFirst({
-      where: { id: reelId, vendorId, deletedAt: null },
+      where: {
+        id: reelId,
+        vendorId,
+        deletedAt: null,
+        ...(kind ? { kind } : {}),
+      },
     });
     if (!reel) {
       throw new NotFoundException({
@@ -125,7 +143,8 @@ export class ReelsService {
     const storeAvailable =
       !!vendor && vendor.storefrontPublished && vendor.status === 'ACTIVE';
     const reels = await this.prisma.reel.findMany({
-      where: { vendorId, deletedAt: null },
+      // the store reels board: store reels only (product videos live with their product)
+      where: { vendorId, deletedAt: null, kind: ReelKind.STORE },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         products: {
@@ -179,6 +198,10 @@ export class ReelsService {
           reactions: totals.get(r.id) ?? this.reactions.emptyTotals(),
           shown_now: reason === null,
           hidden_reason: reason,
+          // «ريل قديم يحتاج ربطًا بالمنتج»: a store reel saved with one product
+          // before 2-product store reels (kept public as it was) - the owner
+          // links more products, or converts it to that product's video
+          needs_products: r.products.length < REEL_MIN_PRODUCTS,
           products: r.products.map((p) => ({
             id: p.vendorOffer.id,
             title_ar: p.vendorOffer.titleAr,
@@ -235,7 +258,14 @@ export class ReelsService {
     };
   }
 
-  async create(vendorId: string, buf: Buffer, ctx: AuditCtx) {
+  /** A new reel (DRAFT): a store reel, or - kind PRODUCT - a product video
+   * not attached yet (the product's publish / edit attaches it). */
+  async create(
+    vendorId: string,
+    buf: Buffer,
+    ctx: AuditCtx,
+    kind: ReelKind = ReelKind.STORE,
+  ) {
     const facts = checkVideo(buf, 'reel');
     const file = await writeStoreMedia(vendorId, 'mp4', buf);
     try {
@@ -243,6 +273,7 @@ export class ReelsService {
         const created = await tx.reel.create({
           data: {
             vendorId,
+            kind,
             videoFile: file,
             widthPx: facts.widthPx,
             heightPx: facts.heightPx,
@@ -255,11 +286,15 @@ export class ReelsService {
           {
             actorId: ctx.userId,
             correlationId: ctx.correlationId,
-            action: 'reel.created',
+            action:
+              kind === ReelKind.PRODUCT
+                ? 'product_video.uploaded'
+                : 'reel.created',
             entityType: 'Reel',
             entityId: created.id,
             afterState: {
               vendor_id: vendorId,
+              kind,
               status: created.status,
               width: facts.widthPx,
               height: facts.heightPx,
@@ -286,8 +321,9 @@ export class ReelsService {
     reelId: string,
     buf: Buffer,
     ctx: AuditCtx,
+    kind: ReelKind = ReelKind.STORE,
   ) {
-    await this.requireOwnReel(vendorId, reelId);
+    await this.requireOwnReel(vendorId, reelId, kind);
     const ext = checkStill(buf);
     const file = await writeStoreMedia(vendorId, ext, buf);
     let old: string | null = null;
@@ -331,13 +367,13 @@ export class ReelsService {
     offerIds: string[],
     ctx: AuditCtx,
   ) {
-    await this.requireOwnReel(vendorId, reelId);
+    await this.requireOwnReel(vendorId, reelId, ReelKind.STORE);
     const ids = offerIds.map((id) => id.trim());
-    if (ids.length < 1 || ids.length > REEL_MAX_PRODUCTS) {
+    if (ids.length < REEL_MIN_PRODUCTS || ids.length > REEL_MAX_PRODUCTS) {
       throw new BadRequestException({
         code: 'REEL_PRODUCTS_COUNT',
-        message: `A reel shows 1 to ${REEL_MAX_PRODUCTS} products`,
-        details: [{ min: 1, max: REEL_MAX_PRODUCTS }],
+        message: `A store reel shows ${REEL_MIN_PRODUCTS} to ${REEL_MAX_PRODUCTS} products - a single product's video is added with the product`,
+        details: [{ min: REEL_MIN_PRODUCTS, max: REEL_MAX_PRODUCTS }],
       });
     }
     if (new Set(ids).size !== ids.length) {
@@ -396,9 +432,19 @@ export class ReelsService {
     });
   }
 
-  /** DRAFT -> PUBLISHED (first publish time), or HIDDEN -> PUBLISHED again. */
-  async publish(vendorId: string, reelId: string, ctx: AuditCtx) {
-    await this.requireOwnReel(vendorId, reelId);
+  /**
+   * DRAFT -> PUBLISHED (first publish time), or HIDDEN -> PUBLISHED again.
+   * A store reel: >= 2 linked products, >= 1 of them published. A product
+   * video («إظهار»): attached to its product; it does NOT become the primary
+   * reel again by itself.
+   */
+  async publish(
+    vendorId: string,
+    reelId: string,
+    ctx: AuditCtx,
+    kind: ReelKind = ReelKind.STORE,
+  ) {
+    await this.requireOwnReel(vendorId, reelId, kind);
     return this.prisma.$transaction(async (tx) => {
       const reel = await this.lockReel(tx, reelId);
       if (reel.status === 'PUBLISHED') {
@@ -407,14 +453,32 @@ export class ReelsService {
           message: 'This reel is already published',
         });
       }
-      const published = await tx.reelProduct.count({
-        where: { reelId, vendorOffer: { status: 'ACTIVE' } },
-      });
-      if (published === 0) {
-        throw new ConflictException({
-          code: 'REEL_NEEDS_PUBLISHED_PRODUCT',
-          message: 'Link at least one published product before publishing',
+      if (reel.kind === ReelKind.PRODUCT) {
+        const attached = await tx.productVideo.count({ where: { reelId } });
+        if (attached === 0) {
+          throw new ConflictException({
+            code: 'PRODUCT_VIDEO_NOT_ATTACHED',
+            message:
+              'This video is shown once it is saved with its product (publish or apply the edit)',
+          });
+        }
+      } else {
+        const linked = await tx.reelProduct.count({ where: { reelId } });
+        if (linked < REEL_MIN_PRODUCTS) {
+          throw new ConflictException({
+            code: 'REEL_NEEDS_TWO_PRODUCTS',
+            message: `A store reel shows at least ${REEL_MIN_PRODUCTS} products - a single product's video is added with the product`,
+          });
+        }
+        const published = await tx.reelProduct.count({
+          where: { reelId, vendorOffer: { status: 'ACTIVE' } },
         });
+        if (published === 0) {
+          throw new ConflictException({
+            code: 'REEL_NEEDS_PUBLISHED_PRODUCT',
+            message: 'Link at least one published product before publishing',
+          });
+        }
       }
       const updated = await tx.reel.update({
         where: { id: reelId },
@@ -429,8 +493,15 @@ export class ReelsService {
     });
   }
 
-  async hide(vendorId: string, reelId: string, ctx: AuditCtx) {
-    await this.requireOwnReel(vendorId, reelId);
+  /** PUBLISHED -> HIDDEN. A product video that is its product's primary reel
+   * stops being it in the same transaction (no broken public reel). */
+  async hide(
+    vendorId: string,
+    reelId: string,
+    ctx: AuditCtx,
+    kind: ReelKind = ReelKind.STORE,
+  ) {
+    await this.requireOwnReel(vendorId, reelId, kind);
     return this.prisma.$transaction(async (tx) => {
       const reel = await this.lockReel(tx, reelId);
       if (reel.status !== 'PUBLISHED') {
@@ -439,6 +510,7 @@ export class ReelsService {
           message: 'Only a published reel can be hidden',
         });
       }
+      await this.dropPrimary(tx, reel, ctx);
       const updated = await tx.reel.update({
         where: { id: reelId },
         data: { status: 'HIDDEN', hiddenAt: new Date() },
@@ -448,11 +520,18 @@ export class ReelsService {
     });
   }
 
-  /** Never public again; the file is removed 30 days later (the sweep). */
-  async remove(vendorId: string, reelId: string, ctx: AuditCtx) {
-    await this.requireOwnReel(vendorId, reelId);
+  /** Never public again; the file is removed 30 days later (the sweep). A
+   * product's primary reel stops being it in the same transaction. */
+  async remove(
+    vendorId: string,
+    reelId: string,
+    ctx: AuditCtx,
+    kind: ReelKind = ReelKind.STORE,
+  ) {
+    await this.requireOwnReel(vendorId, reelId, kind);
     await this.prisma.$transaction(async (tx) => {
       const reel = await this.lockReel(tx, reelId);
+      await this.dropPrimary(tx, reel, ctx);
       const updated = await tx.reel.update({
         where: { id: reelId },
         data: { deletedAt: new Date() },
@@ -461,9 +540,121 @@ export class ReelsService {
     });
   }
 
+  /**
+   * «تحويله إلى فيديو للمنتج»: an older store reel that shows ONE product
+   * becomes that product's video - the same row and file (no copy), its
+   * saves / reactions / views kept - shared by every colour, after the
+   * product's shared videos. A published one becomes the product's main reel
+   * when the product has none (so it stays public); otherwise it is a
+   * gallery video, and the owner chooses the main reel in «تعديل المنتج».
+   */
+  async convertToProductVideo(vendorId: string, reelId: string, ctx: AuditCtx) {
+    await this.requireOwnReel(vendorId, reelId, ReelKind.STORE);
+    return this.prisma.$transaction(async (tx) => {
+      const reel = await this.lockReel(tx, reelId);
+      const links = await tx.reelProduct.findMany({
+        where: { reelId },
+        select: { vendorOfferId: true },
+      });
+      if (reel.kind !== ReelKind.STORE || links.length !== 1) {
+        throw new ConflictException({
+          code: 'REEL_NOT_SINGLE_PRODUCT',
+          message:
+            'Only a store reel showing exactly one product can become a video of that product',
+        });
+      }
+      const offerId = links[0].vendorOfferId;
+      await tx.$queryRaw`SELECT id FROM vendor_offers WHERE id = ${offerId} FOR UPDATE`;
+      const shared = await tx.productVideo.count({
+        where: {
+          vendorOfferId: offerId,
+          offerColorId: null,
+          reel: { deletedAt: null },
+        },
+      });
+      if (shared >= 5) {
+        throw new ConflictException({
+          code: 'PRODUCT_VIDEOS_LIMIT',
+          message: 'This product already has 5 videos shared by every colour',
+        });
+      }
+      const hasPrimary =
+        (await tx.productVideo.count({
+          where: { vendorOfferId: offerId, isPrimary: true },
+        })) > 0;
+      const primary = reel.status === 'PUBLISHED' && !hasPrimary;
+      await tx.$queryRaw`SELECT set_config('finalpro.reel_to_product', 'on', true)`;
+      await tx.reelProduct.deleteMany({ where: { reelId } });
+      await tx.reel.update({
+        where: { id: reelId },
+        data: { kind: ReelKind.PRODUCT },
+      });
+      await tx.productVideo.create({
+        data: {
+          reelId,
+          vendorId,
+          vendorOfferId: offerId,
+          offerColorId: null,
+          sortOrder: shared,
+          isPrimary: primary,
+        },
+      });
+      await tx.$queryRaw`SELECT set_config('finalpro.reel_to_product', 'off', true)`;
+      await this.auditLog.record(
+        {
+          actorId: ctx.userId,
+          correlationId: ctx.correlationId,
+          action: 'reel.converted_to_product_video',
+          entityType: 'Reel',
+          entityId: reelId,
+          beforeState: { kind: 'STORE', offer_ids: [offerId] },
+          afterState: {
+            kind: 'PRODUCT',
+            vendor_offer_id: offerId,
+            is_primary: primary,
+          },
+        },
+        tx,
+      );
+      return { id: reelId, offer_id: offerId, is_primary: primary };
+    });
+  }
+
+  /** A product video that is its product's primary reel stops being it. */
+  private async dropPrimary(
+    tx: Prisma.TransactionClient,
+    reel: Reel,
+    ctx: AuditCtx,
+  ) {
+    if (reel.kind !== ReelKind.PRODUCT) return;
+    const pv = await tx.productVideo.findUnique({ where: { reelId: reel.id } });
+    if (!pv?.isPrimary) return;
+    await tx.productVideo.update({
+      where: { reelId: reel.id },
+      data: { isPrimary: false },
+    });
+    await this.auditLog.record(
+      {
+        actorId: ctx.userId,
+        correlationId: ctx.correlationId,
+        action: 'product_video.primary_cleared',
+        entityType: 'VendorOffer',
+        entityId: pv.vendorOfferId,
+        beforeState: { primary_reel_id: reel.id },
+        afterState: { primary_reel_id: null },
+      },
+      tx,
+    );
+  }
+
   /** The owner's own file (any state but deleted) - for her preview. */
-  async ownerFile(vendorId: string, reelId: string, which: 'video' | 'poster') {
-    const reel = await this.requireOwnReel(vendorId, reelId);
+  async ownerFile(
+    vendorId: string,
+    reelId: string,
+    which: 'video' | 'poster',
+    kind?: ReelKind,
+  ) {
+    const reel = await this.requireOwnReel(vendorId, reelId, kind);
     return this.fileOf(reel, which);
   }
 
@@ -501,24 +692,20 @@ export class ReelsService {
       where: this.publicReelWhere({ vendorId: vendor.id }),
       orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
       take: REEL_PUBLIC_LIMIT,
-      include: {
-        products: {
-          orderBy: { sortOrder: 'asc' },
-          select: { vendorOfferId: true },
-        },
-      },
+      include: REEL_PRODUCTS_INCLUDE,
     });
     const summaries = await this.products.publicSummaries(
       vendor.id,
-      reels.flatMap((r) => r.products.map((p) => p.vendorOfferId)),
+      reels.flatMap((r) => reelProductIds(r)),
     );
     return {
       items: reels
         .map((r) => ({
           ...this.fileView(r),
+          kind: r.kind,
           published_at: r.publishedAt!.toISOString(),
-          products: r.products
-            .map((p) => summaries.get(p.vendorOfferId))
+          products: reelProductIds(r)
+            .map((id) => summaries.get(id))
             .filter((s) => s !== undefined),
         }))
         .filter((r) => r.products.length > 0),
@@ -541,8 +728,16 @@ export class ReelsService {
     return reel;
   }
 
+  /**
+   * A reel's file while it is public, or a product video's file while it is
+   * shown in its product's gallery (also with reels switched off - it is
+   * product media). Anything else: 404.
+   */
   async publicFile(reelId: string, which: 'video' | 'poster') {
-    const reel = await this.requirePublicReel(reelId);
+    const reel =
+      (await this.prisma.reel.findFirst({
+        where: galleryVideoWhere({ id: reelId }),
+      })) ?? (await this.requirePublicReel(reelId));
     return this.fileOf(reel, which);
   }
 

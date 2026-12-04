@@ -54,6 +54,8 @@ export interface DraftColor {
   swatch?: string | null;
   /** Own upload URLs, in order; [0] is the colour's main image. */
   images: string[];
+  /** «فيديوهات المنتج»: this colour's product videos (ids), in order - at most 5. */
+  videos?: string[];
 }
 
 /** The garment measurements (cm) a product's own size table can hold - same keys as the API. */
@@ -96,6 +98,10 @@ export interface DraftPayload {
   model?: { height_cm: number | null; size: string | null } | null;
   /** Phase A++ (item 6): images shared by every colour, after each colour's own (never a main image). */
   shared_images?: string[];
+  /** «فيديوهات المنتج»: videos shown with every colour (ids, at most 5). */
+  shared_videos?: string[];
+  /** «الريل الإعلاني الأساسي»: one of the product's videos, or none. */
+  primary_video?: string | null;
   /** «مجموعات المتجر» (optional): the store's own collections a NEW product joins on publish. */
   sections?: string[];
   /** fabric composition (2026-11-19) - for the whole product; optional */

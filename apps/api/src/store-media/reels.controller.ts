@@ -149,6 +149,24 @@ export class ReelsController {
     });
   }
 
+  /** «تحويله إلى فيديو للمنتج»: an older one-product store reel becomes that product's video. */
+  @BlockWhenSuspended()
+  @Post(':reelId/convert-to-product-video')
+  @HttpCode(200)
+  @RequireVendorRole('OWNER')
+  async convert(
+    @Param('vendorId') vendorId: string,
+    @Param('reelId', ParseUUIDPipe) reelId: string,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req: Request,
+  ) {
+    await this.reels.requireEnabled();
+    return this.reels.convertToProductVideo(vendorId, reelId, {
+      userId: user.id,
+      correlationId: req.correlationId,
+    });
+  }
+
   // Hiding / deleting are allowed for a suspended store too: taking content
   // DOWN never needs to wait (same reasoning as other removals).
   @Post(':reelId/hide')
