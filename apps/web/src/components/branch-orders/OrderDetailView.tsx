@@ -645,7 +645,8 @@ export default function OrderDetailView({
             <div>
               <dt>{t("bo.phone")}</dt>
               <dd>
-                <a href={`tel:${order.customer.phone}`} dir="ltr" className="bo-link">{order.customer.phone}</a>
+                {/* null once the shopper's account was erased */}
+                {order.customer.phone ? <a href={`tel:${order.customer.phone}`} dir="ltr" className="bo-link">{order.customer.phone}</a> : "—"}
               </dd>
             </div>
             <div>

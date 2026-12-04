@@ -993,6 +993,18 @@ export class OutboxRelayService implements OnModuleInit, OnModuleDestroy {
     // ROLLBACK TO SAVEPOINT technique checkout.service.ts's own
     // createPickupBranchOrderWithRetry() already established for
     // exactly this reason.
+    // «أمان حساب المتسوقة ودورة إغلاقه» (2026-12-04): nothing reaches a
+    // deactivated (or erased) account - every notification of every kind
+    // passes here, so this is the one stop. The event is simply done for
+    // that recipient (never kept for later): a reactivated account gets
+    // only what happens after its reactivation.
+    const recipient = await tx.user.findUnique({
+      where: { id: recipientUserId },
+      select: { deactivatedAt: true },
+    });
+    if (!recipient || recipient.deactivatedAt !== null) {
+      return false;
+    }
     await tx.$executeRaw`SAVEPOINT create_notification`;
     try {
       await tx.notification.create({

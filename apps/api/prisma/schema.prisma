@@ -64,6 +64,20 @@ model User {
   /// anonymization, no PII-hiding. This column alone is the full extent
   /// of what Sprint 22 builds for retention.
   deactivatedAt   DateTime?
+  /// «أمان حساب المتسوقة ودورة إغلاقه» (2026-12-04): set by the account
+  /// erasure sweep once the 30-day recovery window of a deactivated account
+  /// has passed - its personal data is gone (phone replaced by a
+  /// non-phone placeholder so the number can register again, password
+  /// unusable, name / e-mail / addresses / cart / saves / follows / alerts
+  /// / notifications removed or blanked). The row stays only so orders,
+  /// payments, returns, stock and audit records keep their references.
+  /// Never reactivated.
+  erasedAt        DateTime?
+  /// When this deactivated account may be finally erased: set only by a
+  /// deactivation under the 2026-12-04 policy (deactivation + 30 days),
+  /// cleared by a reactivation. NULL on accounts deactivated before that
+  /// release - the sweep never erases them (an explicit decision later).
+  erasureEligibleAt DateTime?
   createdAt       DateTime      @default(now())
 
   customerProfile              CustomerProfile?

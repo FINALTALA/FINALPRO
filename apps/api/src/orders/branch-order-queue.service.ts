@@ -35,6 +35,7 @@ import {
   SQL_WINDOW_START,
   windowStart,
 } from './order-delay.rule';
+import { shownPhone } from '../common/account-erasure';
 
 /**
  * «إدارة طلبات الفرع v1» (2026-11-22): the branch's order queue, one order's
@@ -461,7 +462,8 @@ export class BranchOrderQueueService {
       const o = byId.get(s.id);
       if (!o) return [];
       const m = meta.get(s.id)!;
-      const phone = o.customerOrder.customer.user.phone;
+      // «أمان حساب المتسوقة»: an erased account has no phone to show
+      const phone = shownPhone(o.customerOrder.customer.user.phone) ?? '';
       return [
         {
           id: o.id,
@@ -721,7 +723,7 @@ export class BranchOrderQueueService {
       // the same as both roles' lists show today (RB-ORD-004: no address)
       customer: {
         name: o.customerOrder.customer.displayName,
-        phone: o.customerOrder.customer.user.phone,
+        phone: shownPhone(o.customerOrder.customer.user.phone),
       },
       items,
       item_count: pieceCount(items),

@@ -62,6 +62,7 @@ import {
   assertNotOwnBranchOrder,
   auditSelfFulfilment,
 } from '../common/self-decision.util';
+import { shownPhone } from '../common/account-erasure';
 
 interface BranchOrderRow {
   id: string;
@@ -105,7 +106,7 @@ function ownerOrderDto(o: BranchOrderRow) {
     total: Number(o.total),
     created_at: o.createdAt.toISOString(),
     customer_name: o.customerOrder.customer.displayName,
-    customer_phone: o.customerOrder.customer.user.phone,
+    customer_phone: shownPhone(o.customerOrder.customer.user.phone),
     // 2026-11-22 (approved policy): the raw pickup code is never sent to the
     // store - owner or employee. Only the order's own shopper sees it
     // (checkout / customers/me/orders); the staff hand-over checks it.
@@ -185,7 +186,7 @@ function employeeOrderDto(o: BranchOrderRow) {
     fulfilment_method: o.fulfilmentMethod,
     payment_method: o.paymentMethod,
     customer_name: o.customerOrder.customer.displayName,
-    customer_phone: o.customerOrder.customer.user.phone,
+    customer_phone: shownPhone(o.customerOrder.customer.user.phone),
     // 2026-11-22: no raw pickup code for the store (see ownerOrderDto)
     has_open_not_received_report: o.notReceivedReportedAt !== null,
     amount_due:

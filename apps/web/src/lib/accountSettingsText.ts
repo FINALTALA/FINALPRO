@@ -26,6 +26,8 @@ registerTranslations({
     "us.signing_out": "جارٍ تسجيل الخروج…",
     "us.close": "إغلاق الحساب",
     "us.close_hint": "تعطيل حسابك",
+    "us.security": "كلمة المرور والأجهزة",
+    "us.security_hint": "تغيير كلمة المرور، والخروج من الأجهزة الأخرى",
   },
   en: {
     "us.open": "Settings",
@@ -45,5 +47,7 @@ registerTranslations({
     "us.signing_out": "Signing out…",
     "us.close": "Close the account",
     "us.close_hint": "Deactivate your account",
+    "us.security": "Password and devices",
+    "us.security_hint": "Change your password, sign out other devices",
   },
 });

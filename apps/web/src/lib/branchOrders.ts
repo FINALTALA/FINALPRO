@@ -142,7 +142,7 @@ export interface OrderDetail {
   pickup_expired_at?: string | null;
   /** 2026-11-25: «متأخر الآن» and the team's delay reasons (store only) */
   delay?: OrderDelay;
-  customer: { name: string | null; phone: string };
+  customer: { name: string | null; phone: string | null };
   items: OrderItem[];
   item_count: number;
   payment: {
