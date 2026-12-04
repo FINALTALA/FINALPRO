@@ -18,6 +18,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { SizeGuidesService } from '../size-guides/size-guides.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { validateTemplateAttributes } from './catalog/clothing-category-templates';
+import { snapshotFollowerTargets } from '../discovery/follower-targets.util';
 
 type Db = PrismaService | Prisma.TransactionClient;
 
@@ -259,10 +260,14 @@ export class OfferPublishService {
       },
       tx,
     );
-    await tx.$executeRaw`
-      INSERT INTO outbox_delivery_targets (id, "outboxEventId", "recipientUserId")
-      SELECT gen_random_uuid()::text, ${outboxEvent.id}, "userId"
-      FROM store_follows WHERE "vendorId" = ${vendorId}
-    `;
+    // a new product (one or several) or a new discount - each her own switch
+    await snapshotFollowerTargets(
+      tx,
+      outboxEvent.id,
+      vendorId,
+      eventType === 'offer.discount_activated_for_followers'
+        ? 'FOLLOWED_DISCOUNT'
+        : 'FOLLOWED_NEW_PRODUCT',
+    );
   }
 }

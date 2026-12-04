@@ -111,6 +111,13 @@ export function cartQuantityErrorMessage(code: string, details: unknown[] = [], 
  */
 export function reservationMessage(code: string, details: unknown[], lang: "ar" | "en"): string | null {
   const en = lang === "en";
+  // «الموافقة على الشروط والخصوصية»: the server refuses checkout until the
+  // current versions are accepted (the page links to /account/consent)
+  if (code === "LEGAL_ACCEPTANCE_REQUIRED") {
+    return en
+      ? "Before ordering, accept the current version of the platform's terms."
+      : "قبل إتمام الطلب، وافقي على النسخة الحالية من شروط المنصة.";
+  }
   if (code === "RESERVATION_UNITS_LIMIT_EXCEEDED") {
     const limit = (details[0] as { limit?: unknown } | undefined)?.limit;
     return unitsLimitMessage(typeof limit === "number" ? limit : null, lang);

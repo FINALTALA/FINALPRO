@@ -61,6 +61,7 @@ import { useLang, useSyncServerLanguagePref, useT } from "@/lib/useLang";
 import LangEffect from "./LangEffect";
 import Toaster from "./Toaster";
 import NotificationsPanel from "./NotificationsPanel";
+import LegalPrompt from "./LegalPrompt";
 import homeStyles from "./via-header.module.css";
 
 const TAB_ICONS: Record<NavLink["key"], ReactNode> = {
@@ -610,7 +611,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <Suspense fallback={null}>
           <RouteTrailRecorder />
         </Suspense>
-        <main>{children}</main>
+        <main>
+          <LegalPrompt token={token} />
+          {children}
+        </main>
       </>
     );
   }

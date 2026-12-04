@@ -1,4 +1,11 @@
-import { IsIn, IsOptional, IsString, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import {
+  IsIn,
+  IsOptional,
+  IsString,
+  Length,
+  ValidateIf,
+} from 'class-validator';
 import { PhoneField } from '../../common/phone/phone-input';
 
 // Sprint 22 (FR-AUTH-006/009): the one generic PATCH /customers/me
@@ -23,7 +30,14 @@ export class PatchMeDto {
   @IsIn(['ar', 'en'])
   language_pref?: 'ar' | 'en';
 
+  // «الملف الشخصي» (2026-12-04): the name shown on her reviews (as «سارة
+  // م.» where she chooses it). Spaces trimmed and runs of spaces made one
+  // BEFORE the length rule: 2 to 50 characters.
   @IsOptional()
+  @Transform(({ value }) =>
+    typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value,
+  )
   @IsString()
+  @Length(2, 50, { message: 'display_name must be 2 to 50 characters' })
   display_name?: string;
 }

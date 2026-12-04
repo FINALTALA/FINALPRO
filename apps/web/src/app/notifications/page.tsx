@@ -58,6 +58,20 @@ export default function NotificationsPage() {
   // the words are chosen when rendering, in the current language (never
   // the API's own message).
   const [error, setError] = useState<{ err: unknown; fallbackKey: string } | null>(null);
+  const [markingAll, setMarkingAll] = useState(false);
+
+  async function markAllRead() {
+    setMarkingAll(true);
+    try {
+      await apiFetch("/me/notifications/read-all", { method: "POST" });
+      const now = new Date().toISOString();
+      setItems((prev) => prev.map((n) => ({ ...n, read_at: n.read_at ?? now })));
+    } catch (err) {
+      setError({ err, fallbackKey: "notif.page.mark_all_failed" });
+    } finally {
+      setMarkingAll(false);
+    }
+  }
 
   const fetchPage = useCallback(
     (after: string | null) => {
@@ -175,6 +189,18 @@ export default function NotificationsPage() {
           >
             {t("notif.page.unread_only")}
           </button>
+          {/* «تعليم الكل كمقروء»: the shopping bell only (the server marks
+              this account's CUSTOMER notifications, never a store's) */}
+          {!context && (
+            <>
+              <button className="button-link" disabled={markingAll} onClick={() => void markAllRead()} data-testid="notif-mark-all">
+                {t("notif.page.mark_all")}
+              </button>
+              <Link href="/account/notifications" className="button-link" data-testid="notif-preferences">
+                {t("notif.page.preferences")}
+              </Link>
+            </>
+          )}
         </div>
 
         {error && <ErrorBanner message={error.err instanceof ApiError ? apiErrorMessage(error.err, lang) : t(error.fallbackKey)} />}

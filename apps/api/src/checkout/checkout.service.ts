@@ -1,4 +1,9 @@
 import {
+  assertCurrentAcceptances,
+  currentLegalVersions,
+  DEFAULT_TERMS_VERSION,
+} from '../legal/legal';
+import {
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -74,7 +79,9 @@ export const PICKUP_CODE_MAX_ATTEMPTS = 10;
 // acceptance. Vendor-specific terms are explicitly NOT built this
 // sprint (no mechanism exists for a vendor to author their own terms
 // text) - FR-CART-012 stays PARTIAL for that half.
-export const CURRENT_PLATFORM_TERMS_VERSION = '2026-10-v1';
+// «الموافقة على الشروط والخصوصية» (2026-12-04): the one source of the
+// current version is legal/legal.ts (this constant is its default).
+export const CURRENT_PLATFORM_TERMS_VERSION = DEFAULT_TERMS_VERSION;
 
 // Sprint 17 (blocker 1): delegates to the single shared
 // computeEffectivePrice() - every call site below is unchanged, only
@@ -515,13 +522,23 @@ export class CheckoutService {
         message: 'You must accept the platform terms of service to continue',
       });
     }
-    if (dto.terms_version !== CURRENT_PLATFORM_TERMS_VERSION) {
+    if (dto.terms_version !== currentLegalVersions().TERMS) {
       throw new ConflictException({
         code: 'TERMS_VERSION_MISMATCH',
         message:
           'The terms of service have changed since this page was loaded - please reload and accept again',
       });
     }
+
+    // «الموافقة على الشروط والخصوصية» (2026-12-04): the account must have
+    // accepted the CURRENT terms of use and privacy policy - on the server,
+    // whatever the page did (409 LEGAL_ACCEPTANCE_REQUIRED)
+    const { userId: acceptingUserId } =
+      await this.prisma.customerProfile.findUniqueOrThrow({
+        where: { id: customerId },
+        select: { userId: true },
+      });
+    await assertCurrentAcceptances(this.prisma, acceptingUserId);
 
     const branchIds = dto.groups.map((g) => g.branch_id);
     if (new Set(branchIds).size !== branchIds.length) {
@@ -1333,6 +1350,11 @@ export class CheckoutService {
     idempotencyClaimId: string | undefined,
     sandboxCardToken?: SandboxCardToken,
   ) {
+    // «الموافقة على الشروط والخصوصية» (2026-12-04): no new order for an
+    // account without the CURRENT terms / privacy acceptance (a version may
+    // have changed between reserve and confirm) - the hold is left as it is
+    await assertCurrentAcceptances(this.prisma, actorId);
+
     // Expiry is checked (and, if expired, released) in its OWN
     // transaction, committed BEFORE the error is thrown - see this
     // method's own long-standing comment (unchanged from commit

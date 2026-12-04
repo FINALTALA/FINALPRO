@@ -16,6 +16,7 @@ import {
 import { enqueueFavoriteNotification } from '../favorites/favorite-alerts.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { snapshotFollowerTargets } from '../discovery/follower-targets.util';
 
 const SWEEP_INTERVAL_MS = 60_000;
 const BATCH_LIMIT = 200;
@@ -168,11 +169,12 @@ export class DiscountActivationSweepService
             outboxEventId: outboxEvent.id,
           },
         });
-        await tx.$executeRaw`
-          INSERT INTO outbox_delivery_targets (id, "outboxEventId", "recipientUserId")
-          SELECT gen_random_uuid()::text, ${outboxEvent.id}, "userId"
-          FROM store_follows WHERE "vendorId" = ${candidate.vendorId}
-        `;
+        await snapshotFollowerTargets(
+          tx,
+          outboxEvent.id,
+          candidate.vendorId,
+          'FOLLOWED_DISCOUNT',
+        );
 
         // Sprint 24 (FR-FAV-003): a scheduled discount activating is a
         // genuine real price drop - the favorite-alert fan-out must not

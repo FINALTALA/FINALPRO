@@ -5,6 +5,7 @@ import { enqueueFavoriteNotification } from '../../favorites/favorite-alerts.uti
 import { OutboxEventService } from '../../outbox/outbox-event.service';
 import { computeEffectivePrice } from './effective-price.util';
 import { priceKey, UnifiedPrice } from './unified-price.util';
+import { snapshotFollowerTargets } from '../../discovery/follower-targets.util';
 
 /**
  * The ONE price of a whole product, inside the caller's transaction (the
@@ -95,11 +96,7 @@ export async function applyOfferPrice(
       },
       tx,
     );
-    await tx.$executeRaw`
-      INSERT INTO outbox_delivery_targets (id, "outboxEventId", "recipientUserId")
-      SELECT gen_random_uuid()::text, ${event.id}, "userId"
-      FROM store_follows WHERE "vendorId" = ${vendorId}
-    `;
+    await snapshotFollowerTargets(tx, event.id, vendorId, 'FOLLOWED_DISCOUNT');
   }
 
   const body = offerPriceDto(price, variants.length);

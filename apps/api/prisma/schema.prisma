@@ -123,6 +123,7 @@ model User {
   contentReportsDecided        ContentReport[]           @relation("ContentReportDecider")
   comparisonSets               ComparisonSet[]
   notificationPreferences      NotificationPreference[]
+  legalAcceptances             LegalAcceptance[]
   /// TB-12.2: the platform-alert categories this administrator receives,
   /// and the subscriptions this administrator added for others.
   platformAlertSubscriptions   PlatformAlertRecipient[]        @relation("PlatformAlertRecipientUser")
@@ -4832,6 +4833,35 @@ enum FavoriteAlertType {
   PRICE_DROP
   BACK_IN_STOCK
   NEW_OFFER
+  /// «الملف الشخصي والموافقة والإشعارات» (2026-12-04): the shopper's
+  /// switches for the stores she follows - a new product, a new discount.
+  FOLLOWED_NEW_PRODUCT
+  FOLLOWED_DISCOUNT
+}
+
+/// «الملف الشخصي والموافقة والإشعارات» (2026-12-04): which platform document
+/// a shopper accepted.
+enum LegalDocument {
+  TERMS
+  PRIVACY
+}
+
+/// One acceptance of one VERSION of one document by one account - the
+/// document's text is never stored here (it lives on its page). Written at
+/// registration (both, required) and when she accepts a newer version.
+/// Checkout (reserve / confirm) refuses an account without the CURRENT
+/// version of both. Never updated, never deleted with the account's other
+/// data (it is the record of what she agreed to).
+model LegalAcceptance {
+  id         String        @id @default(uuid())
+  userId     String
+  user       User          @relation(fields: [userId], references: [id])
+  document   LegalDocument
+  version    String
+  acceptedAt DateTime      @default(now())
+
+  @@unique([userId, document, version])
+  @@map("legal_acceptances")
 }
 
 /// Sprint 24 (FR-FAV-005, final decision #5): per-alert-type on/off

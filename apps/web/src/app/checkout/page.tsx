@@ -20,6 +20,8 @@ import { fmt } from "@/lib/shopText";
 import { type UiMsg, uiMsgText } from "@/lib/storeText";
 import { loginRedirectHref } from "@/lib/loginRedirect";
 import DeliverySlotPicker from "@/components/DeliverySlotPicker";
+import { useLegalCurrent } from "@/lib/legal";
+import Link from "next/link";
 
 // TB-25: the checkout's own words (Arabic unchanged). Branch names are
 // data; the server's own blocker sentences stay as they are in Arabic and
@@ -221,6 +223,8 @@ interface GroupChoice {
 // Sprint 20b (FR-CART-012, platform terms only): must match the
 // backend's own CheckoutService.CURRENT_PLATFORM_TERMS_VERSION
 // exactly - reserve() rejects a mismatch outright.
+// «الموافقة على الشروط والخصوصية» (2026-12-04): the server's CURRENT version
+// (GET /legal/current) is sent; this is only the fallback while it loads.
 const CURRENT_PLATFORM_TERMS_VERSION = "2026-10-v1";
 
 interface ReserveResponse {
@@ -292,6 +296,8 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [priceChange, setPriceChange] = useState<PriceChangeSummary | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
+  const legal = useLegalCurrent();
+  const needsLegal = (m: UiMsg | null) => !!m && "api" in m && m.api instanceof ApiError && m.api.code === "LEGAL_ACCEPTANCE_REQUIRED";
   const pageClass = embedded ? "checkout-embedded" : "page-shell";
 
   function groupKey(g: QuoteGroup): string {
@@ -402,7 +408,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
         body: {
           groups,
           terms_accepted: true,
-          terms_version: CURRENT_PLATFORM_TERMS_VERSION,
+          terms_version: legal?.terms?.version ?? CURRENT_PLATFORM_TERMS_VERSION,
         },
         idempotencyKey: newIdempotencyKey("checkout-reserve"),
       });
@@ -552,6 +558,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
           <div className="brand" style={{ margin: 0 }}>{t("co.confirm_title")}</div>
         </div>
         {error && <div className="error-banner" style={{ maxWidth: 560 }}>{errorText(error)}</div>}
+        {needsLegal(error) && <Link href="/account/consent?next=/cart" className="button-link" data-testid="checkout-legal-link">{lang === "en" ? "Review and accept" : "مراجعة الشروط والموافقة"}</Link>}
         {reservation.replaced_previous && (
           <p className="muted checkout-hold-note" role="status" style={{ maxWidth: 560, margin: "0 0 8px" }}>
             {replacedReservationNotice(lang)}
@@ -642,6 +649,7 @@ export default function CheckoutPage({ embedded = false }: { embedded?: boolean 
       </div>
 
       {error && <div className="error-banner" style={{ maxWidth: 640 }}>{errorText(error)}</div>}
+        {needsLegal(error) && <Link href="/account/consent?next=/cart" className="button-link" data-testid="checkout-legal-link">{lang === "en" ? "Review and accept" : "مراجعة الشروط والموافقة"}</Link>}
       {quote.unavailable_items.length > 0 && (
         <div className="error-banner" style={{ maxWidth: 640 }}>
           {t("co.unavailable_items")}

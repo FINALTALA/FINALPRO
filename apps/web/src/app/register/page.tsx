@@ -14,6 +14,7 @@ import { otpErrorText } from "@/lib/otpErrors";
 import { useLang } from "@/lib/useLang";
 import styles from "../auth-pages.module.css";
 import { normalizePhoneInput } from "@/lib/phone";
+import { LEGAL_TEXT, useLegalCurrent } from "@/lib/legal";
 
 type Step = "phone" | "code" | "password";
 
@@ -31,6 +32,13 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null);
   const lang = useLang();
   const [loading, setLoading] = useState(false);
+  // «الموافقة على الشروط»: one box per PUBLISHED document, never pre-ticked
+  // (today the terms of use; a privacy box appears only once it is published)
+  const legal = useLegalCurrent();
+  const [acceptTerms, setAcceptTerms] = useState(false);
+  const [acceptPrivacy, setAcceptPrivacy] = useState(false);
+  const words = LEGAL_TEXT[lang === "en" ? "en" : "ar"];
+  const allTicked = !!legal && (!legal.terms || acceptTerms) && (!legal.privacy || acceptPrivacy);
 
   async function run(action: () => Promise<void>) {
     setError(null);
@@ -38,7 +46,15 @@ export default function RegisterPage() {
     try {
       await action();
     } catch (err) {
-      setError(err instanceof ApiError ? otpErrorText(err, lang) : "تعذّر الاتصال بالخادم، حاولي مرة أخرى");
+      setError(
+        err instanceof ApiError && err.code === "LEGAL_ACCEPTANCE_REQUIRED"
+          ? words.required
+          : err instanceof ApiError && err.code === "LEGAL_VERSION_CHANGED"
+            ? words.changed
+            : err instanceof ApiError
+              ? otpErrorText(err, lang)
+              : "تعذّر الاتصال بالخادم، حاولي مرة أخرى",
+      );
     } finally {
       setLoading(false);
     }
@@ -72,11 +88,21 @@ export default function RegisterPage() {
 
   function register(e: FormEvent) {
     e.preventDefault();
+    if (!allTicked) {
+      setError(words.required);
+      return;
+    }
     void run(async () => {
       const res = await apiFetch<{ session_token: string }>("/auth/register", {
         method: "POST",
         auth: false,
-        body: { phone: normalizePhoneInput(phone), password, verification_token: verificationToken },
+        body: {
+          phone: normalizePhoneInput(phone),
+          password,
+          verification_token: verificationToken,
+          ...(legal?.terms ? { accept_terms: acceptTerms, terms_version: legal.terms.version } : {}),
+          ...(legal?.privacy ? { accept_privacy: acceptPrivacy, privacy_version: legal.privacy.version } : {}),
+        },
       });
       setSessionToken(res.session_token);
       router.push("/");
@@ -155,7 +181,25 @@ export default function RegisterPage() {
                 required
               />
             </div>
-            <button className={styles.button} type="submit" disabled={loading}>
+            <div className="legal-consents" role="group" aria-label={words.terms}>
+              {legal?.terms && (
+                <label className="legal-consent">
+                  <input type="checkbox" checked={acceptTerms} onChange={(e) => setAcceptTerms(e.target.checked)} data-testid="register-accept-terms" />
+                  <span>
+                    {words.terms} (<Link href={legal.terms.url} target="_blank">{words.read}</Link>)
+                  </span>
+                </label>
+              )}
+              {legal?.privacy && (
+                <label className="legal-consent">
+                  <input type="checkbox" checked={acceptPrivacy} onChange={(e) => setAcceptPrivacy(e.target.checked)} data-testid="register-accept-privacy" />
+                  <span>
+                    {words.privacy} (<Link href={legal.privacy.url} target="_blank">{words.read}</Link>)
+                  </span>
+                </label>
+              )}
+            </div>
+            <button className={styles.button} type="submit" disabled={loading || !allTicked || !legal} data-testid="register-submit">
               <span className={styles.buttonArrow}>←</span>
               {loading ? "جارٍ إنشاء الحساب..." : "إنشاء الحساب"}
             </button>

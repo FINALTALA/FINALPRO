@@ -1,8 +1,13 @@
+import {
+  SWITCHABLE_ALERT_TYPES,
+  type SwitchableAlertType,
+} from '../notification-preference-types';
 import { IsBoolean, IsIn } from 'class-validator';
 
 export class SetNotificationPreferenceDto {
-  @IsIn(['PRICE_DROP', 'BACK_IN_STOCK', 'NEW_OFFER'])
-  alert_type!: 'PRICE_DROP' | 'BACK_IN_STOCK' | 'NEW_OFFER';
+  // «إدارة إشعارات المتسوقة» (2026-12-04): the switchable alerts only
+  @IsIn([...SWITCHABLE_ALERT_TYPES])
+  alert_type!: SwitchableAlertType;
 
   @IsBoolean()
   enabled!: boolean;

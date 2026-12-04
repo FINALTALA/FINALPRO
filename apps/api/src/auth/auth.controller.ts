@@ -47,6 +47,7 @@ import {
 } from './workspace-session';
 import { RedisService } from '../redis/redis.service';
 import { loginRateLimitPerMinute } from './login-rate-limit';
+import { acceptedPublishedVersions, recordAcceptances } from '../legal/legal';
 
 const OTP_VERIFY_IDEMPOTENCY_TTL_MS = 5 * 60 * 1000; // Part 4, H.3's "short window (e.g. 5 minutes)"
 
@@ -282,6 +283,10 @@ export class AuthController {
   @Post('register')
   @HttpCode(201)
   async register(@Body() dto: RegisterDto, @Req() req: Request) {
+    // «الموافقة على الشروط والخصوصية» (2026-12-04): every PUBLISHED
+    // document ticked, at its current version - checked before the phone
+    // verification is used up, so a refused form can be sent again
+    const acceptedVersions = acceptedPublishedVersions(dto);
     const verification = await this.phoneVerification.consume(
       dto.verification_token,
     );
@@ -323,6 +328,22 @@ export class AuthController {
           action: 'user.registered',
           entityType: 'User',
           entityId: created.id,
+        },
+        tx,
+      );
+      const accepted = await recordAcceptances(
+        tx,
+        created.id,
+        acceptedVersions,
+      );
+      await this.auditLog.record(
+        {
+          actorId: created.id,
+          correlationId: req.correlationId,
+          action: 'user.legal_accepted',
+          entityType: 'User',
+          entityId: created.id,
+          afterState: { source: 'signup', accepted },
         },
         tx,
       );
