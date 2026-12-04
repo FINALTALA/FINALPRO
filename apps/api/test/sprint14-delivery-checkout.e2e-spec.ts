@@ -418,7 +418,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       return res.body.find((l: { id: string }) => l.id === id);
     }
 
-    it('reports the bucket and the purchase limit; no maximum while the quantity is fine (TB-1)', async () => {
+    it('reports the bucket, the purchase limit and whether the quantity can be prepared - never a number', async () => {
       const a = await getUser('a');
       const { vendor, branch } = await makeStore();
       const plenty = await makeOffer(vendor.id, branch.id, { stock: 10 });
@@ -430,21 +430,22 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
 
       expect(await cartLine(a.token, i1)).toMatchObject({
         availability: 'available',
-        max_quantity: null,
+        quantity_available: true,
         purchase_limit: 10,
         purchasable: true,
       });
       expect(await cartLine(a.token, i2)).toMatchObject({
         availability: 'low_stock',
-        max_quantity: null,
+        quantity_available: true,
       });
       expect(await cartLine(a.token, i3)).toMatchObject({
         availability: 'sold_out',
-        max_quantity: null,
+        quantity_available: false,
       });
+      expect(await cartLine(a.token, i1)).not.toHaveProperty('max_quantity');
     });
 
-    it('a live reservation held by another customer reduces the maximum; it returns to normal when released', async () => {
+    it('a live reservation held by another customer makes the quantity unavailable; it returns to normal when released', async () => {
       const a = await getUser('a');
       const b = await getUser('b');
       const { vendor, branch } = await makeStore();
@@ -460,7 +461,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
         'COD',
       );
       expect(await cartLine(a.token, aLine)).toMatchObject({
-        max_quantity: 1,
+        quantity_available: false,
       });
 
       await request(app.getHttpServer())
@@ -468,7 +469,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
         .set(auth(b.token))
         .expect(201);
       expect(await cartLine(a.token, aLine)).toMatchObject({
-        max_quantity: null,
+        quantity_available: true,
       });
     });
 
@@ -507,7 +508,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
         expect(await cartLine(a.token, id)).toMatchObject({
           purchasable: false,
           availability: 'sold_out',
-          max_quantity: null,
+          quantity_available: false,
         });
       }
     });
@@ -536,7 +537,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       return second;
     }
 
-    it('max_quantity is what ONE branch can fulfil, not the sum across branches (checkout never splits a line)', async () => {
+    it('availability is what ONE branch can prepare, not the sum across branches (checkout never splits a store)', async () => {
       const a = await getUser('a');
       const { vendor, branch } = await makeStore();
       const { variant } = await makeOffer(vendor.id, branch.id, { stock: 5 });
@@ -544,38 +545,55 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       const line = await addToCart(a.token, vendor.id, variant.id, 5);
 
       expect(await cartLine(a.token, line)).toMatchObject({
-        max_quantity: null,
+        quantity_available: true,
         purchasable: true,
       });
 
-      // 6 is more than either branch can supply on its own: the cart
-      // reports the limit up front (5), and checkout agrees - the line is
-      // not offered, so there is no late checkout surprise.
-      await request(app.getHttpServer())
+      // 6 is more than either branch can supply on its own: the change is
+      // refused, the saved quantity stays, and no stock figure is named.
+      const refused = await request(app.getHttpServer())
         .put(`/api/v1/cart/items/${line}`)
         .set(auth(a.token))
         .send({ quantity: 6 })
-        .expect(200);
-      const over = await cartLine(a.token, line);
-      expect(over.max_quantity).toBe(5);
-      expect(over.quantity).toBeGreaterThan(over.max_quantity);
+        .expect(409);
+      expect(refused.body.error.code).toBe('QUANTITY_NOT_AVAILABLE');
+      expect(refused.body.error.details).toEqual([{ in_cart: 5 }]);
+      expect(await cartLine(a.token, line)).toMatchObject({ quantity: 5 });
+
+      // Stock drops at the first branch after the line was saved: the line
+      // is flagged, the store's group is blocked (no split), not dropped.
+      await prisma.branchStock.updateMany({
+        where: { branchId: branch.id, offerVariantId: variant.id },
+        data: { quantity: 4 },
+      });
+      await prisma.branchStock.updateMany({
+        where: { branchId: { not: branch.id }, offerVariantId: variant.id },
+        data: { quantity: 3 },
+      });
+      expect(await cartLine(a.token, line)).toMatchObject({
+        quantity_available: false,
+      });
       const quote = await request(app.getHttpServer())
         .post('/api/v1/checkout/quote')
         .set(auth(a.token))
         .send({ cart_item_ids: [line] })
         .expect(201);
-      expect(quote.body.groups).toEqual([]);
+      expect(quote.body.groups).toHaveLength(1);
+      expect(quote.body.groups[0].blocked_reason).toBe(
+        'NO_SINGLE_BRANCH_FOR_STORE',
+      );
+      expect(quote.body.groups[0].eligible_branch_ids).toEqual([]);
       expect(
         quote.body.unavailable_items.map(
           (u: { cart_item_id: string }) => u.cart_item_id,
         ),
       ).toContain(line);
 
-      // Adjusted to the reported maximum, the same line is quotable.
+      // Lowered to what one branch can prepare, the same line is quotable.
       await request(app.getHttpServer())
         .put(`/api/v1/cart/items/${line}`)
         .set(auth(a.token))
-        .send({ quantity: over.max_quantity })
+        .send({ quantity: 4 })
         .expect(200);
       const ok = await request(app.getHttpServer())
         .post('/api/v1/checkout/quote')
@@ -583,10 +601,11 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
         .send({ cart_item_ids: [line] })
         .expect(201);
       expect(ok.body.groups).toHaveLength(1);
+      expect(ok.body.groups[0].blocked_reason).toBeNull();
       expect(ok.body.unavailable_items).toEqual([]);
     });
 
-    it('live holds are subtracted per branch: the best single branch decides the maximum', async () => {
+    it('live holds are subtracted per branch: the best single branch decides availability', async () => {
       const a = await getUser('a');
       const b = await getUser('b');
       const { vendor, branch } = await makeStore();
@@ -605,7 +624,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       await reservePickup(c.token, second.id, [cLine], 'COD');
 
       expect(await cartLine(a.token, aLine)).toMatchObject({
-        max_quantity: 2,
+        quantity_available: false,
       });
     });
 
@@ -697,7 +716,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
         let cart = await cartBody(u.token);
         expect(cart.find((l) => l.id === line)).toMatchObject({
           availability: 'available',
-          max_quantity: null,
+          quantity_available: true,
           purchase_limit: 10,
         });
         expect(numbersIn(cart)).not.toContain(47);
@@ -745,7 +764,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       });
     }
 
-    it('stock 7, asking 9: the cart reports 7 only once the quantity fails; a line over the limit reports the limit, is refused by quote and reserve, and can be lowered', async () => {
+    it('stock 7, asking 9: the change is refused without naming 7; a line over the limit reports the limit, is refused by quote and reserve, and can be lowered', async () => {
       const a = await shopper('a');
       const { vendor, branch } = await makeStore();
       const seven = await makeOffer(vendor.id, branch.id, { stock: 7 });
@@ -753,13 +772,15 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       const line = await addToCart(a.token, vendor.id, seven.variant.id, 7);
       let cart = await cartBody(a.token);
       expect(cart.find((l) => l.id === line)).toMatchObject({
-        max_quantity: null,
+        quantity_available: true,
       });
-      await put(a.token, line, 9).expect(200);
+      const nine = await put(a.token, line, 9).expect(409);
+      expect(nine.body.error.code).toBe('QUANTITY_NOT_AVAILABLE');
+      expect(numbersIn(nine.body)).not.toContain(7);
       cart = await cartBody(a.token);
       expect(cart.find((l) => l.id === line)).toMatchObject({
-        quantity: 9,
-        max_quantity: 7,
+        quantity: 7,
+        quantity_available: true,
         purchase_limit: 10,
       });
 
@@ -772,7 +793,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       cart = await cartBody(a.token);
       expect(cart.find((l) => l.id === old)).toMatchObject({
         quantity: 15,
-        max_quantity: 10,
+        purchase_limit: 10,
       });
       expect(numbersIn(cart)).not.toContain(47);
       const quote = await request(app.getHttpServer())
@@ -792,7 +813,7 @@ describe('Sprint 14 - delivery checkout completeness (e2e)', () => {
       cart = await cartBody(a.token);
       expect(cart.find((l) => l.id === old)).toMatchObject({
         quantity: 8,
-        max_quantity: null,
+        quantity_available: true,
       });
     });
 

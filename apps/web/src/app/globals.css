@@ -7729,6 +7729,11 @@ html[data-embed="management"] .mypage-back { display: none; }
 .pdp-size.is-sold-out:not(.active) { color: #8b6f72; border-style: dashed; text-decoration: line-through; }
 .pdp-size.is-sold-out.active { background: #7a3d4f; border-color: #7a3d4f; }
 .pdp-cart-row { display: flex; align-items: center; gap: 14px; }
+/* «سلامة السلة»: the quantity beside the add button (− n +) */
+.pdp-qty { display: inline-flex; align-items: center; flex: 0 0 auto; min-height: 58px; border: 1px solid rgba(45, 0, 0, .25); border-radius: 4px; background: #fffaf5; }
+.pdp-qty button { width: 42px; height: 56px; border: 0; background: transparent; color: var(--pdp-wine); font: inherit; font-size: 1.3rem; font-weight: 800; cursor: pointer; }
+.pdp-qty button:disabled { color: #b9aca8; cursor: not-allowed; }
+.pdp-qty output { min-width: 28px; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; }
 .pdp-availability-hint { margin: 10px 0 0; color: #725d58; font-size: .9rem; }
 .pdp-availability-request { margin-top: 12px; padding: 14px; border: 1px solid rgba(112, 63, 74, .22); border-radius: 14px; background: rgba(255, 248, 242, .82); }
 .pdp-availability-request p { margin: 0 0 10px; color: #563d40; font-size: .9rem; }

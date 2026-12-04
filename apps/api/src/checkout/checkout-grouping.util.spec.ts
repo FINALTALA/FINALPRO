@@ -13,7 +13,7 @@ function avail(
 }
 
 describe('checkout-grouping.util', () => {
-  it('forms one unfragmented group when a single branch covers every item of a vendor', () => {
+  it('forms one group when a single branch covers every item of a vendor', () => {
     const items: GroupingItem[] = [
       { cartItemId: 'ci1', vendorId: 'v1', offerVariantId: 'ov1', quantity: 2 },
       { cartItemId: 'ci2', vendorId: 'v1', offerVariantId: 'ov2', quantity: 1 },
@@ -28,7 +28,7 @@ describe('checkout-grouping.util', () => {
     );
     expect(unavailableItems).toEqual([]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].fragmented).toBe(false);
+    expect(groups[0].blockedReason).toBeNull();
     expect(groups[0].cartItemIds.sort()).toEqual(['ci1', 'ci2']);
     // bA covers both, bB only covers ov1 (and not enough for ov2 at all) - only bA is eligible.
     expect(groups[0].eligibleBranchIds).toEqual(['bA']);
@@ -51,7 +51,7 @@ describe('checkout-grouping.util', () => {
     expect(groups[0].eligibleBranchIds).toEqual(['older', 'newer']);
   });
 
-  it('splits into fragmented per-branch groups when no single branch covers everything, auto-assigning by highest available quantity', () => {
+  it('never splits a store: no branch covers everything -> ONE blocked group, nothing moved to other branches', () => {
     const items: GroupingItem[] = [
       { cartItemId: 'ci1', vendorId: 'v1', offerVariantId: 'ov1', quantity: 5 },
       { cartItemId: 'ci2', vendorId: 'v1', offerVariantId: 'ov2', quantity: 5 },
@@ -65,16 +65,15 @@ describe('checkout-grouping.util', () => {
       items,
       availability,
     );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].cartItemIds).toEqual(['ci1', 'ci2']);
+    expect(groups[0].eligibleBranchIds).toEqual([]);
+    expect(groups[0].blockedReason).toBe('NO_SINGLE_BRANCH_FOR_STORE');
+    // each line alone is available somewhere - none is named unavailable
     expect(unavailableItems).toEqual([]);
-    expect(groups).toHaveLength(2);
-    const byBranch = new Map(groups.map((g) => [g.eligibleBranchIds[0], g]));
-    expect(byBranch.get('bA')!.cartItemIds).toEqual(['ci1']);
-    expect(byBranch.get('bA')!.fragmented).toBe(true);
-    expect(byBranch.get('bB')!.cartItemIds).toEqual(['ci2']);
-    expect(byBranch.get('bB')!.fragmented).toBe(true);
   });
 
-  it('surfaces an item as unavailable (never silently dropped) when no branch has enough stock anywhere', () => {
+  it('names a line no branch can supply at all, and blocks its store group (never silently dropped)', () => {
     const items: GroupingItem[] = [
       {
         cartItemId: 'ci1',
@@ -96,7 +95,18 @@ describe('checkout-grouping.util', () => {
       { cartItemId: 'ci1', reason: 'NO_BRANCH_HAS_SUFFICIENT_STOCK' },
     ]);
     expect(groups).toHaveLength(1);
-    expect(groups[0].cartItemIds).toEqual(['ci2']);
+    expect(groups[0].cartItemIds).toEqual(['ci1', 'ci2']);
+    expect(groups[0].blockedReason).toBe('NO_SINGLE_BRANCH_FOR_STORE');
+  });
+
+  it('two lines of the same version are summed for one branch', () => {
+    const items: GroupingItem[] = [
+      { cartItemId: 'ci1', vendorId: 'v1', offerVariantId: 'ov1', quantity: 3 },
+      { cartItemId: 'ci2', vendorId: 'v1', offerVariantId: 'ov1', quantity: 3 },
+    ];
+    const availability = new Map([['ov1', [avail('bA', 5), avail('bB', 6)]]]);
+    const { groups } = groupByVendorAndBranch(items, availability);
+    expect(groups[0].eligibleBranchIds).toEqual(['bB']);
   });
 
   it('keeps different vendors in entirely separate groups (PDR-004: one BranchOrder is always one vendor)', () => {
@@ -115,32 +125,22 @@ describe('checkout-grouping.util', () => {
     );
   });
 
-  it('fragmented tie-break: when two branches have EQUAL available quantity for an item, picks the earlier-created branch', () => {
+  it('another store in the same cart is never affected by a blocked one', () => {
     const items: GroupingItem[] = [
       { cartItemId: 'ci1', vendorId: 'v1', offerVariantId: 'ov1', quantity: 5 },
       { cartItemId: 'ci2', vendorId: 'v1', offerVariantId: 'ov2', quantity: 5 },
+      { cartItemId: 'ci3', vendorId: 'v2', offerVariantId: 'ov3', quantity: 1 },
     ];
-    // No branch covers both ov1 and ov2 at all, forcing fragmentation.
-    // ov1 itself has a genuine tie between two branches with equal
-    // available quantity.
     const availability = new Map([
-      [
-        'ov1',
-        [
-          avail('newer', 10, new Date('2026-02-01')),
-          avail('older', 10, new Date('2026-01-01')),
-        ],
-      ],
-      ['ov2', [avail('thirdBranch', 10)]],
+      ['ov1', [avail('bA', 10)]],
+      ['ov2', [avail('bB', 10)]],
+      ['ov3', [avail('bC', 1)]],
     ]);
-    const { groups, unavailableItems } = groupByVendorAndBranch(
-      items,
-      availability,
-    );
-    expect(unavailableItems).toEqual([]);
-    const ov1Group = groups.find((g) => g.cartItemIds.includes('ci1'));
-    expect(ov1Group?.eligibleBranchIds).toEqual(['older']);
-    const ov2Group = groups.find((g) => g.cartItemIds.includes('ci2'));
-    expect(ov2Group?.eligibleBranchIds).toEqual(['thirdBranch']);
+    const { groups } = groupByVendorAndBranch(items, availability);
+    const v1 = groups.find((g) => g.vendorId === 'v1')!;
+    const v2 = groups.find((g) => g.vendorId === 'v2')!;
+    expect(v1.blockedReason).toBe('NO_SINGLE_BRANCH_FOR_STORE');
+    expect(v2.blockedReason).toBeNull();
+    expect(v2.eligibleBranchIds).toEqual(['bC']);
   });
 });

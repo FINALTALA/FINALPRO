@@ -1,7 +1,6 @@
 // Sprint 14: the cart's line state, as pure functions. The server sends
-// per-line availability (`availability`, `max_quantity`, `purchasable`,
-// TB-1's `purchase_limit`); `max_quantity` is null unless the line asks
-// for more than it can get (then it is at most the purchase limit);
+// per-line availability (`availability`, `quantity_available` - a yes / no,
+// never a stock figure -, `purchasable`, TB-1's `purchase_limit`);
 // this decides what the page shows and whether a line can go to checkout.
 // It is presentation only - quote/reserve/confirm still enforce stock and
 // eligibility on the server.
@@ -10,8 +9,8 @@ export interface CartLineState {
   id: string;
   quantity: number;
   availability: "available" | "low_stock" | "sold_out";
-  /** Only set when the line asks for more than it can get (≤ purchase_limit). */
-  max_quantity: number | null;
+  /** «سلامة السلة»: one branch can fill this quantity now (a yes / no - never the stock). */
+  quantity_available: boolean;
   /** The public most-of-one-item-per-order (TB-1). */
   purchase_limit: number;
   purchasable: boolean;
@@ -22,7 +21,7 @@ export type LineState = "ok" | "unavailable" | "sold_out" | "exceeds_max";
 export function lineState(line: CartLineState): LineState {
   if (!line.purchasable) return "unavailable";
   if (line.availability === "sold_out") return "sold_out";
-  if (line.max_quantity !== null || line.quantity > line.purchase_limit) return "exceeds_max";
+  if (!line.quantity_available || line.quantity > line.purchase_limit) return "exceeds_max";
   return "ok";
 }
 
@@ -52,14 +51,14 @@ export function lineMessage(line: CartLineState, lang: "ar" | "en" = "ar"): stri
       return en ? "Sold out - remove the line or come back later." : "نفدت الكمية - احذفي السطر أو عودي لاحقاً.";
     case "exceeds_max":
       // Over the public limit with enough stock: say the limit, not stock.
-      if (line.quantity > line.purchase_limit && (line.max_quantity ?? line.purchase_limit) >= line.purchase_limit) {
+      if (line.quantity > line.purchase_limit) {
         return en
           ? `At most ${line.purchase_limit} pieces of the same product per order - lower the quantity to continue.`
           : `الحد الأقصى ${line.purchase_limit} قطع من المنتج نفسه في الطلب - خفّضي الكمية للمتابعة.`;
       }
       return en
-        ? `Only ${line.max_quantity} available right now - change the quantity to continue.`
-        : `الكمية المتاحة حالياً ${line.max_quantity} فقط - عدّلي الكمية للمتابعة.`;
+        ? "This quantity isn't available right now - change the quantity to continue."
+        : "لا تتوفر هذه الكمية حالياً، عدّلي الكمية للمتابعة.";
     default:
       return line.availability === "low_stock" ? (en ? "Limited stock." : "كمية محدودة.") : null;
   }
@@ -89,17 +88,17 @@ export function cartQuantityErrorMessage(code: string, details: unknown[] = [], 
       ? "This colour and size has just sold out - it wasn't added to your cart. You can ask to be told when it's back."
       : "نفدت كمية هذا اللون والمقاس للتو - لم يُضف إلى السلة. يمكنك طلب تنبيه عند عودته.";
   }
+  // «سلامة السلة والحجز واختيار الفرع»: never a stock figure - only what
+  // is already in her cart (an add counts it; a change keeps it)
   if (code === "QUANTITY_NOT_AVAILABLE") {
-    const d = details[0] as { max_quantity?: unknown; in_cart?: unknown } | undefined;
+    const d = details[0] as { in_cart?: unknown } | undefined;
     const inCart = typeof d?.in_cart === "number" ? d.in_cart : 0;
     if (inCart > 0) {
       return en
-        ? `You already have ${inCart} in your cart - that's all that's available of this colour and size now.`
-        : `لديكِ ${inCart} من هذا اللون والمقاس في السلة، وهذا كل المتاح منه الآن.`;
+        ? `This quantity isn't available right now (your cart has ${inCart}) - change the quantity.`
+        : `لا تتوفر هذه الكمية حالياً (في سلتك ${inCart}) - عدّلي الكمية.`;
     }
-    return en
-      ? "This quantity isn't available of this colour and size now - it wasn't added to your cart."
-      : "هذه الكمية غير متاحة من هذا اللون والمقاس الآن - لم تُضف إلى السلة.";
+    return en ? "This quantity isn't available right now - change the quantity." : "لا تتوفر هذه الكمية حالياً، عدّلي الكمية.";
   }
   return null;
 }
