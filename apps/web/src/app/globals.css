@@ -10549,3 +10549,9 @@ html.shop-canvas body,
 .owner-classify-choice { display: inline-flex; align-items: center; gap: 6px; }
 .owner-classify-field { display: grid; gap: 4px; }
 .owner-classify-field span { font-weight: 700; }
+
+/* «سلة الزائرة»: the − n + quantity of a visitor's cart line / product page */
+.guest-qty { display: inline-flex; align-items: center; gap: 4px; border: 1px solid currentColor; border-radius: 999px; padding: 2px; }
+.guest-qty button { width: 32px; height: 32px; border: 0; border-radius: 999px; background: transparent; color: inherit; font-size: 1.1rem; cursor: pointer; }
+.guest-qty button:disabled { opacity: .35; cursor: default; }
+.guest-qty output { min-width: 24px; text-align: center; font-weight: 700; }

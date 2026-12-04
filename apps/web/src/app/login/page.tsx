@@ -11,6 +11,7 @@ import { ErrorBanner } from "@/components/States";
 import { ApiError, apiFetch } from "@/lib/api";
 import { safeNextPath } from "@/lib/loginRedirect";
 import { setSessionToken } from "@/lib/session";
+import { hasPendingGuestLines } from "@/lib/guestCart";
 import styles from "../auth-pages.module.css";
 import { apiErrorMessage } from "@/lib/apiErrors";
 import { normalizePhoneInput } from "@/lib/phone";
@@ -66,7 +67,9 @@ function LoginForm() {
         body: { phone: normalizePhoneInput(phone), password },
       });
       setSessionToken(res.session_token);
-      router.push(next);
+      // «سلة الزائرة»: what she added as a visitor joins her cart there (and
+      // she sees the result); otherwise back to where she was
+      router.push(hasPendingGuestLines() ? "/cart" : next);
     } catch (err) {
       // Phase A++ (item 8): the central words, never the API's English sentence.
       setError(apiErrorMessage(err, "ar"));
