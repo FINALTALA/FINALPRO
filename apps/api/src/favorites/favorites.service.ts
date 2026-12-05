@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { AuditLogService } from '../audit/audit-log.service';
 import { eligibleProductWhere } from '../discovery/comparison.service';
 import { optionalName } from '../common/text/optional-name';
 import { PrismaService } from '../prisma/prisma.service';
@@ -63,7 +64,10 @@ function favoriteDto(r: {
  */
 @Injectable()
 export class FavoritesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
   /**
    * Target re-validated against the exact same public-eligibility
@@ -86,33 +90,41 @@ export class FavoritesService {
     },
   ) {
     if (dto.target_type === 'PRODUCT') {
-      const product = await this.prisma.canonicalProduct.findFirst({
-        where: { id: dto.canonical_product_id, ...eligibleProductWhere() },
-        select: { id: true },
-      });
-      if (!product) {
-        throw new NotFoundException({
-          code: 'FAVORITE_TARGET_NOT_FOUND',
-          message: 'Product not found',
+      return this.prisma.$transaction(async (tx) => {
+        // Phase 5 batch 3: FOR SHARE on the product first - serialises against a
+        // merge (FOR UPDATE), so this never lands on a product merged meanwhile.
+        await tx.$queryRaw`SELECT id FROM canonical_products WHERE id = ${dto.canonical_product_id ?? null} FOR SHARE`;
+        const product = await tx.canonicalProduct.findFirst({
+          where: { id: dto.canonical_product_id, ...eligibleProductWhere() },
+          select: { id: true },
         });
-      }
-      // Idempotent add under concurrency: upsert with update:{} is the
-      // same shape StoreFollow.follow() already uses - two concurrent
-      // "add the same favorite" requests resolve to exactly one row
-      // via Postgres's own ON CONFLICT handling, no application lock
-      // needed.
-      await this.prisma.favorite.upsert({
-        where: {
-          userId_canonicalProductId: { userId, canonicalProductId: product.id },
-        },
-        create: {
-          userId,
-          targetType: 'PRODUCT',
-          canonicalProductId: product.id,
-        },
-        update: {},
+        if (!product) {
+          throw new NotFoundException({
+            code: 'FAVORITE_TARGET_NOT_FOUND',
+            message: 'Product not found',
+          });
+        }
+        // Idempotent add under concurrency: upsert with update:{} is the
+        // same shape StoreFollow.follow() already uses - two concurrent
+        // "add the same favorite" requests resolve to exactly one row
+        // via Postgres's own ON CONFLICT handling, no application lock
+        // needed.
+        await tx.favorite.upsert({
+          where: {
+            userId_canonicalProductId: {
+              userId,
+              canonicalProductId: product.id,
+            },
+          },
+          create: {
+            userId,
+            targetType: 'PRODUCT',
+            canonicalProductId: product.id,
+          },
+          update: {},
+        });
+        return { favorited: true };
       });
-      return { favorited: true };
     }
 
     const variant = await this.prisma.offerVariant.findFirst({
@@ -144,17 +156,43 @@ export class FavoritesService {
    * same 404, matching the approved plan's own requirement, never a
    * quiet 200 no-op that would let an attacker's own request succeed
    * silently regardless of ownership. */
-  async remove(userId: string, favoriteId: string) {
-    const result = await this.prisma.favorite.deleteMany({
-      where: { id: favoriteId, userId },
+  async remove(userId: string, favoriteId: string, correlationId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<
+        {
+          id: string;
+          canonicalProductId: string | null;
+          offerVariantId: string | null;
+          createdAt: Date;
+        }[]
+      >`
+        DELETE FROM favorites WHERE id = ${favoriteId} AND "userId" = ${userId}
+        RETURNING id, "canonicalProductId", "offerVariantId", "createdAt"`;
+      if (rows.length === 0) {
+        throw new NotFoundException({
+          code: 'FAVORITE_NOT_FOUND',
+          message: 'Favorite not found',
+        });
+      }
+      // Phase 5 batch 3: the customer's own removal, on record - a merge
+      // revert never brings back what its customer removed.
+      await this.auditLog.record(
+        {
+          actorId: userId,
+          correlationId,
+          action: 'favorite.removed',
+          entityType: 'Favorite',
+          entityId: favoriteId,
+          beforeState: {
+            canonical_product_id: rows[0].canonicalProductId,
+            offer_variant_id: rows[0].offerVariantId,
+            created_at: new Date(rows[0].createdAt).toISOString(),
+          },
+        },
+        tx,
+      );
+      return { favorited: false };
     });
-    if (result.count === 0) {
-      throw new NotFoundException({
-        code: 'FAVORITE_NOT_FOUND',
-        message: 'Favorite not found',
-      });
-    }
-    return { favorited: false };
   }
 
   /** Re-filtered live, same eligibility criteria as add() - a target

@@ -410,7 +410,9 @@ export class ComparisonService {
   async listOfferCards(offerIds: string[]): Promise<ComparisonCard[]> {
     if (offerIds.length === 0) return [];
     const offers = await this.prisma.vendorOffer.findMany({
-      where: { AND: [{ id: { in: offerIds } }, PUBLIC_OFFER, STANDALONE_OFFER] },
+      where: {
+        AND: [{ id: { in: offerIds } }, PUBLIC_OFFER, STANDALONE_OFFER],
+      },
       select: {
         id: true,
         titleAr: true,
@@ -434,7 +436,11 @@ export class ComparisonService {
     for (const row of eligible) {
       // A standalone card never claims an exact shared variant.
       const list = byOffer.get(row.offerId) ?? [];
-      list.push({ ...row, canonicalVariantId: null, structuralAttributes: null });
+      list.push({
+        ...row,
+        canonicalVariantId: null,
+        structuralAttributes: null,
+      });
       byOffer.set(row.offerId, list);
     }
     const byId = new Map(offers.map((o) => [o.id, o]));
@@ -452,12 +458,13 @@ export class ComparisonService {
             offer.categories
               .map((c) => c.category)
               .sort((a, b) => a.sortOrder - b.sortOrder)
-              .map((c) => ({ nameAr: c.nameAr, nameEn: c.nameEn }))[0] ??
-            null,
+              .map((c) => ({ nameAr: c.nameAr, nameEn: c.nameEn }))[0] ?? null,
         },
         byOffer.get(id) ?? [],
       );
-      return card ? [{ ...card, kind: 'offer' as const, offerId: offer.id }] : [];
+      return card
+        ? [{ ...card, kind: 'offer' as const, offerId: offer.id }]
+        : [];
     });
   }
 
@@ -528,6 +535,9 @@ export class ComparisonService {
           WHERE "canonicalProductId" IN (${Prisma.join(productIds)})
             AND "targetType"::text = 'PRODUCT'
             AND "moderationStatus"::text = 'VISIBLE'
+            -- Phase 5 batch 3: the same reviews the product page summary
+            -- counts (a review its author deleted is not counted anywhere)
+            AND "deletedAt" IS NULL
           GROUP BY "canonicalProductId"
         `)
       : [];

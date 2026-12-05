@@ -12,6 +12,8 @@ import {
   UnprocessableEntityException,
   UseGuards,
   UseInterceptors,
+  ParseUUIDPipe,
+  HttpException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Request } from 'express';
@@ -35,11 +37,15 @@ import { PUBLIC_CANONICAL_PRODUCT } from './public-canonical-product';
 import { CanonicalNamingService } from './canonical-naming.service';
 import { CanonicalProductLifecycleService } from './canonical-product-lifecycle.service';
 import { CanonicalProductMergeService } from './canonical-product-merge.service';
+import { IdentityRecheckService } from './identity-recheck.service';
 import { CanonicalProductStatusTransitionDto } from './dto/canonical-product-status-transition.dto';
 import { CreateCanonicalProductDto } from './dto/create-canonical-product.dto';
 import { CreateCanonicalVariantDto } from './dto/create-canonical-variant.dto';
 import { DecideNameChangeRequestDto } from './dto/decide-name-change-request.dto';
-import { MergeCanonicalProductDto } from './dto/merge-canonical-product.dto';
+import {
+  MergeCanonicalProductDto,
+  RevertCanonicalProductMergeDto,
+} from './dto/merge-canonical-product.dto';
 import { RestrictCanonicalProductDto } from './dto/restrict-canonical-product.dto';
 import { SplitCanonicalProductDto } from './dto/split-canonical-product.dto';
 import { UpdateCanonicalProductDto } from './dto/update-canonical-product.dto';
@@ -58,7 +64,14 @@ export class CanonicalProductsController {
     private readonly lifecycle: CanonicalProductLifecycleService,
     private readonly mergeService: CanonicalProductMergeService,
     private readonly idempotencyCompletion: IdempotencyCompletionService,
+    private readonly recheck: IdentityRecheckService,
   ) {}
+
+  /** Phase 5 batch 3: the re-checks a catalog change wrote, run now that it
+   * committed (a failure stays on its durable job and is retried). */
+  private async runRechecks(jobIds: string[]) {
+    for (const id of jobIds) await this.recheck.runNow(id);
+  }
 
   private toDto(product: {
     id: string;
@@ -125,7 +138,9 @@ export class CanonicalProductsController {
     };
   }
 
-  private async readScope(req: Request): Promise<Prisma.CanonicalProductWhereInput> {
+  private async readScope(
+    req: Request,
+  ): Promise<Prisma.CanonicalProductWhereInput> {
     const userId = await optionalSessionUserId(this.sessions, this.prisma, req);
     const user = userId
       ? await this.prisma.user.findUnique({
@@ -144,7 +159,9 @@ export class CanonicalProductsController {
     dto: T,
     product: { restrictionReason: string | null },
   ) {
-    return scope.status ? dto : { ...dto, restriction_reason: product.restrictionReason };
+    return scope.status
+      ? dto
+      : { ...dto, restriction_reason: product.restrictionReason };
   }
 
   @Get()
@@ -310,14 +327,21 @@ export class CanonicalProductsController {
   async get(@Param('id') id: string, @Req() req: Request) {
     const scope = await this.readScope(req);
     const product = await this.prisma.canonicalProduct.findFirst({
-      where: { id, ...(scope.status ? { status: { in: ['PUBLISHED', 'MERGED'] } } : {}) },
+      where: {
+        id,
+        ...(scope.status ? { status: { in: ['PUBLISHED', 'MERGED'] } } : {}),
+      },
       include: { variants: true },
     });
     // Keep the existing 200/merged_into_id response for old product IDs.
-    const destination = product?.status === 'MERGED' && scope.status
-      ? await this.publishedMergeDestination(product.mergedIntoId, product.id)
-      : null;
-    if (!product || (scope.status && product.status === 'MERGED' && !destination)) {
+    const destination =
+      product?.status === 'MERGED' && scope.status
+        ? await this.publishedMergeDestination(product.mergedIntoId, product.id)
+        : null;
+    if (
+      !product ||
+      (scope.status && product.status === 'MERGED' && !destination)
+    ) {
       throw new NotFoundException({
         code: 'CANONICAL_PRODUCT_NOT_FOUND',
         message: 'Canonical product not found',
@@ -436,7 +460,9 @@ export class CanonicalProductsController {
     try {
       return await this.prisma.$transaction(async (tx) => {
         // Serialize creates for the same model before comparing JSON attributes.
-        const locked = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM canonical_products WHERE id = ${productId} FOR UPDATE`;
+        const locked = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM canonical_products WHERE id = ${productId} FOR UPDATE`;
         if (locked.length === 0) {
           throw new NotFoundException({
             code: 'CANONICAL_PRODUCT_NOT_FOUND',
@@ -455,7 +481,8 @@ export class CanonicalProductsController {
         if (duplicate) {
           throw new ConflictException({
             code: 'DUPLICATE_VARIANT',
-            message: 'A variant with these structural attributes already exists',
+            message:
+              'A variant with these structural attributes already exists',
           });
         }
 
@@ -726,11 +753,27 @@ export class CanonicalProductsController {
         req.correlationId,
       ),
     );
+    await this.runRechecks(result.recheckJobIds);
     return {
       survivor_id: result.survivorId,
       loser_id: result.loserId,
+      merge_id: result.mergeId,
       merged_variant_pairs: result.mergedVariantPairs,
       repointed_vendor_offer_ids: result.repointedVendorOfferIds,
+      moved: {
+        reviews: result.manifest.reviews.length,
+        favorites: result.manifest.favorites_moved.length,
+        favorites_merged_duplicates: result.manifest.favorites_merged.length,
+        comparison_items: result.manifest.comparison_items_moved.length,
+        comparison_items_merged_duplicates:
+          result.manifest.comparison_items_merged.length,
+        collection_items: result.manifest.collection_items_moved.length,
+        collection_items_merged_duplicates:
+          result.manifest.collection_items_merged.length,
+        identity_requests: result.manifest.requests_moved.length,
+        pending_proposals: result.manifest.proposals.length,
+        review_candidates: result.manifest.candidates_repointed.length,
+      },
     };
   }
 
@@ -779,10 +822,109 @@ export class CanonicalProductsController {
         req.correlationId,
       ),
     );
+    await this.runRechecks(result.recheckJobIds);
     return {
       new_product_id: result.newProductId,
       moved_variant_ids: result.movedVariantIds,
       moved_vendor_offer_ids: result.movedVendorOfferIds,
+    };
+  }
+
+  /** Phase 5 batch 3: one merge as recorded - everything it moved. */
+  @Get('merges/:mergeId')
+  @UseGuards(SessionAuthGuard, PlatformRoleGuard)
+  @RequirePlatformRole(PlatformRole.PLATFORM_ADMIN)
+  async getMerge(@Param('mergeId', ParseUUIDPipe) mergeId: string) {
+    const m = await this.prisma.canonicalProductMerge.findUnique({
+      where: { id: mergeId },
+    });
+    if (!m) {
+      throw new NotFoundException({
+        code: 'MERGE_NOT_FOUND',
+        message: 'No merge with this id',
+      });
+    }
+    return {
+      id: m.id,
+      loser_id: m.loserId,
+      survivor_id: m.survivorId,
+      status: m.status,
+      created_at: m.createdAt,
+      actor_id: m.actorId,
+      reverted_at: m.revertedAt,
+      reverted_by_id: m.revertedById,
+      manifest: m.manifest,
+    };
+  }
+
+  /**
+   * Phase 5 batch 3: undo a wrong merge (compare-and-set). Everything the
+   * merge moved goes back in one transaction; anything in the catalog or
+   * identity changed since is a declared conflict (409, nothing written but
+   * the conflict's audit entry); a customer's own later change to a
+   * favourite or comparison item is respected and listed as skipped.
+   */
+  @Post('merges/:mergeId/revert')
+  @HttpCode(200)
+  @UseGuards(SessionAuthGuard, PlatformRoleGuard)
+  @RequirePlatformRole(PlatformRole.PLATFORM_ADMIN)
+  @UseInterceptors(IdempotencyInterceptor)
+  async revertMerge(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('mergeId', ParseUUIDPipe) mergeId: string,
+    @Body() dto: RevertCanonicalProductMergeDto,
+    @Req() req: Request,
+  ) {
+    let result: Awaited<
+      ReturnType<CanonicalProductMergeService['revertMerge']>
+    >;
+    try {
+      result = await this.prisma.$transaction((tx) =>
+        this.mergeService.revertMerge(
+          tx,
+          mergeId,
+          user.id,
+          dto.reason,
+          req.correlationId,
+        ),
+      );
+    } catch (err) {
+      // An unexpected failure rolled the whole revert back (nothing changed,
+      // the merge stays APPLIED) - recorded on its own, after the rollback.
+      if (!(err instanceof HttpException)) {
+        await this.auditLog.record({
+          actorId: user.id,
+          correlationId: req.correlationId,
+          action: 'canonical_product.merge_revert_failed',
+          entityType: 'CanonicalProductMerge',
+          entityId: mergeId,
+          afterState: {
+            reason: dto.reason,
+            error: (err as Error).message?.slice(0, 1000) ?? String(err),
+          },
+        });
+      }
+      throw err;
+    }
+    // (narrowed explicitly: this project compiles without strictNullChecks)
+    if ('conflicts' in result) {
+      throw new ConflictException({
+        code: 'MERGE_REVERT_CONFLICT',
+        message:
+          'Things changed after this merge - reverting would overwrite newer decisions; nothing was changed',
+        details: result.conflicts,
+        audit_log_id: result.auditLogId,
+      });
+    }
+    const done = result as Extract<typeof result, { applied: true }>;
+    await this.runRechecks(done.recheckJobIds);
+    return {
+      merge_id: mergeId,
+      status: 'REVERTED',
+      loser_id: done.loserId,
+      survivor_id: done.survivorId,
+      restored: done.restored,
+      skipped: done.skipped,
     };
   }
 }

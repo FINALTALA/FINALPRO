@@ -347,24 +347,22 @@ export class IdentityEvidenceService {
     }
     const gtinOwner: GateLookups['gtinOwner'] = new Map();
     if (spellings.size > 0) {
-      const owners = await tx.canonicalProductVariant.findMany({
-        where: {
-          gtin: { in: [...spellings] },
-          mergedIntoVariantId: null,
-          canonicalProduct: { status: { notIn: [...NOT_TARGETS] } },
-        },
-        select: { id: true, gtin: true, canonicalProductId: true },
+      // Phase 5 batch 3: a merged variant's identifiers belong to the
+      // variant it was merged into (to the end of the chain) - a merge
+      // never takes the strong evidence away from the links it moved.
+      const rows = await tx.canonicalProductVariant.findMany({
+        where: { gtin: { in: [...spellings] } },
+        select: { id: true, gtin: true, mergedIntoVariantId: true },
       });
-      for (const o of owners) {
-        gtinOwner.set(o.gtin!, {
-          canonicalVariantId: o.id,
-          canonicalProductId: o.canonicalProductId,
-        });
+      const live = await liveVariantsOf(tx, rows);
+      for (const r of rows) {
+        const owner = live.get(r.id);
+        if (owner) gtinOwner.set(r.gtin!, owner);
       }
     }
     const mpnProductsOfBrand: GateLookups['mpnProductsOfBrand'] = new Map();
     if (brandId && mpns.size > 0) {
-      const rows = await brandMpnRows(tx, brandId, [...mpns]);
+      const rows = await brandMpnRowsFollowingMerges(tx, brandId, [...mpns]);
       for (const r of rows) {
         const list = mpnProductsOfBrand.get(r.mpn) ?? [];
         if (!list.includes(r.canonical_product_id))
@@ -374,6 +372,98 @@ export class IdentityEvidenceService {
     }
     return { gtinOwner, mpnProductsOfBrand };
   }
+}
+
+/**
+ * Phase 5 batch 3: where each variant's identifiers live now - itself, or
+ * (merged away) the variant it was merged into, followed to the end of the
+ * chain; only variants of a live model (not MERGED / ARCHIVED) count.
+ */
+export async function liveVariantsOf(
+  tx: Prisma.TransactionClient,
+  rows: { id: string; mergedIntoVariantId: string | null }[],
+): Promise<
+  Map<string, { canonicalVariantId: string; canonicalProductId: string }>
+> {
+  const finalOf = new Map<string, string>();
+  const next = new Map<string, string | null>(
+    rows.map((r) => [r.id, r.mergedIntoVariantId]),
+  );
+  for (const r of rows) {
+    let id = r.id;
+    for (let hop = 0; hop < 10; hop += 1) {
+      if (!next.has(id)) {
+        const v = await tx.canonicalProductVariant.findUnique({
+          where: { id },
+          select: { mergedIntoVariantId: true },
+        });
+        next.set(id, v?.mergedIntoVariantId ?? null);
+      }
+      const to = next.get(id);
+      if (!to) break;
+      id = to;
+    }
+    finalOf.set(r.id, id);
+  }
+  const finals = await tx.canonicalProductVariant.findMany({
+    where: {
+      id: { in: [...new Set(finalOf.values())] },
+      mergedIntoVariantId: null,
+      canonicalProduct: { status: { notIn: [...NOT_TARGETS] } },
+    },
+    select: { id: true, canonicalProductId: true },
+  });
+  const byId = new Map(finals.map((v) => [v.id, v]));
+  const out = new Map<
+    string,
+    { canonicalVariantId: string; canonicalProductId: string }
+  >();
+  for (const [from, to] of finalOf) {
+    const v = byId.get(to);
+    if (v)
+      out.set(from, {
+        canonicalVariantId: v.id,
+        canonicalProductId: v.canonicalProductId,
+      });
+  }
+  return out;
+}
+
+/** brandMpnRows for the evidence gate: a merged variant of the brand
+ * counts as the live variant it was merged into. */
+export async function brandMpnRowsFollowingMerges(
+  tx: Prisma.TransactionClient,
+  brandId: string,
+  normalizedMpns: string[],
+): Promise<{ id: string; canonical_product_id: string; mpn: string }[]> {
+  const rows = await tx.$queryRaw<
+    { id: string; merged_into: string | null; mpn: string }[]
+  >`
+    SELECT cpv.id, cpv."mergedIntoVariantId" AS merged_into,
+           upper(regexp_replace(cpv.mpn, '[\\s\\-_./]', '', 'g')) AS mpn
+      FROM canonical_product_variants cpv
+      JOIN canonical_products cp ON cp.id = cpv."canonicalProductId"
+     WHERE cp."brandId" = ${brandId}
+       AND cpv.mpn IS NOT NULL
+       AND upper(regexp_replace(cpv.mpn, '[\\s\\-_./]', '', 'g')) = ANY(${normalizedMpns}::text[])
+     ORDER BY cpv.id`;
+  const live = await liveVariantsOf(
+    tx,
+    rows.map((r) => ({ id: r.id, mergedIntoVariantId: r.merged_into })),
+  );
+  const out: { id: string; canonical_product_id: string; mpn: string }[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    const v = live.get(r.id);
+    if (!v || seen.has(`${v.canonicalVariantId}|${r.mpn}`)) continue;
+    seen.add(`${v.canonicalVariantId}|${r.mpn}`);
+    out.push({
+      id: v.canonicalVariantId,
+      canonical_product_id: v.canonicalProductId,
+      mpn: r.mpn,
+    });
+  }
+  return out;
 }
 
 /** Canonical variants of a brand's live models carrying these MPNs

@@ -326,6 +326,13 @@ export class PlatformCollectionsService {
     productIds: string[],
   ) {
     return this.prisma.$transaction(async (tx) => {
+      // Phase 5 batch 3: FOR SHARE on the products first (sorted), then the
+      // collection - the lock order of a merge / revert (products ->
+      // collection -> items), so this never lands on a product merged
+      // meanwhile and never crosses a revert.
+      for (const p of [...new Set(productIds)].sort()) {
+        await tx.$queryRaw`SELECT id FROM canonical_products WHERE id = ${p} FOR SHARE`;
+      }
       const c = await this.lock(tx, id);
       if (c.status === 'ARCHIVED') {
         throw new ConflictException({

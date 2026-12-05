@@ -1710,6 +1710,8 @@ model CanonicalProduct {
   comparisonSetItems      ComparisonSetItem[]
   identityEvidence        IdentityEvidence[]
   identityRequests        IdentityVerificationRequest[]
+  mergesAsLoser           CanonicalProductMerge[]       @relation("MergeLoser")
+  mergesAsSurvivor        CanonicalProductMerge[]       @relation("MergeSurvivor")
 
   @@index([brandId])
   @@index([categoryId])
@@ -5912,4 +5914,34 @@ model IdentityRecheckJob {
   @@index([status, availableAt])
   @@index([vendorOfferId])
   @@map("identity_recheck_jobs")
+}
+
+enum CanonicalProductMergeStatus {
+  APPLIED
+  REVERTED
+}
+
+/// Phase 5 batch 3: one merge as a recorded, revertible operation. manifest
+/// lists every row the merge moved and the values it found / left, so a
+/// revert restores them under compare-and-set (a later change is a declared
+/// conflict). One APPLIED merge per loser (partial unique index in the
+/// migration).
+model CanonicalProductMerge {
+  id                  String                      @id @default(uuid())
+  loserId             String
+  loser               CanonicalProduct            @relation("MergeLoser", fields: [loserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  survivorId          String
+  survivor            CanonicalProduct            @relation("MergeSurvivor", fields: [survivorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  status              CanonicalProductMergeStatus @default(APPLIED)
+  manifest            Json
+  actorId             String?
+  correlationId       String
+  createdAt           DateTime                    @default(now())
+  revertedAt          DateTime?
+  revertedById        String?
+  revertCorrelationId String?
+
+  @@index([loserId])
+  @@index([survivorId])
+  @@map("canonical_product_merges")
 }

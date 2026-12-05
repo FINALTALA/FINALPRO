@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Prisma } from '../../generated/prisma/client';
+import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ComparisonService, eligibleProductWhere } from './comparison.service';
 
@@ -30,12 +31,46 @@ export class ComparisonSetsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly comparison: ComparisonService,
+    private readonly auditLog: AuditLogService,
   ) {}
+
+  /** Phase 5 batch 3: the customer's own removal of items, on record - a
+   * merge revert never brings back what its customer removed. */
+  private async recordRemoved(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    correlationId: string,
+    items: {
+      id: string;
+      comparisonSetId: string;
+      canonicalProductId: string;
+    }[],
+  ) {
+    for (const item of items) {
+      await this.auditLog.record(
+        {
+          actorId: userId,
+          correlationId,
+          action: 'comparison_set_item.removed',
+          entityType: 'ComparisonSetItem',
+          entityId: item.id,
+          beforeState: {
+            comparison_set_id: item.comparisonSetId,
+            canonical_product_id: item.canonicalProductId,
+          },
+        },
+        tx,
+      );
+    }
+  }
 
   private async requireEligibleProduct(
     tx: Prisma.TransactionClient,
     canonicalProductId: string,
   ): Promise<void> {
+    // Phase 5 batch 3: FOR SHARE on the product first - serialises against a
+    // merge (FOR UPDATE), so this never lands on a product merged meanwhile.
+    await tx.$queryRaw`SELECT id FROM canonical_products WHERE id = ${canonicalProductId} FOR SHARE`;
     const product = await tx.canonicalProduct.findFirst({
       where: { id: canonicalProductId, ...eligibleProductWhere() },
       select: { id: true },
@@ -70,7 +105,8 @@ export class ComparisonSetsService {
 
   async create(userId: string, canonicalProductIds: string[]) {
     return this.prisma.$transaction(async (tx) => {
-      for (const id of canonicalProductIds) {
+      // sorted: the same order a merge locks products in (no deadlock)
+      for (const id of [...new Set(canonicalProductIds)].sort()) {
         await this.requireEligibleProduct(tx, id);
       }
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -98,8 +134,9 @@ export class ComparisonSetsService {
 
   async addItem(userId: string, setId: string, canonicalProductId: string) {
     return this.prisma.$transaction(async (tx) => {
-      const id = await this.lockOwnSet(tx, userId, setId);
+      // product first, then the set: the lock order of a merge / revert
       await this.requireEligibleProduct(tx, canonicalProductId);
+      const id = await this.lockOwnSet(tx, userId, setId);
       const count = await tx.comparisonSetItem.count({
         where: { comparisonSetId: id },
       });
@@ -126,12 +163,21 @@ export class ComparisonSetsService {
     });
   }
 
-  async removeItem(userId: string, setId: string, canonicalProductId: string) {
+  async removeItem(
+    userId: string,
+    setId: string,
+    canonicalProductId: string,
+    correlationId: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       const id = await this.lockOwnSet(tx, userId, setId);
-      await tx.comparisonSetItem.deleteMany({
-        where: { comparisonSetId: id, canonicalProductId },
-      });
+      const removed = await tx.$queryRaw<
+        { id: string; comparisonSetId: string; canonicalProductId: string }[]
+      >`
+        DELETE FROM comparison_set_items
+        WHERE "comparisonSetId" = ${id} AND "canonicalProductId" = ${canonicalProductId}
+        RETURNING id, "comparisonSetId", "canonicalProductId"`;
+      await this.recordRemoved(tx, userId, correlationId, removed);
       return { id };
     });
   }
@@ -141,16 +187,20 @@ export class ComparisonSetsService {
    * exact same 404, matching every other owned-resource lookup in
    * this service (lockOwnSet's own convention), never a quiet
    * no-op. */
-  async delete(userId: string, setId: string): Promise<void> {
-    const result = await this.prisma.comparisonSet.deleteMany({
-      where: { id: setId, userId },
-    });
-    if (result.count === 0) {
-      throw new NotFoundException({
-        code: 'COMPARISON_SET_NOT_FOUND',
-        message: 'Comparison set not found',
+  async delete(
+    userId: string,
+    setId: string,
+    correlationId: string,
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const id = await this.lockOwnSet(tx, userId, setId);
+      const items = await tx.comparisonSetItem.findMany({
+        where: { comparisonSetId: id },
+        select: { id: true, comparisonSetId: true, canonicalProductId: true },
       });
-    }
+      await tx.comparisonSet.delete({ where: { id } });
+      await this.recordRemoved(tx, userId, correlationId, items);
+    });
   }
 
   async list(userId: string) {

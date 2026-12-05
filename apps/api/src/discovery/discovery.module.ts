@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { FollowingFeedService } from './following-feed.service';
 import { StoreComparisonService } from './store-comparison.service';
+import { AuditModule } from '../audit/audit.module';
 import { AuthModule } from '../auth/auth.module';
 import { ReviewsModule } from '../reviews/reviews.module';
 import { TaxonomyModule } from '../taxonomy/taxonomy.module';
@@ -19,7 +20,7 @@ import { DiscoveryBrowseService } from './discovery-browse.service';
 import { FollowingController } from './following.controller';
 
 @Module({
-  imports: [AuthModule, ReviewsModule, TaxonomyModule],
+  imports: [AuthModule, AuditModule, ReviewsModule, TaxonomyModule],
   controllers: [
     DiscoveryController,
     ComparisonController,

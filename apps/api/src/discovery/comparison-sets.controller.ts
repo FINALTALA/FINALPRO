@@ -6,7 +6,9 @@ import {
   Param,
   Post,
   UseGuards,
+  Req,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import {
   AuthenticatedUser,
@@ -60,16 +62,23 @@ export class ComparisonSetsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Param('canonicalProductId') canonicalProductId: string,
+    @Req() req: Request,
   ) {
-    return this.sets.removeItem(user.id, id, canonicalProductId);
+    return this.sets.removeItem(
+      user.id,
+      id,
+      canonicalProductId,
+      req.correlationId,
+    );
   }
 
   @Delete(':id')
   async delete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
+    @Req() req: Request,
   ) {
-    await this.sets.delete(user.id, id);
+    await this.sets.delete(user.id, id, req.correlationId);
     return { deleted: true };
   }
 }

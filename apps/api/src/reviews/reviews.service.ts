@@ -160,10 +160,19 @@ export class ReviewsService {
         // Phase 5: the product the line was BOUGHT as (pinned at order
         // time) - a later relink/unlink of the offer never moves it; a
         // merge is followed to its surviving product.
-        const linked = await purchasedProductOf(
+        let linked = await purchasedProductOf(
           tx,
           item.canonicalProductIdSnapshot,
         );
+        // Phase 5 batch 3: FOR SHARE on the product first - serialises against a
+        // merge (FOR UPDATE), so this never lands on a product merged meanwhile.
+        // A merge that committed while waiting is followed to its survivor.
+        for (let hop = 0; linked && hop < 10; hop += 1) {
+          await tx.$queryRaw`SELECT id FROM canonical_products WHERE id = ${linked} FOR SHARE`;
+          const now = await purchasedProductOf(tx, linked);
+          if (now === linked) break;
+          linked = now;
+        }
         if (!linked) {
           throw new ConflictException({
             code: 'PRODUCT_NOT_ELIGIBLE_FOR_REVIEW',

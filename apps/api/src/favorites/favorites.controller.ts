@@ -8,7 +8,9 @@ import {
   Post,
   Query,
   UseGuards,
+  Req,
 } from '@nestjs/common';
+import { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator';
 import {
   AuthenticatedUser,
@@ -41,8 +43,9 @@ export class FavoritesController {
   async remove(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
+    @Req() req: Request,
   ) {
-    return this.favorites.remove(user.id, id);
+    return this.favorites.remove(user.id, id, req.correlationId);
   }
 
   @Get('favorites')
