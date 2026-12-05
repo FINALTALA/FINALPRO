@@ -15,7 +15,8 @@ import { uniqueTestPhone } from './helpers/test-phone';
 let counter = 0;
 /** A real EAN-13 (valid check digit) - the import validates GTINs. */
 function validEan13(): string {
-  const body = `20${String(Date.now()).slice(-8)}${(counter += 1) % 100}`
+  // batch 2: "20" is GS1 in-store (restricted) - never matched across stores
+  const body = `76${String(Date.now()).slice(-8)}${(counter += 1) % 100}`
     .padEnd(12, '0')
     .slice(0, 12);
   const sum = [...body].reduce(
@@ -1671,9 +1672,12 @@ describe('Sprint 27 - product taxonomy (e2e)', () => {
       const model = unique('LinenTwoStores');
       const gtin = validEan13();
       const { product } = await canonicalWithGtin(model, gtin);
+      // Phase 5.2 (b2): store A is unisex, so store B's WOMEN shares an
+      // audience with the model - a MEN-only model sold as WOMEN-only is an
+      // audience contradiction that waits for the admin, never auto-linked.
       const a = await publishedMatchedProduct(
         gtin,
-        { audiences: ['MEN'], categories: ['JEANS'] },
+        { audiences: ['MEN', 'WOMEN'], categories: ['JEANS'] },
         { size_code: 'M' },
         150,
       );
@@ -1750,9 +1754,12 @@ describe('Sprint 27 - product taxonomy (e2e)', () => {
       const model = unique('LinenNoMix');
       const gtin = validEan13();
       await canonicalWithGtin(model, gtin);
+      // Phase 5.2 (b2): store A is unisex, so store B's WOMEN shares an
+      // audience with the model - a MEN-only model sold as WOMEN-only is an
+      // audience contradiction that waits for the admin, never auto-linked.
       await publishedMatchedProduct(
         gtin,
-        { audiences: ['MEN'], categories: ['JEANS'] },
+        { audiences: ['MEN', 'WOMEN'], categories: ['JEANS'] },
         { color_code: 'BLACK', size_code: 'M' },
         100,
       );

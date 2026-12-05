@@ -7,6 +7,7 @@ import { SmsService } from './../src/auth/sms.service';
 import { HttpExceptionFilter } from './../src/common/filters/http-exception.filter';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 class FakeSmsService {
   sent: { phone: string; code: string; expiresAt: Date }[] = [];
@@ -158,7 +159,7 @@ describe('Sprint 13 - following, segments, search, card enrichment (e2e)', () =>
       data: {
         canonicalProductId: product.id,
         structuralAttributes: opts.attributes ?? {},
-        gtin: unique('gtin'),
+        gtin: validGtin(),
         platformProductBarcode: unique('PPB'),
       },
     });

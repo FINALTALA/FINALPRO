@@ -11,6 +11,7 @@ import { SessionService } from './../src/auth/session.service';
 import { HttpExceptionFilter } from './../src/common/filters/http-exception.filter';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { uniqueTestPhone } from './helpers/test-phone';
+import { validGtin } from './helpers/valid-gtin';
 
 // Sprint 26: the customer store page's profile additions - the public
 // follower count, the per-offer created_at/favorite_variant_id the
@@ -107,7 +108,7 @@ describe('Sprint 26 - storefront profile (e2e)', () => {
       data: {
         canonicalProductId: product.id,
         structuralAttributes: {},
-        gtin: unique('gtin'),
+        gtin: validGtin(),
         platformProductBarcode: unique('PPB'),
       },
     });
@@ -187,7 +188,7 @@ describe('Sprint 26 - storefront profile (e2e)', () => {
       data: {
         canonicalProductId: a.product.id,
         structuralAttributes: { size: 'L' },
-        gtin: unique('gtin'),
+        gtin: validGtin(),
         platformProductBarcode: unique('PPB'),
       },
     });

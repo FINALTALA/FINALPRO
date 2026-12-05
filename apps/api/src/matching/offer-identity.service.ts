@@ -9,6 +9,8 @@ import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { enqueueFavoriteNotification } from '../favorites/favorite-alerts.util';
 import { OutboxEventService } from '../outbox/outbox-event.service';
+import { IdentityEvidenceService } from './identity-evidence.service';
+import { TRUST_RANK, trustHolds, variantLinkSupported } from './identity-gate';
 
 /**
  * VIA Phase 5 (simplified identity, 2026-12-03): the ONE writer of an
@@ -28,7 +30,15 @@ import { OutboxEventService } from '../outbox/outbox-event.service';
  * Lock order (the same one CanonicalNamingService / merge / split use):
  * canonical_products (sorted) -> vendor_offers -> offer_variants (sorted).
  * Price, stock, holds, carts and orders are never touched here.
+ *
+ * Batch 2 (evidence gate): link() is the gate's last line - EVERY caller,
+ * the platform admin included, must name the trust it claims and the
+ * evidence in force must carry it (identity-gate.ts), and each new exact
+ * variant link needs strong evidence for that very pair. unlink() clears
+ * the trust with the link (DB check: no trust without a link).
  */
+export type IdentityTrustLevel = 'CORROBORATED' | 'VERIFIED';
+
 export type IdentityActorRole = 'OWNER' | 'PLATFORM_ADMIN' | 'SYSTEM';
 
 export interface IdentityActor {
@@ -45,6 +55,8 @@ export interface VariantLinkInput {
 
 export interface IdentitySnapshot {
   canonical_product_id: string | null;
+  /** batch 2: CORROBORATED | VERIFIED; null while linked = legacy link */
+  identity_trust: IdentityTrustLevel | null;
   identity_revision: number;
   variant_links: { offer_variant_id: string; canonical_variant_id: string }[];
 }
@@ -69,7 +81,10 @@ export type IdentityLinkSource =
   | 'SELLER_APPROVED_REVIEW_CANDIDATE'
   | 'ADMIN'
   | 'ADMIN_REVERT'
-  | 'APPROVED_MANIFEST';
+  | 'APPROVED_MANIFEST'
+  // batch 2
+  | 'SELLER_RECONFIRMED'
+  | 'ADMIN_VERIFIED';
 
 export const IDENTITY_AUDIT_ACTIONS = [
   'vendor_offer.identity_linked',
@@ -85,6 +100,7 @@ export class OfferIdentityService {
   constructor(
     private readonly auditLog: AuditLogService,
     private readonly outbox: OutboxEventService,
+    private readonly evidence: IdentityEvidenceService,
   ) {}
 
   async snapshot(
@@ -95,6 +111,7 @@ export class OfferIdentityService {
       where: { id: offerId },
       select: {
         canonicalProductId: true,
+        identityTrust: true,
         identityRevision: true,
         variants: {
           where: { canonicalVariantId: { not: null } },
@@ -106,6 +123,7 @@ export class OfferIdentityService {
     if (!offer) throw offerNotFound();
     return {
       canonical_product_id: offer.canonicalProductId,
+      identity_trust: offer.identityTrust,
       identity_revision: offer.identityRevision,
       variant_links: offer.variants.map((v) => ({
         offer_variant_id: v.id,
@@ -189,6 +207,8 @@ export class OfferIdentityService {
       variantLinks?: VariantLinkInput[];
       actor: IdentityActor;
       source: IdentityLinkSource;
+      /** batch 2: the trust this link claims - checked against evidence */
+      trust: IdentityTrustLevel;
       reason?: string | null;
       evidence?: Record<string, unknown> | null;
       correlationId: string;
@@ -247,7 +267,11 @@ export class OfferIdentityService {
       }),
       tx.canonicalProductVariant.findMany({
         where: { id: { in: variantLinks.map((l) => l.canonicalVariantId) } },
-        select: { id: true, canonicalProductId: true, mergedIntoVariantId: true },
+        select: {
+          id: true,
+          canonicalProductId: true,
+          mergedIntoVariantId: true,
+        },
       }),
     ]);
     const ovById = new Map(offerVariants.map((v) => [v.id, v]));
@@ -272,7 +296,8 @@ export class OfferIdentityService {
         // Never spread one offer over two models.
         throw new UnprocessableEntityException({
           code: 'VARIANT_LINK_OUTSIDE_MODEL',
-          message: "An exact variant link must be a variant of the offer's model",
+          message:
+            "An exact variant link must be a variant of the offer's model",
         });
       }
       if (cv.mergedIntoVariantId) {
@@ -292,15 +317,58 @@ export class OfferIdentityService {
       toWrite.push(l);
     }
 
+    // batch 2: the evidence in force must carry the claimed trust ...
+    const inForce = await this.evidence.inForce(
+      tx,
+      input.offerId,
+      input.canonicalProductId,
+    );
+    const decision = trustHolds(inForce, input.trust);
+    if (!decision.trust) {
+      throw new ConflictException({
+        code: 'IDENTITY_EVIDENCE_INSUFFICIENT',
+        message:
+          'The evidence in force does not support this link - it waits for the platform admin',
+        details: {
+          trust: input.trust,
+          missing: decision.missing,
+          opposing_evidence_ids: decision.opposing.map((e) => e.id),
+        },
+      });
+    }
+    // ... and every NEW exact link needs strong evidence for that pair.
+    for (const l of toWrite) {
+      if (
+        !variantLinkSupported(inForce, l.offerVariantId, l.canonicalVariantId)
+      ) {
+        throw new ConflictException({
+          code: 'IDENTITY_VARIANT_EVIDENCE_MISSING',
+          message:
+            "An exact variant link needs strong evidence for that very variant (a valid GTIN, a brand MPN or the admin's inspection)",
+          details: { offer_variant_id: l.offerVariantId },
+        });
+      }
+    }
+
     const before = await this.snapshot(tx, input.offerId);
     const newModelLink = offer.canonicalProductId === null;
-    if (!newModelLink && toWrite.length === 0) {
+    // a link only ever gains trust (CORROBORATED -> VERIFIED; legacy -> any)
+    const nextTrust =
+      offer.identityTrust &&
+      TRUST_RANK[offer.identityTrust] >= TRUST_RANK[input.trust]
+        ? offer.identityTrust
+        : input.trust;
+    const trustChanged = nextTrust !== offer.identityTrust;
+    if (!newModelLink && toWrite.length === 0 && !trustChanged) {
       return { changed: false, before, after: before, auditLogId: null };
     }
-    if (newModelLink) {
+    if (newModelLink || trustChanged) {
       await tx.vendorOffer.update({
         where: { id: input.offerId },
-        data: { canonicalProductId: input.canonicalProductId },
+        data: {
+          canonicalProductId: input.canonicalProductId,
+          identityTrust: nextTrust,
+        },
       });
     }
     for (const l of toWrite) {
@@ -376,12 +444,15 @@ export class OfferIdentityService {
       return { changed: false, before, after: before, auditLogId: null };
     }
     await tx.offerVariant.updateMany({
-      where: { vendorOfferId: input.offerId, canonicalVariantId: { not: null } },
+      where: {
+        vendorOfferId: input.offerId,
+        canonicalVariantId: { not: null },
+      },
       data: { canonicalVariantId: null },
     });
     await tx.vendorOffer.update({
       where: { id: input.offerId },
-      data: { canonicalProductId: null },
+      data: { canonicalProductId: null, identityTrust: null },
     });
     const after = await this.snapshot(tx, input.offerId);
     const audit = await this.auditLog.record(
@@ -573,9 +644,16 @@ export class OfferIdentityService {
       where: { vendorOfferId: offerId, canonicalVariantId: { not: null } },
       data: { canonicalVariantId: null },
     });
+    // batch 2: the recorded trust comes back with the link (a change
+    // recorded before batch 2 has none: the link comes back as legacy).
     await tx.vendorOffer.update({
       where: { id: offerId },
-      data: { canonicalProductId: target.canonical_product_id },
+      data: {
+        canonicalProductId: target.canonical_product_id,
+        identityTrust: target.canonical_product_id
+          ? target.identity_trust
+          : null,
+      },
     });
     for (const l of target.variant_links) {
       await tx.offerVariant.update({
@@ -625,7 +703,13 @@ function asSnapshot(value: Prisma.JsonValue | null): IdentitySnapshot {
   const links = Array.isArray(v.variant_links) ? v.variant_links : [];
   return {
     canonical_product_id:
-      typeof v.canonical_product_id === 'string' ? v.canonical_product_id : null,
+      typeof v.canonical_product_id === 'string'
+        ? v.canonical_product_id
+        : null,
+    identity_trust:
+      v.identity_trust === 'CORROBORATED' || v.identity_trust === 'VERIFIED'
+        ? v.identity_trust
+        : null,
     identity_revision:
       typeof v.identity_revision === 'number' ? v.identity_revision : -1,
     variant_links: links
@@ -644,6 +728,7 @@ function asSnapshot(value: Prisma.JsonValue | null): IdentitySnapshot {
 
 function sameLinks(a: IdentitySnapshot, b: IdentitySnapshot): boolean {
   if (a.canonical_product_id !== b.canonical_product_id) return false;
+  if ((a.identity_trust ?? null) !== (b.identity_trust ?? null)) return false;
   const key = (s: IdentitySnapshot) =>
     s.variant_links
       .map((l) => `${l.offer_variant_id}=${l.canonical_variant_id}`)

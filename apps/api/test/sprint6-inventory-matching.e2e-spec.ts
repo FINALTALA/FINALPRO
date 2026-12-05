@@ -1465,6 +1465,25 @@ describe('Sprint 6 - branch inventory, stock movements, media, non-exact match r
         .send({ decision: 'approve' })
         .expect(200);
       expect(decideRes.body.status).toBe('APPROVED');
+      // Phase 5 batch 2 (evidence gate): a similarity candidate has no
+      // strong evidence - the store's approval is recorded and the link
+      // waits for the platform admin, who links it only after inspecting.
+      expect(decideRes.body.identity_gate).toMatchObject({
+        outcome: 'PENDING_ADMIN',
+        missing: ['STRONG_EVIDENCE'],
+      });
+      expect(
+        (await prisma.offerVariant.findUniqueOrThrow({ where: { id: variantId } }))
+          .canonicalVariantId,
+      ).toBeNull();
+      await request(app.getHttpServer())
+        .post(
+          `/api/v1/platform/identity/requests/${decideRes.body.identity_gate.request_id}/approve`,
+        )
+        .set('Authorization', `Bearer ${admin}`)
+        .set('Idempotency-Key', unique('approve'))
+        .send({ inspection_note: 'same model - checked photos and specs' })
+        .expect(200);
 
       const variant = await prisma.offerVariant.findUniqueOrThrow({
         where: { id: variantId },

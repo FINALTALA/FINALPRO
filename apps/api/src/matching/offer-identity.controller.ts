@@ -33,6 +33,7 @@ import {
   AdminIdentityUnlinkDto,
   OwnerIdentityUnlinkDto,
 } from './dto/offer-identity.dto';
+import { IdentityGateService } from './identity-gate.service';
 import {
   IDENTITY_AUDIT_ACTIONS,
   IdentityChangeResult,
@@ -165,6 +166,7 @@ export class AdminOfferIdentityController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly identity: OfferIdentityService,
+    private readonly gate: IdentityGateService,
     private readonly idempotencyCompletion: IdempotencyCompletionService,
   ) {}
 
@@ -211,8 +213,11 @@ export class AdminOfferIdentityController {
     @Body() dto: AdminIdentityLinkDto,
     @Req() req: Request,
   ) {
+    // Batch 2 (evidence gate): the admin's link is VERIFIED only through
+    // an inspection (recorded as ADMIN_INSPECTION evidence) and only with
+    // no evidence against it left in force.
     return this.prisma.$transaction(async (tx) => {
-      const result = await this.identity.link(tx, {
+      const result = await this.gate.adminLink(tx, {
         offerId,
         canonicalProductId: dto.canonical_product_id,
         variantLinks: (dto.variant_links ?? []).map((l) => ({
@@ -220,8 +225,9 @@ export class AdminOfferIdentityController {
           canonicalVariantId: l.canonical_variant_id,
         })),
         actor: { userId: user.id, role: 'PLATFORM_ADMIN' },
-        source: 'ADMIN',
-        reason: dto.reason,
+        note: `${dto.reason}: ${dto.inspection_note}`,
+        attachments: dto.inspection_attachments ?? [],
+        invalidateEvidenceIds: dto.invalidate_evidence_ids ?? [],
         correlationId: req.correlationId,
         expectedRevision: dto.expected_revision,
       });

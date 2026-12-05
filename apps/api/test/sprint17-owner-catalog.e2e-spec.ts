@@ -13,6 +13,7 @@ import { HttpExceptionFilter } from './../src/common/filters/http-exception.filt
 import { NO_BRAND_SENTINEL_ID } from './../src/common/no-brand-sentinel';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 class FakeSmsService {
   sent: { phone: string; code: string; expiresAt: Date }[] = [];
@@ -445,7 +446,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
    * product/variant - for identity-lock tests. */
   async function setupConfirmedMatch(owner: string, vendorId: string) {
     const { canonicalVariantId } = await createCanonicalVariant();
-    const identifierValue = unique('gtin').slice(0, 20);
+    const identifierValue = validGtin();
     await prisma.canonicalProductVariant.update({
       where: { id: canonicalVariantId },
       data: { gtin: identifierValue },
@@ -996,7 +997,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
           `/api/v1/vendors/${vendorId}/offers/${offerId}/variants/${variantId}`,
         )
         .set('Authorization', `Bearer ${owner}`)
-        .send({ identifier_value: unique('gtin').slice(0, 20) });
+        .send({ identifier_value: validGtin() });
       expect(blocked.status).toBe(409);
       expect(blocked.body.error.code).toBe('CONFIRMED_MATCH_IDENTITY_LOCKED');
 
@@ -1151,7 +1152,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
           `/api/v1/vendors/${vendorId}/offers/${offerId}/variants/${variant.id}`,
         )
         .set('Authorization', `Bearer ${owner}`)
-        .send({ identifier_value: unique('gtin').slice(0, 20) });
+        .send({ identifier_value: validGtin() });
       expect(valueOnly.status).toBe(400);
       expect(valueOnly.body.error.code).toBe('INCOMPLETE_IDENTIFIER_PAIR');
     });
@@ -1159,7 +1160,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
     it('a PENDING proposal disappears (proposedCanonicalVariantId null, status NONE) once the identifier pair is cleared, in the same transaction', async () => {
       const { owner, vendorId } = await setupOwnerVendor();
       const { canonicalVariantId } = await createCanonicalVariant();
-      const identifierValue = unique('gtin').slice(0, 20);
+      const identifierValue = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin: identifierValue },
@@ -1195,7 +1196,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
     it('changing to a NEW identifier pair with no match still updates the proposal (never leaves a stale PENDING from before)', async () => {
       const { owner, vendorId } = await setupOwnerVendor();
       const { canonicalVariantId } = await createCanonicalVariant();
-      const firstIdentifier = unique('gtin').slice(0, 20);
+      const firstIdentifier = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin: firstIdentifier },
@@ -1208,7 +1209,7 @@ describe('Sprint 17 - owner catalog (pricing, PDR-036 templates, brand, media, i
       expect(variant.match_proposal_status).toBe('PENDING');
 
       // A new identifier value that matches nothing at all.
-      const noMatchIdentifier = unique('gtin').slice(0, 20);
+      const noMatchIdentifier = validGtin();
       const updated = await request(app.getHttpServer())
         .put(
           `/api/v1/vendors/${vendorId}/offers/${offerId}/variants/${variant.id}`,

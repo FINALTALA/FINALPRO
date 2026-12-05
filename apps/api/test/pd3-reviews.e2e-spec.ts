@@ -1604,7 +1604,8 @@ describe('PD-3 enriched reviews (e2e)', () => {
         [method](`/api/v1/platform/identity/offers/${offerId}/link`)
         .set('Authorization', `Bearer ${token}`)
         .set('Idempotency-Key', unique('identity'))
-        .send(body);
+        // batch 2: the admin links only with an inspection note
+        .send(method === 'post' ? { inspection_note: 'checked label and photos', ...body } : body);
     const orderItem = async (token: string, itemId: string) => {
       const res = await request(http())
         .get('/api/v1/customers/me/orders')

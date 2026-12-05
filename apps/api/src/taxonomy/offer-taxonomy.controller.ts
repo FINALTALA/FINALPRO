@@ -31,6 +31,7 @@ import { lockOffersWideForRestock } from '../checkout/stock-lock.util';
 import { bucketForStock } from '../common/availability.util';
 import { generateStoreInventoryBarcode } from '../common/barcode.util';
 import { MatchingService } from '../matching/matching.service';
+import { IdentityRecheckService } from '../matching/identity-recheck.service';
 import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import {
   priceKey,
@@ -66,6 +67,7 @@ export class OfferTaxonomyController {
     private readonly auditLog: AuditLogService,
     private readonly outbox: OutboxEventService,
     private readonly matching: MatchingService,
+    private readonly recheck: IdentityRecheckService,
   ) {}
 
   /** Locks the offer row and proves it belongs to this vendor. */
@@ -147,7 +149,8 @@ export class OfferTaxonomyController {
       await this.taxonomy.validateClassification(dto);
     const season = dto.season ?? null;
 
-    return this.prisma.$transaction(async (tx) => {
+    let recheckJobId: string | null = null;
+    const result = await this.prisma.$transaction(async (tx) => {
       const before = await this.lockOffer(tx, vendorId, offerId);
       const variants = await tx.offerVariant.findMany({
         where: { vendorOfferId: offerId },
@@ -224,8 +227,19 @@ export class OfferTaxonomyController {
         },
         tx,
       );
+      // Phase 5.2: the identity re-check is written WITH the change (no
+      // change without its re-check) and runs right after the commit; a
+      // failure is retried and stays visible (IdentityRecheckService).
+      recheckJobId = await this.recheck.enqueueRecheck(
+        tx,
+        offerId,
+        'a classification change',
+        req.correlationId,
+      );
       return this.classificationDto(updated);
     });
+    await this.recheck.runNow(recheckJobId!);
+    return result;
   }
 
   /**
@@ -387,6 +401,11 @@ export class OfferTaxonomyController {
     // looked up before the transaction, stored as a PENDING proposal the
     // owner confirms or rejects through the existing
     // .../variants/:variantId/match-confirmation endpoint.
+    // batch 2: an MPN is matched only inside the offer's brand
+    const brandOf = await this.prisma.vendorOffer.findUnique({
+      where: { id: offerId },
+      select: { brandId: true },
+    });
     const proposals = await Promise.all(
       items.map(async (i) =>
         i.src.identifier_type && i.src.identifier_value
@@ -394,6 +413,8 @@ export class OfferTaxonomyController {
               await this.matching.findExactMatch(
                 i.src.identifier_type,
                 i.src.identifier_value,
+                undefined,
+                brandOf?.brandId ?? null,
               )
             ).canonicalVariantId
           : null,
@@ -410,6 +431,7 @@ export class OfferTaxonomyController {
       matchProposalStatus: string;
     };
     let created: CreatedRow[];
+    let recheckJobId: string | null = null;
     try {
       created = await this.prisma.$transaction(async (tx) => {
         const offer = await this.lockOffer(tx, vendorId, offerId);
@@ -730,6 +752,19 @@ export class OfferTaxonomyController {
           },
           tx,
         );
+        // Phase 5.2: the identity re-check is written WITH the change (no
+        // change without its re-check) and runs right after the commit; a
+        // failure is retried and stays visible (IdentityRecheckService).
+        if (
+          items.some((i) => i.src.identifier_type && i.src.identifier_value)
+        ) {
+          recheckJobId = await this.recheck.enqueueRecheck(
+            tx,
+            offerId,
+            'new combination identifiers',
+            req.correlationId,
+          );
+        }
         return rows;
       });
     } catch (err) {
@@ -764,6 +799,7 @@ export class OfferTaxonomyController {
       throw err;
     }
 
+    if (recheckJobId) await this.recheck.runNow(recheckJobId);
     return {
       created: created.map((r) => ({
         variant_id: r.id,

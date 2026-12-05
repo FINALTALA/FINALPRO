@@ -57,6 +57,12 @@ export const SUSPENDED_DENY_ROUTES: readonly string[] = [
   'POST vendors/:vendorId/offers/:offerId/variants/:variantId/match-review/search',
   'POST vendors/:vendorId/offers/:offerId/variants/:variantId/match-review/candidates/:candidateId/decision',
   'POST vendors/:vendorId/canonical-products/:canonicalProductId/name-change-requests',
+  // Phase 5: identity links (b1) and the evidence gate's requests (b2) -
+  // catalogue identity, decided like match-confirmation.
+  'DELETE vendors/:vendorId/offers/:offerId/identity-link',
+  'DELETE vendors/:vendorId/offers/:offerId/variants/:variantId/identity-link',
+  'POST vendors/:vendorId/identity-requests/:requestId/reconfirm',
+  'POST vendors/:vendorId/identity-requests/:requestId/withdraw',
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/movements',
   // Sprint 18a.
   'POST vendors/:vendorId/branches/:branchId/stock/:offerVariantId/confirm-count',
@@ -211,6 +217,9 @@ export const SUSPENDED_ALLOW_ROUTES: readonly string[] = [
   'GET vendors/:vendorId/offers/:offerId/combinations',
   'GET vendors/:vendorId/offers/:offerId/variants/:variantId/match-review/candidates',
   'GET vendors/:vendorId/match-review/queue',
+  // Phase 5: reading the offer's identity and its waiting requests.
+  'GET vendors/:vendorId/offers/:offerId/identity',
+  'GET vendors/:vendorId/identity-requests',
   'GET vendors/:vendorId/canonical-products/:canonicalProductId/name-change-requests',
   'GET vendors/:vendorId/sections',
   // «مجموعات المتجر»: reads.

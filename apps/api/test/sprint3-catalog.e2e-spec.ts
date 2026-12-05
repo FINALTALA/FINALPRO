@@ -12,6 +12,7 @@ import { HttpExceptionFilter } from './../src/common/filters/http-exception.filt
 import { IdempotencyCompletionService } from './../src/common/idempotency/idempotency-completion.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 /** Test double for the OPEN-004 SMS fallback - captures codes instead of logging them. */
 class FakeSmsService {
@@ -425,7 +426,7 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
         .expect(201);
       expect(product.body.status).toBe('DRAFT');
 
-      const gtin = unique('gtin')
+      const gtin = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '0');
       const variant = await request(app.getHttpServer())
@@ -469,7 +470,7 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
         })
         .expect(201);
 
-      const gtin = unique('gtin')
+      const gtin = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '0');
       await request(app.getHttpServer())
@@ -1190,7 +1191,7 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
           confirm_despite_duplicate_warning: true,
         })
         .expect(201);
-      const gtin = unique('gtin')
+      const gtin = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '0');
       const canonicalVariant = await request(app.getHttpServer())
@@ -1287,7 +1288,7 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
           confirm_despite_duplicate_warning: true,
         })
         .expect(201);
-      const gtin = unique('gtin-reject')
+      const gtin = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '0');
       await request(app.getHttpServer())
@@ -1466,10 +1467,10 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
             .expect(201),
         ),
       );
-      const gtinA = unique('gtin-a')
+      const gtinA = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '0');
-      const gtinB = unique('gtin-b')
+      const gtinB = validGtin()
         .replace(/[^0-9]/g, '')
         .padEnd(12, '1');
       const [variantA, variantB] = await Promise.all([
@@ -1550,40 +1551,42 @@ describe('Sprint 3 - catalog, matching, vendor verification, subscription (e2e)'
           .send({ decision: 'confirm' }),
       ]);
 
-      const statuses = [resA.status, resB.status].sort();
-      // Whichever request's transaction wins the advisory-style
-      // VendorOffer row lock commits first; the other, evaluated
-      // strictly after under that same lock, sees the winner's already-
-      // committed canonicalProductId and correctly refuses the conflict
-      // (409 MATCH_CONFLICTS_WITH_OFFER) instead of forcing it through -
-      // exactly what would corrupt Part 3's tightened invariant if the
-      // offer's row weren't locked during this decision.
-      expect(statuses).toEqual([200, 409]);
-      const conflicted = resA.status === 409 ? resA : resB;
-      expect(conflicted.body.error.code).toBe('MATCH_CONFLICTS_WITH_OFFER');
-
+      // Phase 5.2 (b2, evidence gate): the offer carries the GTINs of TWO
+      // models, so each confirmation sees the other variant's GTIN as
+      // opposing evidence (GTIN_CONFLICT) - neither link is made, both
+      // wait for the platform admin. The invariant this test guards (an
+      // offer never linked to a product one of its own variants
+      // disagrees with) now holds before any lock race can matter.
+      expect([resA.status, resB.status]).toEqual([200, 200]);
+      for (const res of [resA, resB]) {
+        expect(res.body.identity_gate).toMatchObject({
+          outcome: 'PENDING_ADMIN',
+        });
+        expect(res.body.identity_gate.missing).toContain('OPPOSING_EVIDENCE');
+      }
       const finalOffer = await prisma.vendorOffer.findUniqueOrThrow({
         where: { id: offer.body.id },
       });
-      expect(finalOffer.canonicalProductId).not.toBeNull();
-      const winningVariantId =
-        resA.status === 200 ? variantA.body.id : variantB.body.id;
-      const winningProductId =
-        winningVariantId === variantA.body.id
-          ? productA.body.id
-          : productB.body.id;
-      expect(finalOffer.canonicalProductId).toBe(winningProductId);
-
-      // The conflicted proposal was never confirmed - it stays exactly
-      // as it was (PENDING), not silently forced or auto-rejected.
-      const losingVariant = await prisma.offerVariant.findUniqueOrThrow({
-        where: {
-          id:
-            resA.status === 409 ? variantOfferA.body.id : variantOfferB.body.id,
-        },
+      expect(finalOffer.canonicalProductId).toBeNull();
+      expect(finalOffer.identityTrust).toBeNull();
+      const offerVariants = await prisma.offerVariant.findMany({
+        where: { id: { in: [variantOfferA.body.id, variantOfferB.body.id] } },
       });
-      expect(losingVariant.matchProposalStatus).toBe('PENDING');
-      expect(losingVariant.canonicalVariantId).toBeNull();
+      expect(offerVariants.map((v) => v.canonicalVariantId)).toEqual([
+        null,
+        null,
+      ]);
+      // One open admin request per candidate model - the admin decides
+      // between the two; nothing is linked meanwhile.
+      const open = await prisma.identityVerificationRequest.findMany({
+        where: { vendorOfferId: offer.body.id, status: 'PENDING' },
+        select: { canonicalProductId: true },
+      });
+      expect(open.map((r) => r.canonicalProductId).sort()).toEqual(
+        [productA.body.id, productB.body.id].sort(),
+      );
+      void variantA;
+      void variantB;
     });
 
     it('when the idempotency-completion write fails right after a real offer creation, nothing is left half-done - the failed attempt creates no offer, and a same-key retry creates exactly one (Sprint 3 review round 3)', async () => {

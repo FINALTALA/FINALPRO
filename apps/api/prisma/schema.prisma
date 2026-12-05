@@ -144,6 +144,11 @@ model User {
   offerHoldCorrectionsSubmitted OfferPlatformHold[] @relation("OfferHoldCorrectionBy")
   offerHoldCorrectionsReturned  OfferPlatformHold[] @relation("OfferHoldCorrectionReturnedBy")
 
+  // VIA Phase 5 batch 2: identity evidence and verification requests.
+  identityEvidenceGiven     IdentityEvidence[]            @relation("IdentityEvidenceActor")
+  identityRequestsRequested IdentityVerificationRequest[] @relation("IdentityRequestRequestedBy")
+  identityRequestsDecided   IdentityVerificationRequest[] @relation("IdentityRequestDecidedBy")
+
   @@map("users")
 }
 
@@ -1703,6 +1708,8 @@ model CanonicalProduct {
   /// comparison sets.
   favorites               Favorite[]
   comparisonSetItems      ComparisonSetItem[]
+  identityEvidence        IdentityEvidence[]
+  identityRequests        IdentityVerificationRequest[]
 
   @@index([brandId])
   @@index([categoryId])
@@ -1792,6 +1799,7 @@ model CanonicalProductVariant {
 
   confirmedOfferVariants OfferVariant[]         @relation("ConfirmedMatch")
   proposedOfferVariants  OfferVariant[]         @relation("ProposedMatch")
+  identityEvidence       IdentityEvidence[]
   matchReviewCandidates  MatchReviewCandidate[]
 
   @@unique([canonicalProductId, mpn])
@@ -1860,6 +1868,12 @@ model VendorOffer {
   canonicalProduct   CanonicalProduct?         @relation(fields: [canonicalProductId], references: [id])
   /// Phase 5: raised by triggers on every model/variant link change (CAS).
   identityRevision   Int                       @default(0)
+  /// Phase 5 batch 2: how the model link was established. CORROBORATED =
+  /// the store's current confirmation + strong evidence; VERIFIED = the
+  /// platform admin with strong evidence. NULL while linked = a LEGACY
+  /// link made before the evidence gate (D-1: historical, to be
+  /// re-verified); always NULL when unlinked (DB check).
+  identityTrust      IdentityTrust?
   titleAr            String
   titleEn            String
   status             OfferStatus               @default(DRAFT)
@@ -1969,6 +1983,8 @@ model VendorOffer {
   /// shown to shoppers, never part of an edit draft.
   barcodes       OfferBarcode[]
   storeSaleItems StoreSaleItem[]
+  identityEvidence IdentityEvidence[]
+  identityRequests IdentityVerificationRequest[]
 
   @@unique([vendorId, id])
   @@index([vendorId])
@@ -2275,6 +2291,7 @@ model OfferVariant {
   availabilitySubscriptions VariantAvailabilitySubscription[]
   /// In-store sale lines of this colour x size (2026-11-20).
   storeSaleItems            StoreSaleItem[]
+  identityEvidence          IdentityEvidence[]
 
   @@unique([vendorId, sellerSku])
   @@unique([vendorId, storeInventoryBarcode])
@@ -5688,4 +5705,211 @@ model ContentIssue {
   @@unique([revisionId, sectionId, itemId, field])
   @@index([pageKey, resolvedAt])
   @@map("content_issues")
+}
+
+// ---------------------------------------------------------------------
+// VIA Phase 5 batch 2 (evidence gate). The link itself stays on
+// VendorOffer.canonicalProductId / OfferVariant.canonicalVariantId; these
+// tables hold the EVIDENCE for it and the REQUESTS awaiting the platform
+// admin - never a second copy of the link.
+// ---------------------------------------------------------------------
+
+enum IdentityTrust {
+  CORROBORATED
+  VERIFIED
+}
+
+/// Design 5.1 section 3.4 kinds (+ STORE_CODE: a store / in-store code,
+/// never a cross-store identifier).
+enum IdentityEvidenceKind {
+  GTIN_VALID_MATCH
+  GTIN_CHECKSUM_INVALID
+  GTIN_CONFLICT
+  BRAND_MPN_VARIANT
+  BRAND_MPN_MODEL
+  MPN_WITHOUT_BRAND
+  VIA_CODE
+  SUPPLIER_CODE_SCOPED
+  STORE_CODE
+  IMAGE_REUSE_PHASH
+  IMAGE_EMBEDDING_SIM
+  TEXT_SIM
+  ATTRIBUTE_CONTRADICTION
+  ENGINE_RANK
+  SELLER_CONFIRM
+  SELLER_CONFIRM_LEGACY
+  SELLER_RECONFIRM
+  SELLER_REJECT
+  SELLER_WITHDRAW
+  SECOND_SELLER_CONFIRM
+  REPORT
+  REVIEWER_RECOMMENDATION
+  ADMIN_INSPECTION
+  ADMIN_DECISION
+  INVALIDATION
+}
+
+enum IdentityEvidencePolarity {
+  SUPPORTS
+  OPPOSES
+  NEUTRAL
+}
+
+enum IdentityEvidenceStrength {
+  STRONG
+  MEDIUM
+  WEAK
+  NEUTRAL
+}
+
+enum IdentityEvidenceScope {
+  VARIANT
+  PRODUCT
+  NONE
+}
+
+/// Append-only (DB trigger refuses UPDATE / DELETE / TRUNCATE). A wrong
+/// row is neutralised by a NEW INVALIDATION row pointing at it.
+model IdentityEvidence {
+  id                    String                   @id @default(uuid())
+  vendorId              String
+  vendorOfferId         String
+  vendorOffer           VendorOffer              @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  offerVariantId        String?
+  offerVariant          OfferVariant?            @relation(fields: [offerVariantId], references: [id], onDelete: Restrict)
+  canonicalProductId    String?
+  canonicalProduct      CanonicalProduct?        @relation(fields: [canonicalProductId], references: [id], onDelete: Restrict)
+  canonicalVariantId    String?
+  canonicalVariant      CanonicalProductVariant? @relation(fields: [canonicalVariantId], references: [id], onDelete: Restrict)
+  kind                  IdentityEvidenceKind
+  polarity              IdentityEvidencePolarity
+  strength              IdentityEvidenceStrength
+  scope                 IdentityEvidenceScope
+  /// USER | SYSTEM | ENGINE
+  actorType             String
+  actorUserId           String?
+  actorUser             User?                    @relation("IdentityEvidenceActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  /// OWNER | PLATFORM_ADMIN | SYSTEM component name
+  actorRole             String?
+  /// Never another store's private code (sanitised before writing).
+  payload               Json                     @default("{}")
+  invalidatesEvidenceId String?                  @unique
+  invalidatesEvidence   IdentityEvidence?        @relation("IdentityEvidenceInvalidation", fields: [invalidatesEvidenceId], references: [id], onDelete: Restrict)
+  invalidatedBy         IdentityEvidence?        @relation("IdentityEvidenceInvalidation")
+  requestId             String?
+  request               IdentityVerificationRequest? @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  correlationId         String?
+  createdAt             DateTime                 @default(now())
+
+  @@index([vendorOfferId, canonicalProductId])
+  @@index([offerVariantId])
+  @@index([requestId])
+  @@map("identity_evidence")
+}
+
+enum IdentityRequestOrigin {
+  SELLER_EXACT_PROPOSAL
+  SELLER_REVIEW_CANDIDATE
+  LEGACY_LINK
+  SYSTEM_DISPUTE
+  ADMIN_DISPUTE
+  REPORT
+}
+
+enum IdentityRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  SUPERSEDED
+}
+
+/// A link that is wanted (or disputed) but not established: awaiting the
+/// platform admin. At most ONE pending request per (offer, product).
+model IdentityVerificationRequest {
+  id                  String                @id @default(uuid())
+  vendorId            String
+  vendorOfferId       String
+  vendorOffer         VendorOffer           @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  canonicalProductId  String
+  canonicalProduct    CanonicalProduct      @relation(fields: [canonicalProductId], references: [id], onDelete: Restrict)
+  /// [{ offer_variant_id, canonical_variant_id }] wanted as exact links.
+  variantLinks        Json                  @default("[]")
+  origin              IdentityRequestOrigin
+  status              IdentityRequestStatus @default(PENDING)
+  /// What the gate found missing: STRONG_EVIDENCE, OPPOSING_EVIDENCE,
+  /// CURRENT_SELLER_CONFIRMATION, ADMIN_DECISION.
+  missing             String[]              @default([])
+  /// Rejection memory: the evidence fingerprint at the time of decision.
+  evidenceFingerprint String?
+  /// The proposal / candidate / report / audit row this came from.
+  sourceRef           String?
+  requestedByUserId   String?
+  requestedBy         User?                 @relation("IdentityRequestRequestedBy", fields: [requestedByUserId], references: [id], onDelete: Restrict)
+  decidedByUserId     String?
+  decidedBy           User?                 @relation("IdentityRequestDecidedBy", fields: [decidedByUserId], references: [id], onDelete: Restrict)
+  decidedAt           DateTime?
+  decisionNote        String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+
+  evidence IdentityEvidence[]
+
+  @@index([status, createdAt])
+  @@index([vendorOfferId])
+  @@map("identity_verification_requests")
+}
+
+enum IdentityRecheckKind {
+  /// re-check a linked offer after its data changed
+  RECHECK
+  /// escalate a shopper's match report (evidence + admin request)
+  REPORT
+}
+
+enum IdentityRecheckStatus {
+  PENDING
+  PROCESSING
+  DONE
+  /// failed; retried automatically after a backoff (availableAt)
+  FAILED
+  /// gave up after the attempt ceiling - on the admin's job list
+  DEAD
+}
+
+/// Phase 5.2: identity work that must not be lost when it cannot run in
+/// the caller's own transaction (the identity lock order would invert).
+/// Written in the SAME transaction as the change / the report, run right
+/// after commit, retried with backoff until DONE; FAILED / DEAD are
+/// visible to the platform admin (GET platform/identity/recheck-jobs).
+/// No foreign keys on purpose: writing a job takes no lock on the offer.
+/// One waiting (PENDING) RECHECK per offer and one REPORT job per
+/// report - partial unique indexes in the migration.
+model IdentityRecheckJob {
+  id             String                @id @default(uuid())
+  kind           IdentityRecheckKind
+  vendorOfferId  String
+  offerVariantId String?
+  reportId       String?
+  reporterUserId String?
+  /// REPORT: the link as reported (model, exact link, offer identityRevision)
+  reportedCanonicalProductId String?
+  reportedCanonicalVariantId String?
+  reportedIdentityRevision   Int?
+  cause          String
+  correlationId  String
+  status         IdentityRecheckStatus @default(PENDING)
+  attemptCount   Int                   @default(0)
+  availableAt    DateTime              @default(now())
+  lockedAt       DateTime?
+  lockToken      String?
+  lastError      String?
+  outcome        String?
+  completedAt    DateTime?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @default(now())
+
+  @@index([status, availableAt])
+  @@index([vendorOfferId])
+  @@map("identity_recheck_jobs")
 }

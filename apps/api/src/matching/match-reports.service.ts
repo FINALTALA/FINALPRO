@@ -7,6 +7,12 @@ import {
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PrismaService } from '../prisma/prisma.service';
+import {
+  EscalationStatus,
+  escalationStatus,
+  IdentityRecheckService,
+  ReportedLink,
+} from './identity-recheck.service';
 
 function isUniqueViolation(err: unknown): boolean {
   return (
@@ -44,6 +50,7 @@ export class MatchReportsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly recheck: IdentityRecheckService,
   ) {}
 
   async report(
@@ -51,7 +58,12 @@ export class MatchReportsService {
     offerVariantId: string,
     note: string | undefined,
     correlationId: string,
-  ): Promise<{ id: string; candidate_id: string }> {
+  ): Promise<{
+    id: string;
+    candidate_id: string;
+    /** The escalation's ACTUAL state - see escalationStatus(). */
+    identity_escalation: EscalationStatus;
+  }> {
     // "Must be a real customer, not just any session" (review-round
     // instruction): every account created via register() or a
     // first-time staff-invite-accept also gets a CustomerProfile in the
@@ -94,8 +106,34 @@ export class MatchReportsService {
       });
     }
     const canonicalVariantId = variant.canonicalVariantId;
+    // the link as read before the transaction - compared in it, value by value
+    const seen = {
+      canonicalProductId: variant.vendorOffer.canonicalProductId,
+      identityRevision: variant.vendorOffer.identityRevision,
+    };
 
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
+      // Phase 5.2: the link being reported, as it is now - model, exact
+      // link and the offer's identityRevision read in ONE statement (one
+      // consistent snapshot). It must be EXACTLY the link read above
+      // (all three values - a same exact-variant id under another model,
+      // or the same link at another revision, is a different link); the
+      // job keeps it, so the escalation is about THIS link only. Any
+      // difference rolls back the whole transaction: no report, no
+      // candidate, no job for a state the shopper did not see.
+      const reported = await this.reportedLink(tx, offerVariantId);
+      if (
+        !reported ||
+        reported.canonicalVariantId !== canonicalVariantId ||
+        reported.canonicalProductId !== seen.canonicalProductId ||
+        reported.identityRevision !== seen.identityRevision
+      ) {
+        throw new ConflictException({
+          code: 'OFFER_MATCH_CHANGED',
+          message:
+            'This match changed while it was being reported - reload and report again if it is still wrong',
+        });
+      }
       const existing = await tx.matchReviewCandidate.findUnique({
         where: {
           offerVariantId_canonicalVariantId: {
@@ -137,8 +175,53 @@ export class MatchReportsService {
         note,
         correlationId,
       );
-      return { id: reportId, candidate_id: candidateId };
+      // Phase 5.2: the report is also identity EVIDENCE and puts the link
+      // on the platform admin's list. That escalation is written HERE, in
+      // the report's own transaction (no report without it), and runs right
+      // after the commit - it cannot run inside this transaction: the
+      // report path holds the candidate, the identity work locks the model
+      // first. One job per report: a repeated report is idempotent.
+      const jobId = await this.recheck.enqueueReport(tx, {
+        offerId: variant.vendorOfferId,
+        offerVariantId,
+        reportId,
+        reporterUserId: userId,
+        reported,
+        correlationId,
+      });
+      return { id: reportId, candidate_id: candidateId, jobId };
     });
+
+    const run = await this.recheck.runNow(result.jobId);
+    return {
+      id: result.id,
+      candidate_id: result.candidate_id,
+      identity_escalation: escalationStatus(run),
+    };
+  }
+
+  private async reportedLink(
+    tx: Prisma.TransactionClient,
+    offerVariantId: string,
+  ): Promise<ReportedLink | null> {
+    const rows = await tx.$queryRaw<
+      {
+        canonicalVariantId: string | null;
+        canonicalProductId: string | null;
+        identityRevision: number;
+      }[]
+    >`
+      SELECT ov."canonicalVariantId", vo."canonicalProductId", vo."identityRevision"
+      FROM offer_variants ov
+      JOIN vendor_offers vo ON vo.id = ov."vendorOfferId"
+      WHERE ov.id = ${offerVariantId}`;
+    const r = rows[0];
+    if (!r?.canonicalVariantId || !r.canonicalProductId) return null;
+    return {
+      canonicalProductId: r.canonicalProductId,
+      canonicalVariantId: r.canonicalVariantId,
+      identityRevision: Number(r.identityRevision),
+    };
   }
 
   /**

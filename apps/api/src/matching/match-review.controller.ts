@@ -40,6 +40,7 @@ import { MatchReviewDecisionDto } from './dto/match-review-decision.dto';
 import { RequestNameChangeDto } from './dto/request-name-change.dto';
 import { MatchingService } from './matching.service';
 import { OfferIdentityService } from './offer-identity.service';
+import { GateOutcome, IdentityGateService } from './identity-gate.service';
 
 const isFiniteNumberLike = (v: unknown): boolean =>
   typeof v === 'number' && Number.isFinite(v);
@@ -194,6 +195,7 @@ export class MatchReviewController {
     private readonly idempotencyCompletion: IdempotencyCompletionService,
     private readonly outbox: OutboxEventService,
     private readonly identity: OfferIdentityService,
+    private readonly gate: IdentityGateService,
   ) {}
 
   private async requireVariant(
@@ -335,6 +337,7 @@ export class MatchReviewController {
       }
 
       let updated;
+      let gateOutcome: GateOutcome | null = null;
       if (dto.decision === 'reject') {
         updated = await tx.matchReviewCandidate.update({
           where: { id: candidateId },
@@ -360,7 +363,11 @@ export class MatchReviewController {
         }
 
         // Phase 5: the link is written only by OfferIdentityService.
-        await this.identity.link(tx, {
+        // Batch 2 (evidence gate): approving a similarity candidate is the
+        // store's confirmation - EVIDENCE, not a link. Linked now only
+        // with strong evidence (a valid GTIN / brand MPN of that model)
+        // and nothing against it; otherwise it waits for the admin.
+        gateOutcome = await this.gate.sellerConfirm(tx, {
           offerId,
           canonicalProductId: canonicalVariant.canonicalProductId,
           variantLinks: [
@@ -370,12 +377,8 @@ export class MatchReviewController {
             },
           ],
           actor: { userId: user.id, role: 'OWNER', vendorId },
-          source: 'SELLER_APPROVED_REVIEW_CANDIDATE',
-          evidence: {
-            candidate_id: candidate.id,
-            candidate_source: candidate.source,
-            score: candidate.score,
-          },
+          origin: 'SELLER_REVIEW_CANDIDATE',
+          sourceRef: candidate.id,
           correlationId: req.correlationId,
         });
         updated = await tx.matchReviewCandidate.update({
@@ -395,14 +398,15 @@ export class MatchReviewController {
 
         // Sprint 7 (RB-MATCH-003): same first-confirmer/adoption rule
         // as the exact-match flow - see CanonicalNamingService.
-        await this.canonicalNaming.applyOnConfirm(
-          tx,
-          canonicalVariant.canonicalProductId,
-          offerId,
-          user.id,
-          req.correlationId,
-        );
-
+        if (gateOutcome.outcome === 'LINKED') {
+          await this.canonicalNaming.applyOnConfirm(
+            tx,
+            canonicalVariant.canonicalProductId,
+            offerId,
+            user.id,
+            req.correlationId,
+          );
+        }
       }
 
       await this.auditLog.record(
@@ -420,7 +424,10 @@ export class MatchReviewController {
         tx,
       );
 
-      const responseBody = candidateDto(updated);
+      const responseBody = {
+        ...candidateDto(updated),
+        ...(gateOutcome ? { identity_gate: gateOutcome } : {}),
+      };
       await this.idempotencyCompletion.complete(
         tx,
         req.idempotencyClaimId,

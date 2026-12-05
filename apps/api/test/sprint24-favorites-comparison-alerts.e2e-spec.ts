@@ -18,6 +18,7 @@ import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
 import { sweepUntil } from './helpers/sweep-until';
 import { readyAfterStartPreparation } from './helpers/prep-ready-fixture';
+import { validGtin } from './helpers/valid-gtin';
 
 type Res = { status: number; body: any };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -383,7 +384,7 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
       ownerToken,
       vendorId,
       canonicalVariantId,
-      unique('gtin'),
+      validGtin(),
       basePrice,
     );
     await addStock(ownerToken, vendorId, branchId, offerVariantId, quantity);
@@ -2396,7 +2397,7 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
         owner2,
         vendor2,
         eligible.canonicalVariantId,
-        unique('gtin2'),
+        validGtin(),
         90,
       );
 
@@ -2453,7 +2454,7 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
         owner2,
         vendor2,
         eligible.canonicalVariantId,
-        unique('gtin3'),
+        validGtin(),
         90,
       );
       await drainOutbox();
@@ -2558,7 +2559,7 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
           owner,
           vendorId,
           canonicalVariantId,
-          unique('gtin'),
+          validGtin(),
           100,
         );
       await addStock(owner, vendorId, branchId, variant1, 5);
@@ -2569,7 +2570,7 @@ describe('Sprint 24 - favorites, saved comparison sets, cross-comparison, alerts
           owner2,
           vendor2,
           canonicalVariantId,
-          unique('gtin'),
+          validGtin(),
           80,
         );
       await addStock(owner2, vendor2, branch2, variant2, 5);

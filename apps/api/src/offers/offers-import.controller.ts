@@ -37,6 +37,7 @@ import {
   NO_BRAND_SENTINEL_ID,
 } from '../common/no-brand-sentinel';
 import { MatchingService } from '../matching/matching.service';
+import { IdentityRecheckService } from '../matching/identity-recheck.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
 import { computeEffectivePrice } from './pricing/effective-price.util';
@@ -108,6 +109,7 @@ export class OffersImportController {
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
     private readonly matching: MatchingService,
+    private readonly recheck: IdentityRecheckService,
     private readonly subscriptionGate: SubscriptionGateService,
   ) {}
 
@@ -451,6 +453,7 @@ export class OffersImportController {
       .map((r) => existingBySku.get(r.sellerSku))
       .find((v) => v)?.vendorOfferId;
 
+    let recheckJobId: string | null = null;
     try {
       await this.prisma.$transaction(async (tx) => {
         let offerId = reuseOfferId;
@@ -685,6 +688,22 @@ export class OffersImportController {
           }
         }
 
+        // Phase 5.2: the identity re-check is written WITH the change (no
+        // change without its re-check) and runs right after the commit; a
+        // failure is retried and stays visible (IdentityRecheckService).
+        if (rowsToCreate.some((r) => r.identifierType && r.identifierValue)) {
+          recheckJobId = await this.recheck.enqueueRecheck(
+            tx,
+            offerId,
+            'an import',
+            req.correlationId,
+          );
+        }
+        // batch 2: an MPN is matched only inside the offer's brand
+        const brandOf = await tx.vendorOffer.findUnique({
+          where: { id: offerId },
+          select: { brandId: true },
+        });
         for (const row of rowsToCreate) {
           let proposedCanonicalVariantId: string | null = null;
           if (row.identifierType && row.identifierValue) {
@@ -692,6 +711,7 @@ export class OffersImportController {
               row.identifierType,
               row.identifierValue,
               tx,
+              brandOf?.brandId ?? null,
             );
             proposedCanonicalVariantId = match.canonicalVariantId;
           }
@@ -785,6 +805,8 @@ export class OffersImportController {
         });
       }
     }
+    // (a rolled-back import leaves no job: runNow answers null)
+    if (recheckJobId) await this.recheck.runNow(recheckJobId);
   }
 }
 

@@ -2,6 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { OfferIdentifierType, Prisma } from '../../generated/prisma/client';
 import { optionalName } from '../common/text/optional-name';
 import { PrismaService } from '../prisma/prisma.service';
+import { brandMpnRows } from './identity-evidence.service';
+import {
+  classifyGlobalIdentifier,
+  GlobalIdentifierType,
+  normalizeMpn,
+  realBrandId,
+} from './identity-gate';
 
 export interface MatchCandidateResult {
   canonicalVariantId: string | null;
@@ -54,39 +61,55 @@ export function offerMatchingText(
 export class MatchingService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * Phase 5 batch 2 (evidence gate):
+   *  - a GTIN/EAN/UPC/ISBN is proposed only when its check digit is right
+   *    and it is not a GS1 restricted-circulation (in-store) code - a
+   *    store's own code never links two stores;
+   *  - an MPN is proposed only INSIDE the offer's brand (`brandId`); no
+   *    brand, no MPN proposal;
+   *  - merged variants and MERGED / ARCHIVED models are never proposed.
+   */
   async findExactMatch(
     identifierType: OfferIdentifierType,
     identifierValue: string,
     tx?: Prisma.TransactionClient,
+    brandId?: string | null,
   ): Promise<MatchCandidateResult> {
-    const client = tx ?? this.prisma;
+    const client = (tx ?? this.prisma) as Prisma.TransactionClient;
+    const none = { canonicalVariantId: null, canonicalProductId: null };
 
     if (identifierType === OfferIdentifierType.MPN) {
-      const candidates = await client.canonicalProductVariant.findMany({
-        where: { mpn: identifierValue },
-        select: { id: true, canonicalProductId: true },
-        take: 2,
-      });
-      if (candidates.length !== 1) {
-        return { canonicalVariantId: null, canonicalProductId: null };
-      }
+      const mpn = normalizeMpn(identifierValue);
+      const brand = realBrandId(brandId); // "No brand" = no brand
+      if (!brand || !mpn) return none;
+      const candidates = await brandMpnRows(client, brand, [mpn]);
+      if (candidates.length !== 1) return none;
       return {
         canonicalVariantId: candidates[0].id,
-        canonicalProductId: candidates[0].canonicalProductId,
+        canonicalProductId: candidates[0].canonical_product_id,
       };
     }
 
+    const cls = classifyGlobalIdentifier(
+      identifierType as GlobalIdentifierType,
+      identifierValue,
+    );
+    if (cls.kind !== 'GLOBAL') return none;
     // GTIN/EAN/UPC/ISBN share the globally-unique gtin lookup.
-    const variant = await client.canonicalProductVariant.findUnique({
-      where: { gtin: identifierValue },
+    const variants = await client.canonicalProductVariant.findMany({
+      where: {
+        gtin: { in: cls.lookup },
+        mergedIntoVariantId: null,
+        canonicalProduct: { status: { notIn: ['MERGED', 'ARCHIVED'] } },
+      },
       select: { id: true, canonicalProductId: true },
+      take: 2,
     });
-    if (!variant) {
-      return { canonicalVariantId: null, canonicalProductId: null };
-    }
+    if (variants.length !== 1) return none;
     return {
-      canonicalVariantId: variant.id,
-      canonicalProductId: variant.canonicalProductId,
+      canonicalVariantId: variants[0].id,
+      canonicalProductId: variants[0].canonicalProductId,
     };
   }
 

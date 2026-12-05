@@ -12,6 +12,7 @@ import { PrismaService } from './../src/prisma/prisma.service';
 import { generateVendorSlug } from './../src/common/slug.util';
 import { randomUUID } from 'crypto';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 class FakeSmsService {
   sent: { phone: string; code: string; expiresAt: Date }[] = [];
@@ -329,7 +330,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const admin = await signupWithPlatformRole('PLATFORM_ADMIN');
       const { canonicalProductId, variantId: canonicalVariantId } =
         await createCanonicalVariant(admin, 'Samsung', 'Galaxy S24');
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -360,7 +361,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
         'Apple',
         'iPhone 15',
       );
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -399,7 +400,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const admin = await signupWithPlatformRole('PLATFORM_ADMIN');
       const { canonicalProductId, variantId: canonicalVariantId } =
         await createCanonicalVariant(admin, 'Dell', 'XPS 13');
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -503,7 +504,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const admin = await signupWithPlatformRole('PLATFORM_ADMIN');
       const { canonicalProductId, variantId: canonicalVariantId } =
         await createCanonicalVariant(admin, 'Sony', 'WH-1000XM5');
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -610,7 +611,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const admin = await signupWithPlatformRole('PLATFORM_ADMIN');
       const { canonicalProductId, variantId: canonicalVariantId } =
         await createCanonicalVariant(admin, 'HP', 'Spectre');
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -647,7 +648,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const admin = await signupWithPlatformRole('PLATFORM_ADMIN');
       const { canonicalProductId, variantId: canonicalVariantId } =
         await createCanonicalVariant(admin, 'Bose', 'QC45');
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       await prisma.canonicalProductVariant.update({
         where: { id: canonicalVariantId },
         data: { gtin },
@@ -810,7 +811,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const sharedGtin = unique('gtin').slice(0, 20);
+      const sharedGtin = validGtin();
       const skuRed = unique('sku');
       const skuBlue = unique('sku');
       const brand = await seedResolvableBrand('Acme');
@@ -837,7 +838,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const sharedGtin = unique('gtin').slice(0, 20);
+      const sharedGtin = validGtin();
       const brandOne = await seedResolvableBrand('BrandOne');
       const brandTwo = await seedResolvableBrand('BrandTwo');
       const csv = [
@@ -870,7 +871,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const sharedGtin = unique('gtin').slice(0, 20);
+      const sharedGtin = validGtin();
       const skuRed = unique('sku');
       const brand = await seedResolvableBrand('Acme');
       const firstCsv = [
@@ -959,7 +960,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const sharedGtin = unique('gtin').slice(0, 20);
+      const sharedGtin = validGtin();
       const nike = await seedResolvableBrand('Nike');
       const adidas = await seedResolvableBrand('Adidas');
       const firstCsv = [
@@ -1018,7 +1019,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       const legacyOffer = await prisma.vendorOffer.create({
         data: { vendorId, titleAr: 'قديم', titleEn: 'Legacy' },
       });
@@ -1071,7 +1072,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       const legacyOfferA = await prisma.vendorOffer.create({
         data: { vendorId, titleAr: 'أ', titleEn: 'A' },
       });
@@ -1152,7 +1153,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
 
       await expect(
         prisma.$executeRaw`INSERT INTO import_identifier_records (id, "vendorId", "identifierType", "identifierValue", "vendorOfferId", "updatedAt")
-          VALUES (${randomUUID()}, ${vendorAId}, 'GTIN', ${unique('gtin')}, ${offerB.id}, now())`,
+          VALUES (${randomUUID()}, ${vendorAId}, 'GTIN', ${validGtin()}, ${offerB.id}, now())`,
       ).rejects.toThrow();
     });
 
@@ -1166,7 +1167,7 @@ describe('Sprint 7 - canonical naming, CSV/XLSX import, public storefront (e2e)'
       const { vendorId } = await createVendorWithTwoBranches(owner);
       await activateVendorSubscription(owner, vendorId);
 
-      const sharedGtin = unique('gtin').slice(0, 20);
+      const sharedGtin = validGtin();
       const csvA = [
         'title_ar,title_en,seller_sku,base_price,identifier_type,identifier_value',
         `أ,A,${unique('sku')},20,GTIN,${sharedGtin}`,

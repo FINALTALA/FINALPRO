@@ -40,6 +40,11 @@ import { enqueueFavoriteNotification } from '../favorites/favorite-alerts.util';
 import { CanonicalNamingService } from '../matching/canonical-naming.service';
 import { MatchingService } from '../matching/matching.service';
 import { OfferIdentityService } from '../matching/offer-identity.service';
+import {
+  GateOutcome,
+  IdentityGateService,
+} from '../matching/identity-gate.service';
+import { IdentityRecheckService } from '../matching/identity-recheck.service';
 import { OutboxEventService } from '../outbox/outbox-event.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SubscriptionGateService } from '../subscriptions/subscription-gate.service';
@@ -120,6 +125,8 @@ export class VendorOffersController {
     private readonly taxonomy: TaxonomyService,
     private readonly offerPublish: OfferPublishService,
     private readonly identity: OfferIdentityService,
+    private readonly gate: IdentityGateService,
+    private readonly recheck: IdentityRecheckService,
   ) {}
 
   // Sprint 19 follower notifications: one implementation, in the shared
@@ -872,14 +879,18 @@ export class VendorOffersController {
       canonicalVariantId: null,
     };
     if (dto.identifier_type && dto.identifier_value) {
+      // batch 2: an MPN is matched only inside the offer's brand
       const match = await this.matching.findExactMatch(
         dto.identifier_type,
         dto.identifier_value,
+        undefined,
+        offer.brandId,
       );
       proposed = { canonicalVariantId: match.canonicalVariantId };
     }
 
     let variant;
+    let recheckJobId: string | null = null;
     try {
       variant = await this.prisma.$transaction(async (tx) => {
         // Sprint 5 (RB-INV-001): the id is generated up front so a
@@ -949,6 +960,17 @@ export class VendorOffersController {
           tx,
         );
 
+        // Phase 5.2: the identity re-check is written WITH the change (no
+        // change without its re-check) and runs right after the commit; a
+        // failure is retried and stays visible (IdentityRecheckService).
+        if (dto.identifier_type && dto.identifier_value) {
+          recheckJobId = await this.recheck.enqueueRecheck(
+            tx,
+            offerId,
+            'a new variant identifier',
+            req.correlationId,
+          );
+        }
         const body = this.variantToDto(created);
         await this.idempotencyCompletion.complete(
           tx,
@@ -995,6 +1017,7 @@ export class VendorOffersController {
       throw err;
     }
 
+    if (recheckJobId) await this.recheck.runNow(recheckJobId);
     return variant;
   }
 
@@ -1139,7 +1162,8 @@ export class VendorOffersController {
       });
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    let recheckJobId: string | null = null;
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM offer_variants WHERE id = ${variantId} FOR UPDATE`;
       const variant = await tx.offerVariant.findUnique({
         where: { id: variantId },
@@ -1403,10 +1427,15 @@ export class VendorOffersController {
         updated.matchProposalStatus !== 'CONFIRMED'
       ) {
         if (nextIdentifierType && nextIdentifierValue) {
+          const brandOf = await tx.vendorOffer.findUnique({
+            where: { id: offerId },
+            select: { brandId: true },
+          });
           const match = await this.matching.findExactMatch(
             nextIdentifierType,
             nextIdentifierValue,
             tx,
+            brandOf?.brandId ?? null,
           );
           await tx.offerVariant.update({
             where: { id: variantId },
@@ -1442,8 +1471,21 @@ export class VendorOffersController {
       const finalVariant = await tx.offerVariant.findUniqueOrThrow({
         where: { id: variantId },
       });
+      // Phase 5.2: the identity re-check is written WITH the change (no
+      // change without its re-check) and runs right after the commit; a
+      // failure is retried and stays visible (IdentityRecheckService).
+      if (touchesIdentifier) {
+        recheckJobId = await this.recheck.enqueueRecheck(
+          tx,
+          offerId,
+          'a variant identifier change',
+          req.correlationId,
+        );
+      }
       return this.variantToDto(finalVariant);
     });
+    if (recheckJobId) await this.recheck.runNow(recheckJobId);
+    return result;
   }
 
   // Sprint 17 (FR-PRICE-002): read-only price history for one variant.
@@ -1579,6 +1621,7 @@ export class VendorOffersController {
       }
 
       let updated;
+      let gateOutcome: GateOutcome | null = null;
       if (dto.decision === 'reject') {
         updated = await tx.offerVariant.update({
           where: { id: variantId },
@@ -1605,11 +1648,16 @@ export class VendorOffersController {
         // OfferIdentityService - same locks, audit, revision and favourite
         // notification (once per offer joining a model) as every other
         // identity change.
+        //
+        // Batch 2 (evidence gate): the store's confirmation is EVIDENCE.
+        // The link is made now only with strong evidence and nothing
+        // against it; otherwise it waits for the platform admin as an
+        // identity verification request (identity_gate in the response).
         await tx.offerVariant.update({
           where: { id: variantId },
           data: { matchProposalStatus: 'CONFIRMED' },
         });
-        await this.identity.link(tx, {
+        gateOutcome = await this.gate.sellerConfirm(tx, {
           offerId,
           canonicalProductId: proposedVariant.canonicalProductId,
           variantLinks: [
@@ -1619,11 +1667,8 @@ export class VendorOffersController {
             },
           ],
           actor: { userId: user.id, role: 'OWNER', vendorId },
-          source: 'SELLER_CONFIRMED_EXACT_PROPOSAL',
-          evidence: {
-            identifier_type: variant.identifierType,
-            proposed_canonical_variant_id: variant.proposedCanonicalVariantId,
-          },
+          origin: 'SELLER_EXACT_PROPOSAL',
+          sourceRef: variantId,
           correlationId: req.correlationId,
         });
         updated = await tx.offerVariant.findUniqueOrThrow({
@@ -1635,15 +1680,17 @@ export class VendorOffersController {
         // Safe to call unconditionally here (not just when
         // !freshOffer.canonicalProductId) - a second variant of the
         // *same* already-matched offer being confirmed just re-applies
-        // the same already-adopted name, a no-op.
-        await this.canonicalNaming.applyOnConfirm(
-          tx,
-          proposedVariant.canonicalProductId,
-          offerId,
-          user.id,
-          req.correlationId,
-        );
-
+        // the same already-adopted name, a no-op. Batch 2: only once the
+        // offer is actually linked.
+        if (gateOutcome.outcome === 'LINKED') {
+          await this.canonicalNaming.applyOnConfirm(
+            tx,
+            proposedVariant.canonicalProductId,
+            offerId,
+            user.id,
+            req.correlationId,
+          );
+        }
       }
 
       await this.auditLog.record(
@@ -1662,7 +1709,10 @@ export class VendorOffersController {
         tx,
       );
 
-      const body = this.variantToDto(updated);
+      const body = {
+        ...this.variantToDto(updated),
+        ...(gateOutcome ? { identity_gate: gateOutcome } : {}),
+      };
       await this.idempotencyCompletion.complete(
         tx,
         req.idempotencyClaimId,

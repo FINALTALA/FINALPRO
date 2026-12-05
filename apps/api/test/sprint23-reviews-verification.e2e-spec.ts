@@ -9,6 +9,7 @@ import { HttpExceptionFilter } from './../src/common/filters/http-exception.filt
 import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
 import { readyAfterStartPreparation } from './helpers/prep-ready-fixture';
+import { validGtin } from './helpers/valid-gtin';
 
 type Res = { status: number; body: any };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -181,7 +182,7 @@ describe('Sprint 23 - reviews and the verification badge (e2e)', () => {
       data: {
         canonicalProductId: product.id,
         structuralAttributes: {},
-        gtin: unique('gtin'),
+        gtin: validGtin(),
         platformProductBarcode: unique('PPB'),
       },
     });

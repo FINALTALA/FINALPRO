@@ -11,6 +11,7 @@ import { SmsService } from './../src/auth/sms.service';
 import { HttpExceptionFilter } from './../src/common/filters/http-exception.filter';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,7 +44,8 @@ function unique(label: string): string {
 let gtinCounter = 0;
 function uniqueGtin(): string {
   gtinCounter += 1;
-  return `GTIN${String(gtinCounter).padStart(14, '0')}`;
+  // batch 2: a real (checksum-valid, non in-store) GTIN - see helpers/valid-gtin
+  return validGtin();
 }
 
 describe('Sprint 17b - platform catalog administration (e2e)', () => {
@@ -903,13 +905,24 @@ describe('Sprint 17b - platform catalog administration (e2e)', () => {
       const candidate = await prisma.matchReviewCandidate.findFirstOrThrow({
         where: { offerVariantId: variantId, canonicalVariantId: variant.id },
       });
-      await request(app.getHttpServer())
+      const decideRes = await request(app.getHttpServer())
         .post(
           `/api/v1/vendors/${vendorId}/offers/${offerId}/variants/${variantId}/match-review/candidates/${candidate.id}/decision`,
         )
         .set('Authorization', `Bearer ${owner}`)
         .set('Idempotency-Key', unique('decide'))
         .send({ decision: 'approve' })
+        .expect(200);
+      // Phase 5.2 (b2): a text-similarity candidate has no strong evidence -
+      // the store's approval waits for the admin, who inspects and approves.
+      expect(decideRes.body.identity_gate.outcome).toBe('PENDING_ADMIN');
+      await request(app.getHttpServer())
+        .post(
+          `/api/v1/platform/identity/requests/${decideRes.body.identity_gate.request_id}/approve`,
+        )
+        .set('Authorization', `Bearer ${admin}`)
+        .set('Idempotency-Key', unique('approve'))
+        .send({ inspection_note: 'same model - checked photos and specs' })
         .expect(200);
 
       const customer = await createCustomer();

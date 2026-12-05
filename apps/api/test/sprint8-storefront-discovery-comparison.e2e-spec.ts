@@ -11,6 +11,7 @@ import { HttpExceptionFilter } from './../src/common/filters/http-exception.filt
 import { PrismaService } from './../src/prisma/prisma.service';
 import { NO_BRAND_SENTINEL_ID } from './../src/common/no-brand-sentinel';
 import { createUniquePhone } from './helpers/e2e-phone-lanes';
+import { validGtin } from './helpers/valid-gtin';
 
 class FakeSmsService {
   sent: { phone: string; code: string; expiresAt: Date }[] = [];
@@ -481,7 +482,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
       ownerToken ?? (await signup(await uniquePhone(), 'a-strong-password'));
     const { vendorId, branchAId } = await createVendorWithTwoBranches(owner);
     await activateVendorSubscription(owner, vendorId);
-    const gtin = unique('gtin').slice(0, 20);
+    const gtin = validGtin();
     const { offerId, variantId } = await createConfirmedOffer(
       owner,
       vendorId,
@@ -1355,7 +1356,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
         const { vendorId, branchAId } =
           await createVendorWithTwoBranches(owner);
         await activateVendorSubscription(owner, vendorId);
-        const gtin = unique('gtin').slice(0, 20);
+        const gtin = validGtin();
         const { offerId, variantId } = await createConfirmedOffer(
           owner,
           vendorId,
@@ -1405,7 +1406,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
           soldOutOwner,
           soldOutVendorId,
           canonicalVariantId,
-          unique('gtin').slice(0, 20),
+          validGtin(),
           50,
         );
       await addStock(
@@ -1434,7 +1435,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
         availableOwner,
         availableVendorId,
         canonicalVariantId,
-        unique('gtin').slice(0, 20),
+        validGtin(),
         80,
       );
       await addStock(
@@ -1489,7 +1490,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
       const { vendorId: proposerVendorId } =
         await createVendorWithTwoBranches(proposer);
       await activateVendorSubscription(proposer, proposerVendorId);
-      const gtin = unique('gtin').slice(0, 20);
+      const gtin = validGtin();
       // Create the canonical variant's own gtin so the exact-match
       // proposal fires, but never confirm it.
       await prisma.canonicalProductVariant.update({
@@ -1597,7 +1598,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
           owner,
           vendorId,
           canonicalVariantId,
-          unique('gtin').slice(0, 20),
+          validGtin(),
           price,
         );
         await addStock(owner, vendorId, branchAId, variantId, 10);
@@ -1640,7 +1641,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
           redOwner,
           redVendorId,
           redVariantId,
-          unique('gtin').slice(0, 20),
+          validGtin(),
           100,
         );
       await addStock(redOwner, redVendorId, redBranchId, redOfferVariantId, 10);
@@ -1656,7 +1657,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
           blueOwner,
           blueVendorId,
           blueVariantId,
-          unique('gtin').slice(0, 20),
+          validGtin(),
           120,
         );
       await addStock(
@@ -1706,7 +1707,7 @@ describe('Sprint 8 - store sections, public discovery, comparison (e2e)', () => 
           owner,
           vendorId,
           canonicalVariantId,
-          unique('gtin').slice(0, 20),
+          validGtin(),
           100,
         );
         if (b.qty > 0) {

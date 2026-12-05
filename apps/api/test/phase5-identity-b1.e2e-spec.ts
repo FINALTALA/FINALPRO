@@ -5,6 +5,7 @@ import { AppModule } from './../src/app.module';
 import { HttpExceptionFilter } from './../src/common/filters/http-exception.filter';
 import { CanonicalProductMergeService } from './../src/matching/canonical-product-merge.service';
 import { OfferIdentityService } from './../src/matching/offer-identity.service';
+import { IdentityEvidenceService } from './../src/matching/identity-evidence.service';
 import { OutboxRelayService } from './../src/outbox/outbox-relay.service';
 import { PrismaService } from './../src/prisma/prisma.service';
 import { tb26Fixtures } from './helpers/tb26-fixtures';
@@ -20,6 +21,7 @@ describe('Phase 5 batch 1 - offer identity and standalone offers (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let identity: OfferIdentityService;
+  let evidence: IdentityEvidenceService;
   const f = tb26Fixtures(() => app);
   const correlationId = 'phase5-b1';
 
@@ -45,6 +47,7 @@ describe('Phase 5 batch 1 - offer identity and standalone offers (e2e)', () => {
     await app.init();
     prisma = app.get(PrismaService);
     identity = app.get(OfferIdentityService);
+    evidence = app.get(IdentityEvidenceService);
     app.get(OutboxRelayService).onModuleDestroy();
   });
   afterAll(async () => {
@@ -130,18 +133,46 @@ describe('Phase 5 batch 1 - offer identity and standalone offers (e2e)', () => {
       }[];
     };
 
+  /** Batch 2: since the evidence gate, a link needs evidence in force -
+   * these batch-1 tests stand in for the admin's inspection (model +
+   * each exact pair) before linking VERIFIED. */
+  type Tx = Parameters<Parameters<PrismaService['$transaction']>[0]>[0];
+  const inspect = async (
+    tx: Tx,
+    offerId: string,
+    canonicalProductId: string,
+    variantLinks: { offerVariantId: string; canonicalVariantId: string }[],
+  ) => {
+    // the real callers lock first (product -> offer), then write evidence:
+    // an evidence row takes a key-share lock on the offer (FK), so writing
+    // it before the lock could deadlock two concurrent links
+    await tx.$queryRaw`SELECT id FROM canonical_products WHERE id = ${canonicalProductId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT id FROM vendor_offers WHERE id = ${offerId} FOR UPDATE`;
+    const admin = { type: 'SYSTEM' as const, userId: null, role: 'TEST_ADMIN_INSPECTION' };
+    await evidence.record(tx, { vendorOfferId: offerId, canonicalProductId, kind: 'ADMIN_INSPECTION', polarity: 'SUPPORTS', strength: 'STRONG', scope: 'PRODUCT' }, admin, correlationId);
+    for (const l of variantLinks) {
+      await evidence.record(
+        tx,
+        { vendorOfferId: offerId, canonicalProductId, kind: 'ADMIN_INSPECTION', polarity: 'SUPPORTS', strength: 'STRONG', scope: 'VARIANT', offerVariantId: l.offerVariantId, canonicalVariantId: l.canonicalVariantId },
+        admin,
+        correlationId,
+      );
+    }
+  };
   const link = (offerId: string, canonicalProductId: string, variantLinks: { offerVariantId: string; canonicalVariantId: string }[] = []) =>
-    prisma.$transaction((tx) =>
-      identity.link(tx, {
+    prisma.$transaction(async (tx) => {
+      await inspect(tx, offerId, canonicalProductId, variantLinks);
+      return identity.link(tx, {
         offerId,
         canonicalProductId,
         variantLinks,
         actor: { userId: null, role: 'PLATFORM_ADMIN' },
         source: 'ADMIN',
+        trust: 'VERIFIED',
         reason: 'test',
         correlationId,
-      }),
-    );
+      });
+    });
   const unlink = (offerId: string) =>
     prisma.$transaction((tx) =>
       identity.unlink(tx, {
@@ -322,12 +353,14 @@ describe('Phase 5 batch 1 - offer identity and standalone offers (e2e)', () => {
     const before = await prisma.vendorOffer.findUniqueOrThrow({ where: { id: o.id } });
     await expect(
       prisma.$transaction(async (tx) => {
+        await inspect(tx, o.id, p.id, [{ offerVariantId: o.black, canonicalVariantId: p.black }]);
         await identity.link(tx, {
           offerId: o.id,
           canonicalProductId: p.id,
           variantLinks: [{ offerVariantId: o.black, canonicalVariantId: p.black }],
           actor: { userId: null, role: 'PLATFORM_ADMIN' },
           source: 'ADMIN',
+          trust: 'VERIFIED',
           correlationId,
         });
         throw new Error('injected failure after the link');
@@ -353,7 +386,7 @@ describe('Phase 5 batch 1 - offer identity and standalone offers (e2e)', () => {
       .http()
       .post(`/api/v1/platform/identity/offers/${o.id}/link`)
       .set(h())
-      .send({ canonical_product_id: p.id, variant_links: [{ offer_variant_id: o.black, canonical_variant_id: p.black }], reason: 'same model' })
+      .send({ canonical_product_id: p.id, variant_links: [{ offer_variant_id: o.black, canonical_variant_id: p.black }], reason: 'same model', inspection_note: 'checked the label and the photos' })
       .expect(200);
     const rev = linked.body.after.identity_revision;
     // Stale expected revision is refused.

@@ -16,6 +16,13 @@ import {
   OwnerOfferIdentityController,
 } from './offer-identity.controller';
 import { OfferIdentityService } from './offer-identity.service';
+import { IdentityEvidenceService } from './identity-evidence.service';
+import { IdentityGateService } from './identity-gate.service';
+import { IdentityRecheckService } from './identity-recheck.service';
+import {
+  AdminIdentityRequestsController,
+  OwnerIdentityRequestsController,
+} from './identity-requests.controller';
 
 @Module({
   imports: [AuditModule, AuthModule, IdempotencyModule, OutboxModule],
@@ -26,6 +33,9 @@ import { OfferIdentityService } from './offer-identity.service';
     // Phase 5: offer identity (owner unlink, admin link/correct/revert).
     OwnerOfferIdentityController,
     AdminOfferIdentityController,
+    // Phase 5 batch 2: the evidence gate's waiting requests.
+    AdminIdentityRequestsController,
+    OwnerIdentityRequestsController,
   ],
   providers: [
     MatchingService,
@@ -34,7 +44,17 @@ import { OfferIdentityService } from './offer-identity.service';
     CanonicalProductMergeService,
     MatchReportsService,
     OfferIdentityService,
+    IdentityEvidenceService,
+    IdentityGateService,
+    IdentityRecheckService,
   ],
-  exports: [MatchingService, CanonicalNamingService, OfferIdentityService],
+  exports: [
+    MatchingService,
+    CanonicalNamingService,
+    OfferIdentityService,
+    IdentityEvidenceService,
+    IdentityGateService,
+    IdentityRecheckService,
+  ],
 })
 export class MatchingModule {}
