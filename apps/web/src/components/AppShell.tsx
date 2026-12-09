@@ -170,9 +170,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const isShoppingProfilePage = pathname === "/profile";
   const isNotificationsPage = pathname === "/notifications";
   const isCartPage = pathname === "/cart";
+  // The big search screen (/search) shares the Via header; it carries its own
+  // search field, so the header's inline field is not shown there.
+  const isSearchPage = pathname === "/search";
   // The shopping profile belongs to the Via browsing experience, so it uses
   // the same refined public header rather than the legacy platform bar.
-  const usesViaHeader = isViaExperience || isShoppingProfilePage || isNotificationsPage || isCartPage;
+  const usesViaHeader = isViaExperience || isShoppingProfilePage || isNotificationsPage || isCartPage || isSearchPage;
   // Store pages carry their own identity bar (logo, name, icon), so the
   // platform header is not rendered on top of them.
   // 2026-11-24: the old owner hub address /vendor/<id> only redirects to the
@@ -369,19 +372,19 @@ export default function AppShell({ children }: { children: ReactNode }) {
   function onSearch(e: FormEvent) {
     e.preventDefault();
     const q = query.trim();
-    router.push(q ? `/discovery?q=${encodeURIComponent(q)}` : "/discovery");
+    router.push(q ? `/search?q=${encodeURIComponent(q)}` : "/search");
   }
 
-  // The search icon focuses (or, on small screens, opens) the field; with
-  // text in it, it searches.
+  // The search icon opens the big search screen (/search); with text typed in
+  // the header field, it searches for that text there.
   function onHomeSearchButton() {
     if (query.trim()) {
       homeSearchInputRef.current?.form?.requestSubmit();
       return;
     }
     setHomeNavOpen(false);
-    setHomeSearchOpen(true);
-    homeSearchInputRef.current?.focus();
+    setHomeSearchOpen(false);
+    router.push("/search");
   }
 
   function renderViaNav(className: string) {
@@ -648,7 +651,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             // Light pages get the header's dark-ink variant: /trending, the
             // homepage (its editorial hero is a warm ivory photograph), and the
             // shopping profile and cart canvases.
-            usesTrendChrome ? `${homeStyles.headerInk} trend-page-header` : (isHomePage || isShoppingProfilePage || isCartPage) ? homeStyles.headerInk : "",
+            usesTrendChrome ? `${homeStyles.headerInk} trend-page-header` : (isHomePage || isShoppingProfilePage || isCartPage || isSearchPage) ? homeStyles.headerInk : "",
             headerScrolled || homeNavOpen ? homeStyles.headerScrolled : "",
           ].filter(Boolean).join(" ")}
         >
@@ -685,6 +688,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
             {/* via-header-tools: stable hook for page-scoped styling (trend page).
                 Order (RTL, right to left): search, favourites, account, notifications, cart, support. */}
             <div className={`${homeStyles.headerTools} via-header-tools`}>
+              {!isSearchPage && (
               <form
                 className={`${homeStyles.homeSearch}${homeSearchOpen ? ` ${homeStyles.homeSearchOpen}` : ""}`}
                 role="search"
@@ -724,6 +728,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
                   <CloseIcon />
                 </button>
               </form>
+              )}
               <Link
                 href="/account"
                 className={homeStyles.toolLink}
@@ -794,7 +799,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               >
                 <UserIcon />
               </Link>
-              <Link href="/discovery" className="women-header-icon" aria-label="البحث">
+              <Link href="/search" className="women-header-icon" aria-label="البحث">
                 <SearchIcon />
               </Link>
             </div>
@@ -809,7 +814,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
       const query = String(formData.get("q") ?? "").trim();
 
       if (query) {
-        router.push(`/discovery?q=${encodeURIComponent(query)}`);
+        router.push(`/search?q=${encodeURIComponent(query)}`);
       }
     }}
   >
