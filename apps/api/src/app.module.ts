@@ -10,6 +10,7 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
 import { CustomersModule } from './customers/customers.module';
 import { DeliveryWindowsModule } from './delivery-windows/delivery-windows.module';
 import { DiscoveryModule } from './discovery/discovery.module';
+import { ProductRecommendationsModule } from './recommendations/product-recommendations.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { FeatureFlagsModule } from './feature-flags/feature-flags.module';
 import { HealthModule } from './health/health.module';
@@ -74,6 +75,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     PlatformCollectionsModule,
     InventoryModule,
     DiscoveryModule,
+    ProductRecommendationsModule,
     OrdersModule,
     DeliveryWindowsModule,
     CartModule,

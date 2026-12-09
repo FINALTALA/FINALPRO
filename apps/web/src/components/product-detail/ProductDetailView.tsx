@@ -232,6 +232,9 @@ function Section({ title, summary, defaultOpen = false, children }: { title: str
 // switched off (cart, favourite, follow, report, share, WhatsApp, zone)
 // and nothing is sent; reviews and «نسّقي معه» belong to a published
 // product and are not shown.
+/** «قد يعجبك أيضًا»: cards shown at first, and added per «عرض 6 قطع أخرى». */
+const SIMILAR_STEP = 6;
+
 export type ProductDetailSource =
   | { mode: "live"; slug: string; offerId: string }
   | { mode: "preview"; vendorId: string; draftId: string };
@@ -333,12 +336,36 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
   const canonicalId = data?.variants.find((v) => v.canonical_product_id)?.canonical_product_id ?? null;
   const card = useFetch<{ store_count: number }>(canonicalId ? `/canonical-products/${canonicalId}/comparison-card` : null);
 
-  // Similar products: the same department + category, from every store.
+  // The breadcrumb's department + category.
   const audience = opts?.audiences[0] ?? null;
   const category = opts?.categories[0] ?? null;
+  // «قد يعجبك أيضًا»: alternatives by public rules only (the API decides:
+  // same audience + category, never this product or its comparison,
+  // sellable now, brand / price / colour / season order, at most 3 per
+  // store, up to 30). No session is sent - every shopper sees the same.
   const similar = useFetch<{ items: ComparisonCardDto[] }>(
-    live && audience ? `/discovery/all?audience=${audience}${category ? `&category=${category}` : ""}&sort=newest&page_size=11` : null,
+    live ? `/storefronts/${source.slug}/offers/${source.offerId}/recommendations` : null,
   );
+  // The section shows SIMILAR_STEP cards, then SIMILAR_STEP more per press,
+  // from the list already fetched (no new request, no pagination). Back to
+  // the first step on another product.
+  const [similarShown, setSimilarShown] = useState(SIMILAR_STEP);
+  const [similarFor, setSimilarFor] = useState(offerId);
+  if (similarFor !== offerId) {
+    setSimilarFor(offerId);
+    setSimilarShown(SIMILAR_STEP);
+  }
+  const similarGridRef = useRef<HTMLDivElement>(null);
+  // After a press, focus moves to the first newly shown card (keyboard and
+  // screen-reader users land on what was just added).
+  const similarFocusFrom = useRef<number | null>(null);
+  useEffect(() => {
+    const from = similarFocusFrom.current;
+    if (from === null) return;
+    similarFocusFrom.current = null;
+    const card = similarGridRef.current?.children[from];
+    card?.querySelector<HTMLElement>("a[href], button")?.focus();
+  }, [similarShown]);
 
   useEffect(() => {
     if (!zoomOpen) return;
@@ -756,10 +783,9 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
       ? facts.delivery.earliest_slot
       : null;
   const returns = info.data?.returns && info.data.returns.mode !== "NO_RETURN" ? info.data.returns : null;
-  // never this very product - its canonical card, or (an unlinked product) its own store card
-  const similarItems = (similar.data?.items ?? [])
-    .filter((c) => (c.canonical_product_id ? c.canonical_product_id !== canonicalId : c.cheapest_offer.offer_id !== offerId))
-    .slice(0, 10);
+  const similarItems = similar.data?.items ?? [];
+  const similarVisible = similarItems.slice(0, similarShown);
+  const similarNext = Math.min(SIMILAR_STEP, similarItems.length - similarVisible.length);
   const descriptionBits = [
     categoryName,
     seasonName(taxonomy.data, opts?.season, lang),
@@ -1193,9 +1219,26 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
         {similarItems.length > 0 && (
           <section className="pdp-similar" aria-labelledby="pdp-similar-title">
             <h2 id="pdp-similar-title">{t("pdp.similar")}</h2>
-            <div className="pdp-similar-grid">
-              {similarItems.map((c) => <ProductCard key={cardKey(c)} card={c} />)}
+            <div className="pdp-similar-grid" id="pdp-similar-grid" ref={similarGridRef}>
+              {similarVisible.map((c) => <ProductCard key={cardKey(c)} card={c} />)}
             </div>
+            <p className="visually-hidden" role="status" aria-live="polite">
+              {fmt(t("pdp.similar_shown"), { shown: similarVisible.length, total: similarItems.length })}
+            </p>
+            {similarNext > 0 && (
+              <div className="pdp-similar-more">
+                <button
+                  type="button"
+                  aria-controls="pdp-similar-grid"
+                  onClick={() => {
+                    similarFocusFrom.current = similarVisible.length;
+                    setSimilarShown((n) => n + SIMILAR_STEP);
+                  }}
+                >
+                  {similarNext === 1 ? t("pdp.similar_more_1") : similarNext === 2 ? t("pdp.similar_more_2") : fmt(t("pdp.similar_more"), { n: similarNext })}
+                </button>
+              </div>
+            )}
           </section>
         )}
       </div>

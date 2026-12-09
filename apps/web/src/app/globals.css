@@ -7811,6 +7811,11 @@ html[data-embed="management"] .mypage-back { display: none; }
 .pdp-similar { margin: 64px 0 40px; }
 .pdp-similar h2 { margin: 0 0 20px; font-size: 1.7rem; font-weight: 800; }
 .pdp-similar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 22px 18px; }
+.pdp-similar-more { display: flex; justify-content: center; margin-top: 28px; }
+.pdp-similar-more button { min-height: 48px; padding: 0 28px; border: 1.5px solid #3b1a1c; border-radius: 999px; background: #fff; color: #3b1a1c; font: inherit; font-weight: 700; cursor: pointer; transition: background .18s, color .18s; }
+.pdp-similar-more button:hover { background: #3b1a1c; color: #fffaf4; }
+.pdp-similar-more button:focus-visible { outline: 3px solid #3b1a1c; outline-offset: 3px; }
+@media (max-width: 640px) { .pdp-similar-more button { width: 100%; } }
 
 /* "صورة كبيرة" viewer. */
 .pdp-zoom { position: fixed; z-index: 80; inset: 0; display: grid; place-items: center; padding: 40px 20px 110px; background: rgba(20, 6, 8, .86); }
