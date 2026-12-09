@@ -13,6 +13,7 @@ import { DeliveryWindowsModule } from './delivery-windows/delivery-windows.modul
 import { DiscoveryModule } from './discovery/discovery.module';
 import { EmailModule } from './email/email.module';
 import { SearchModule } from './search/search.module';
+import { ProductRecommendationsModule } from './recommendations/product-recommendations.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { FeatureFlagsModule } from './feature-flags/feature-flags.module';
 import { HealthModule } from './health/health.module';
@@ -80,6 +81,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     InventoryModule,
     DiscoveryModule,
     SearchModule,
+    ProductRecommendationsModule,
     OrdersModule,
     DeliveryWindowsModule,
     CartModule,

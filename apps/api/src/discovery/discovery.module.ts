@@ -37,8 +37,8 @@ import { StoreOfferCardsService } from './store-offer-cards.service';
     StoreComparisonService,
     StoreOfferCardsService,
   ],
-  // PD-5b.2: platform collections show the same card as discovery.
-  // «تجربة البحث النصي»: the search shows the same cards, with the same facts.
+  // Collections, text search, and product recommendations reuse the same
+  // listing cards and their public facts.
   exports: [ComparisonService, DiscoveryBrowseService, StoreOfferCardsService],
 })
 export class DiscoveryModule {}
