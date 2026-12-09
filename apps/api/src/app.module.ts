@@ -12,6 +12,7 @@ import { LegalModule } from './legal/legal.module';
 import { DeliveryWindowsModule } from './delivery-windows/delivery-windows.module';
 import { DiscoveryModule } from './discovery/discovery.module';
 import { EmailModule } from './email/email.module';
+import { SearchModule } from './search/search.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { FeatureFlagsModule } from './feature-flags/feature-flags.module';
 import { HealthModule } from './health/health.module';
@@ -78,6 +79,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     PlatformCollectionsModule,
     InventoryModule,
     DiscoveryModule,
+    SearchModule,
     OrdersModule,
     DeliveryWindowsModule,
     CartModule,
