@@ -22,7 +22,8 @@ import {
 
 export interface AuthenticatedUser {
   id: string;
-  phone: string;
+  /** null for an account created with an email (2026-12-09) */
+  phone: string | null;
   phoneVerifiedAt: string | null;
 }
 

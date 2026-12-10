@@ -33,9 +33,19 @@ enum PlatformRole {
 /// phone ownership).
 model User {
   id              String        @id @default(uuid())
-  phone           String        @unique
+  /// «هوية البريد» (2026-12-09): null for an account created with an email
+  /// (the phone is no longer a sign-in identity). Every account created
+  /// before keeps its phone and its phone + password sign-in.
+  phone           String?       @unique
   passwordHash    String
+  /// The address as the person typed it (shown back to them). Before
+  /// 2026-12-09 a free, unverified field; only emailNormalized +
+  /// emailVerifiedAt make it a sign-in identity.
   email           String?
+  /// Trimmed, lower-case - set ONLY when the address is proven by a code
+  /// (EmailCode), so an unproven address never takes anyone's identity.
+  emailNormalized String?       @unique
+  emailVerifiedAt DateTime?
   languagePref    String        @default("ar")
   phoneVerifiedAt DateTime?
   /// Bumped atomically alongside passwordHash on every password reset
@@ -92,6 +102,7 @@ model User {
   importBatchesCreated         ImportBatch[]
   bulkPublishRuns              BulkPublishRun[]
   notifications                Notification[]
+  emailCodes                   EmailCode[]
   matchReports                 MatchReport[]
   /// Sprint 23 (PDR-032): PLATFORM_ADMIN's own decisions on
   /// ReviewReport - dismiss or uphold.
@@ -228,6 +239,44 @@ model Address {
 
   @@index([customerId])
   @@map("addresses")
+}
+
+/// «هوية البريد»: what an emailed code proves.
+enum EmailCodePurpose {
+  /// a new account (email + password); the account is created only when
+  /// the code is confirmed
+  SIGNUP
+  PASSWORD_RESET
+  /// a signed-in account adds (an older phone account) or changes its email
+  EMAIL_SET
+}
+
+/// «هوية البريد»: one emailed, single-use, short-lived code. Only a salted
+/// hash of the code is kept, never the code itself; consumedAt is set the
+/// moment it is used (an expired or used code never works again).
+model EmailCode {
+  id           String           @id @default(uuid())
+  purpose      EmailCodePurpose
+  /// the (normalised) address the code was sent to and proves
+  email        String
+  /// EMAIL_SET / PASSWORD_RESET: the account; SIGNUP: none yet
+  userId       String?
+  user         User?            @relation(fields: [userId], references: [id])
+  codeHash     String
+  codeSalt     String
+  /// SIGNUP only: the chosen password's bcrypt hash, until the account exists
+  /// (cleared when the code is used)
+  passwordHash String?
+  /// what the person typed (case kept), shown back once the address is proven
+  emailDisplay String
+  attemptCount Int              @default(0)
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime         @default(now())
+
+  @@index([email, purpose, createdAt])
+  @@index([userId])
+  @@map("email_codes")
 }
 
 enum OtpPurpose {

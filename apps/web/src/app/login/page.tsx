@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import AuthField from "@/components/AuthField";
 import AuthLogo from "@/components/AuthLogo";
-import { PhoneIcon } from "@/components/AuthIcons";
+import { MailIcon, PhoneIcon } from "@/components/AuthIcons";
 import PasswordInput from "@/components/PasswordInput";
 import { ErrorBanner } from "@/components/States";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -13,6 +13,7 @@ import { safeNextPath } from "@/lib/loginRedirect";
 import { setSessionToken } from "@/lib/session";
 import styles from "../auth-pages.module.css";
 import { apiErrorMessage } from "@/lib/apiErrors";
+import { emailAuthError } from "@/lib/emailAuth";
 import { normalizePhoneInput } from "@/lib/phone";
 
 // Only a same-site path is honoured for ?next= (TB-34: lib/loginRedirect.ts
@@ -22,10 +23,19 @@ function safeNext(raw: string | null): string {
   return safeNextPath(raw) ?? "/";
 }
 
+// «هوية البريد» (2026-12-09): an account signs in with its confirmed email
+// and password - no code at sign-in. Accounts from before email sign-in
+// keep their phone + password sign-in, one tap away (?method=phone opens
+// it directly); once inside they are asked to add an email.
+type Method = "email" | "phone";
+
 function LoginForm() {
   const router = useRouter();
   const search = useSearchParams();
   const next = safeNext(search.get("next"));
+  const [method, setMethod] = useState<Method>(search.get("method") === "phone" ? "phone" : "email");
+  const [email, setEmail] = useState("");
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -54,22 +64,40 @@ function LoginForm() {
     }
   }, []);
 
+  function switchMethod(to: Method) {
+    setMethod(to);
+    setError(null);
+    setDeactivated(false);
+    setUnverifiedEmail(null);
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setError(null);
     setDeactivated(false);
+    setUnverifiedEmail(null);
     setLoading(true);
     try {
-      const res = await apiFetch<{ session_token: string }>("/auth/login", {
-        method: "POST",
-        auth: false,
-        body: { phone: normalizePhoneInput(phone), password },
-      });
+      const res =
+        method === "email"
+          ? await apiFetch<{ session_token: string }>("/auth/email/login", {
+              method: "POST",
+              auth: false,
+              body: { email: email.trim(), password },
+            })
+          : await apiFetch<{ session_token: string }>("/auth/login", {
+              method: "POST",
+              auth: false,
+              body: { phone: normalizePhoneInput(phone), password },
+            });
       setSessionToken(res.session_token);
       router.push(next);
     } catch (err) {
       // Phase A++ (item 8): the central words, never the API's English sentence.
-      setError(apiErrorMessage(err, "ar"));
+      setError(method === "email" ? emailAuthError(err) : apiErrorMessage(err, "ar"));
+      if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
+        setUnverifiedEmail(email.trim());
+      }
       // Sprint 22 (FR-AUTH-014): a deactivated account's own login
       // attempt must still lead somewhere - without this, the
       // reactivation flow (/reactivate) would be undiscoverable.
@@ -87,7 +115,11 @@ function LoginForm() {
         <AuthLogo />
         <div className={styles.header}>
           <h1>تسجيل الدخول</h1>
-          <p>أهلاً بعودتك! سجّلي دخولك للمتابعة</p>
+          <p>
+            {method === "email"
+              ? "أهلاً بعودتك! سجّلي دخولك ببريدك الإلكتروني وكلمة المرور"
+              : "الدخول برقم الهاتف للحسابات المسجّلة به سابقًا"}
+          </p>
         </div>
 
         {error && <ErrorBanner message={error} />}
@@ -96,8 +128,29 @@ function LoginForm() {
             <Link href="/reactivate">استرجاع الحساب المعطّل</Link>
           </div>
         )}
+        {unverifiedEmail && (
+          <div className={styles.linkRow}>
+            <Link href={`/register?verify=${encodeURIComponent(unverifiedEmail)}`} data-testid="login-confirm-email">
+              تأكيد البريد الإلكتروني
+            </Link>
+          </div>
+        )}
 
         <div className={styles.fields}>
+          {method === "email" ? (
+          <AuthField
+            id="email"
+            label="البريد الإلكتروني"
+            icon={<MailIcon />}
+            ltr
+            type="email"
+            autoComplete="username"
+            placeholder="name@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          ) : (
           <AuthField
             id="phone"
             label="رقم الهاتف"
@@ -110,6 +163,7 @@ function LoginForm() {
             onChange={(e) => setPhone(e.target.value)}
             required
           />
+          )}
           <PasswordInput
             id="password"
             label="كلمة المرور"
@@ -127,7 +181,18 @@ function LoginForm() {
         </button>
 
         <div className={styles.linkRow}>
-          <Link href="/reset-password">نسيتِ كلمة المرور؟</Link>
+          <Link href={method === "email" ? "/forgot-password" : "/reset-password"}>نسيتِ كلمة المرور؟</Link>
+        </div>
+
+        <div className={styles.linkRow}>
+          <button
+            type="button"
+            className={styles.textButton}
+            onClick={() => switchMethod(method === "email" ? "phone" : "email")}
+            data-testid="login-method-switch"
+          >
+            {method === "email" ? "حساب قديم برقم الهاتف؟ الدخول برقم الهاتف" : "الدخول بالبريد الإلكتروني"}
+          </button>
         </div>
 
         <div className={styles.divider}>

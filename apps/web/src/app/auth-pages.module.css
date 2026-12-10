@@ -362,6 +362,31 @@
   text-decoration: underline;
 }
 
+/* «هوية البريد»: a link-looking button (switching the sign-in method,
+   asking for a new code) - the same look as .linkRow a */
+.textButton {
+  border: 0;
+  background: none;
+  padding: 4px 2px;
+  color: #316b98;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 0.2s ease;
+}
+
+.textButton:hover:not(:disabled),
+.textButton:focus-visible {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.textButton:disabled {
+  color: #858084;
+  cursor: default;
+}
+
 /* reference: .login-divider (+ span, p) */
 .divider {
   width: 100%;

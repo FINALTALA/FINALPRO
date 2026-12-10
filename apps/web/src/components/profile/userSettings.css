@@ -36,6 +36,7 @@
 .us-row-hint { font-size: 0.84rem; color: var(--wz-muted, #6e625b); }
 .us-row-value { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .us-phone { font-variant-numeric: tabular-nums; color: var(--wz-muted, #6e625b); }
+.us-email { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .us-row-action { color: var(--wz-wine, #64283b); font-weight: 700; }
 .us-row.is-danger .us-row-title { color: #8a2b20; }
 .us-chevron { flex: none; color: var(--wz-muted, #6e625b); }

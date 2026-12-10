@@ -8,7 +8,8 @@ const USER_SESSIONS_KEY_PREFIX = 'user_sessions:';
 
 export interface SessionData {
   userId: string;
-  phone: string;
+  /** null for an account created with an email (2026-12-09) */
+  phone: string | null;
   phoneVerifiedAt: string | null;
   /**
    * The user's User.sessionVersion at the moment this session was

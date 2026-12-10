@@ -10,6 +10,7 @@ import { CorrelationIdMiddleware } from './common/middleware/correlation-id.midd
 import { CustomersModule } from './customers/customers.module';
 import { DeliveryWindowsModule } from './delivery-windows/delivery-windows.module';
 import { DiscoveryModule } from './discovery/discovery.module';
+import { EmailModule } from './email/email.module';
 import { FavoritesModule } from './favorites/favorites.module';
 import { FeatureFlagsModule } from './feature-flags/feature-flags.module';
 import { HealthModule } from './health/health.module';
@@ -50,6 +51,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     // route-level @Throttle() override (see AuthController).
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     PrismaModule,
+    EmailModule,
     RedisModule,
     AuditModule,
     OutboxModule,

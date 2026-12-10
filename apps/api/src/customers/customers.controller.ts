@@ -70,6 +70,11 @@ export class CustomersController {
       language_pref: profile.user.languagePref,
       phone_verified_at: profile.user.phoneVerifiedAt?.toISOString() ?? null,
       display_name: profile.displayName,
+      // «هوية البريد»: an account from before email sign-in (phone +
+      // password) has no confirmed email yet and is asked to add one.
+      email_verified: profile.user.emailVerifiedAt !== null,
+      email_verified_at: profile.user.emailVerifiedAt?.toISOString() ?? null,
+      needs_email: profile.user.emailVerifiedAt === null,
     };
   }
 

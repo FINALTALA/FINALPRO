@@ -500,7 +500,8 @@ export class BranchOrderQueueService {
               ? new Date(m.late_since).toISOString()
               : null,
           customer_short: shortName(o.customerOrder.customer.displayName),
-          phone_last4: phone.slice(-4),
+          // an email account (2026-12-09) has no phone
+          phone_last4: phone ? phone.slice(-4) : null,
           item_count: pieceCount(
             o.items.map((i) => ({
               quantity: i.quantity,
