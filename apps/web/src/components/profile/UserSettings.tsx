@@ -42,10 +42,13 @@ function Row({ href, title, hint, value, testId, tone }: { href: string; title: 
  */
 export default function UserSettings({
   phone,
+  email,
   onBack,
   headingRef,
 }: {
   phone: string | null;
+  /** the confirmed sign-in email, or null (an older phone account has none yet) */
+  email: string | null;
   onBack: () => void;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
@@ -76,16 +79,31 @@ export default function UserSettings({
           <Row href="/account/profile" title={t("us.name")} hint={t("us.name_hint")} testId="us-name" />
           <Row href="/account/consent" title={t("us.legal")} hint={t("us.legal_hint")} testId="us-legal" />
           <Row
-            href="/account/phone"
-            title={t("us.phone")}
+            href="/account/email"
+            title={t("us.email")}
+            hint={email ? undefined : t("us.email_missing_hint")}
             value={
               <>
-                {phone && <span dir="ltr" className="us-phone">{phone}</span>}
-                <span className="us-row-action">{t("us.phone_change")}</span>
+                {email && <bdi dir="ltr" className="us-phone us-email" title={email}>{email}</bdi>}
+                <span className="us-row-action">{email ? t("us.email_change") : t("us.email_add")}</span>
               </>
             }
-            testId="us-phone"
+            testId="us-email"
           />
+          {/* «هوية البريد»: an account created with an email has no phone to change */}
+          {phone && (
+            <Row
+              href="/account/phone"
+              title={t("us.phone")}
+              value={
+                <>
+                  <span dir="ltr" className="us-phone">{phone}</span>
+                  <span className="us-row-action">{t("us.phone_change")}</span>
+                </>
+              }
+              testId="us-phone"
+            />
+          )}
           <Row href="/account/security" title={t("us.security")} hint={t("us.security_hint")} testId="us-security" />
           <li>
             <button

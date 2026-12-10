@@ -171,7 +171,8 @@ export class PlatformAlertRecipientsService {
     return {
       administrators: admins.map((a) => ({
         user_id: a.id,
-        phone_hint: `•••${a.phone.slice(-3)}`,
+        // an email account (2026-12-09) has no phone
+        phone_hint: a.phone ? `•••${a.phone.slice(-3)}` : null,
       })),
       categories: Object.values(PlatformAlertCategory).map((category) => {
         const ids = subs

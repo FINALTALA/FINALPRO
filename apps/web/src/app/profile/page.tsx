@@ -17,8 +17,13 @@ import { useHydrated, useSessionToken } from "@/lib/useSession";
 import { loginHref } from "@/lib/loginRedirect";
 
 interface MeDto {
-  phone: string;
+  /** null for an account created with an email («هوية البريد») */
+  phone: string | null;
   display_name: string | null;
+  email: string | null;
+  email_verified: boolean;
+  /** an account from before email sign-in, without a confirmed email yet */
+  needs_email: boolean;
 }
 
 interface FollowingStoreDto {
@@ -162,6 +167,12 @@ function ShoppingProfile() {
         </section>
 
         {me.error && me.status !== 401 && <ErrorBanner message={me.error} />}
+        {me.data?.needs_email && !settingsOpen && (
+          <div className="notice-banner" role="status" data-testid="profile-add-email">
+            حسابك مسجّل برقم الهاتف. أضيفي بريدًا إلكترونيًا مؤكَّدًا ليصبح طريقتك في الدخول واستعادة كلمة المرور.{" "}
+            <Link href="/account/email">إضافة البريد الإلكتروني</Link>
+          </div>
+        )}
 
         {!settingsOpen && (
         <section className="shopping-profile-panel">
@@ -178,7 +189,10 @@ function ShoppingProfile() {
       </div>
 
       {settingsOpen ? (
-          <UserSettings phone={me.data?.phone ?? null} onBack={closeSettings} headingRef={settingsHeadingRef} />
+          <UserSettings
+            phone={me.data?.phone ?? null}
+            email={me.data?.email_verified ? me.data.email : null}
+            onBack={closeSettings} headingRef={settingsHeadingRef} />
         ) : activePanel === "favorites" ? (
           <div className="shopping-profile-list" role="tabpanel">
             <div className="shopping-profile-panel-heading shopping-profile-favorites-heading"><p>المنتجات والريلز التي حفظتِها للعودة إليها.</p></div>
