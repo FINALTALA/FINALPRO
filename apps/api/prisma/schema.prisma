@@ -1841,15 +1841,16 @@ model CanonicalProductVariant {
   @@map("canonical_product_variants")
 }
 
-/// Part 3, G.3: a specific vendor's sellable listing. canonicalProductId
-/// is nullable (null = unmatched/unique offer, FR-MATCH-001/009) and is
-/// a **derived display convenience, never an independent source of
-/// truth** (Part 3's tightened invariant): it must always equal the
-/// canonicalProductId of every one of its OfferVariants' matched
-/// canonical variant. The variant-level link (OfferVariant.
-/// canonicalVariantId) is authoritative; this field is only ever
-/// set/cleared by the same code path that sets/clears that one -
-/// starting with BL-MATCH-002's auto-link, never independently.
+/// Part 3, G.3: a specific vendor's sellable listing.
+/// Offer identity - CONTRACT CHANGED:
+/// canonicalProductId is the offer's CONFIRMED MODEL LINK and the source
+/// of truth (null = an independent offer, shown on its own card). It is
+/// no longer derived from the variants. OfferVariant.canonicalVariantId is
+/// optional - the exact colour/size link, set only with enough evidence -
+/// and, when set, must be a variant of this same model (deferred trigger
+/// offer_variants_identity_check). Only OfferIdentityService (and the
+/// admin merge/split) write either field; identityRevision counts every
+/// change for compare-and-set rollbacks.
 enum OfferStatus {
   DRAFT
   ACTIVE
@@ -1899,6 +1900,8 @@ model VendorOffer {
   vendor             Vendor                    @relation(fields: [vendorId], references: [id])
   canonicalProductId String?
   canonicalProduct   CanonicalProduct?         @relation(fields: [canonicalProductId], references: [id])
+  /// Offer identity: raised by triggers on every model/variant link change (CAS).
+  identityRevision   Int                       @default(0)
   titleAr            String
   titleEn            String
   status             OfferStatus               @default(DRAFT)
@@ -3537,6 +3540,14 @@ model BranchOrderItem {
   colorNameEnSnapshot        String?
   colorHexSnapshot           String?
   colorSwatchUrlSnapshot     String?
+  /// Offer identity: the shared product (the offer's confirmed model link) this
+  /// line was bought as - pinned at order time, so a later relink, unlink
+  /// or split of the offer never moves the purchase or its review
+  /// eligibility. Null = bought as a standalone offer (no product
+  /// review). Merges are followed at review time (mergedIntoId). Old
+  /// lines were backfilled from the exact variant link they had then.
+  /// No FK - never blocks (like offerColorIdSnapshot).
+  canonicalProductIdSnapshot String?
   createdAt                  DateTime          @default(now())
   /// Sprint 20a (PDR-028): null = still active. Set once, under this
   /// row's own lock, by whichever cancellation call (customer item-
