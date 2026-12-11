@@ -83,34 +83,6 @@
   padding: 40px 12px 6px;
   background: linear-gradient(to top, rgba(12, 11, 11, 0.78), rgba(12, 11, 11, 0));
 }
-.tl-onscreen {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 7px;
-  background: rgba(20, 19, 19, 0.72);
-  animation: tl-onscreen 0.4s var(--tl-ease);
-}
-@keyframes tl-onscreen { from { opacity: 0; transform: translateY(6px); } }
-.tl-onscreen img { width: 40px; height: 48px; object-fit: cover; background: #EFE9E3; }
-.tl-onscreen-text { display: grid; gap: 2px; min-width: 0; }
-.tl-onscreen-label { color: rgba(255, 255, 255, 0.72); font-size: 10px; font-weight: 600; }
-/* Max two lines, then an ellipsis - never cut mid-word. */
-.tl-onscreen-name {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.4;
-  overflow-wrap: normal;
-  word-break: normal;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
 .tl-progress { position: relative; height: 14px; cursor: pointer; }
 .tl-progress::before { content: ""; position: absolute; inset: 6px 0; background: rgba(255, 255, 255, 0.3); }
 .tl-progress-fill { position: absolute; inset: 6px 0; background: #fff; transform: scaleX(0); transform-origin: right; }
@@ -149,11 +121,8 @@
 /* The cards come from the women page (women.css); its page wrapper class is
    only borrowed for that scope - not its page background or font. */
 .tl .tl-women { width: auto; background: transparent; }
-.tl .tl-women .women-product-card-media { outline: 1.5px solid transparent; outline-offset: 3px; transition: outline-color 0.3s ease; }
-/* The piece on screen: dark frame (outline - no layout shift). */
-.tl-grid > li[data-active] .women-product-card-media { outline-color: var(--tl-ink); }
 
-/* Badges: IN SCENE (only the active piece) and the match label. */
+/* The one label every card carries: «من الإطلالة». */
 .tl-badge {
   position: absolute;
   z-index: 2;
@@ -168,10 +137,8 @@
   letter-spacing: 0.06em;
   white-space: nowrap;
 }
-.tl-badge-scene { right: 8px; z-index: 4; background: var(--tl-ink); color: #fff; animation: tl-onscreen 0.35s var(--tl-ease); }
-.tl-badge-scene i { width: 5px; height: 5px; border-radius: 50%; background: #fff; }
-.tl-badge-match { left: 8px; background: rgba(255, 255, 255, 0.92); color: var(--tl-muted); }
-.tl-badge-match.is-exact { color: var(--tl-ink); }
+/* Top right: the card keeps its own save/compare buttons at the top left. */
+.tl-badge-look { right: 8px; background: rgba(255, 255, 255, 0.92); color: var(--tl-ink); }
 
 .tl-foot {
   display: flex;
@@ -220,14 +187,12 @@
 }
 @media (max-width: 767px) {
   .tl-grid { gap: 22px 12px; }
-  /* Narrow cards: the match label moves to the bottom so it never meets the
-     IN SCENE badge. */
-  .tl-badge-match { top: auto; bottom: 9px; left: 8px; }
+  /* Narrow cards: the label sits at the bottom, clear of the card's top. */
+  .tl-badge-look { top: auto; bottom: 9px; right: auto; left: 8px; }
   .tl-foot { flex-direction: column; align-items: stretch; }
   .tl-cta { justify-content: center; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tl-film-col, .tl-main, .tl-cta { transition: none; }
   .tl-film-col, .tl-main { opacity: 1; transform: none; }
-  .tl-onscreen, .tl-badge-scene { animation: none; }
 }

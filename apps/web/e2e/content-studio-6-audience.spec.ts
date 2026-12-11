@@ -148,21 +148,23 @@ test.describe.serial("Phase 6 extension: Women, Men, Kids", () => {
     await v.ctx.close();
   });
 
-  test("Trending: suggested English fills only the 20 empty values, as an unsaved draft change", async ({ page, browser }) => {
+  test("Trending: suggested English fills only the 8 empty values, as an unsaved draft change", async ({ page, browser }) => {
     test.setTimeout(120_000);
     await asAdmin(page, await user());
     await page.goto("/admin/content/TRENDING");
     await page.getByTestId("cs-import-submit").click();
-    await expect(page.getByTestId("cs-problems")).toContainText("(20)");
-    await expect(page.getByTestId("cs-suggest")).toContainText("20");
+    // 8 missing English values + the look with no product yet.
+    await expect(page.getByTestId("cs-problems")).toContainText("(9)");
+    await expect(page.getByTestId("cs-suggest")).toContainText("8");
     await page.getByTestId("cs-suggest").click();
     await expect(page.getByTestId("cs-dirty")).toBeVisible(); // not saved by itself
     await expect(page.getByTestId("cs-suggest")).toHaveCount(0);
     await expect(page.locator("#trend-hero-subline-en")).toHaveValue("The burgundy set, your way.");
-    await expect(page.locator("#trend-look-jeans-title-en")).toHaveValue("Wide white high-waisted jeans");
+    // A look piece is only a product reference: no title or image of its own.
+    await expect(page.locator('[id^="trend-look-"][id$="-title-en"]')).toHaveCount(0);
     await expect(page.locator("#trend-collections-liquid-gold-image-alt-en")).toHaveValue("Gold rings and chains on a dark reflective surface");
     // Arabic untouched.
-    await expect(page.locator("#trend-look-jeans-title-ar")).toHaveValue("جينز أبيض واسع بخصر عالٍ");
+    await expect(page.locator("#trend-hero-subline-ar")).toHaveValue("الطقم الخمري، بطريقتك.");
 
     await page.getByTestId("cs-save").click();
     await expect(page.getByTestId("cs-ready")).toBeVisible();

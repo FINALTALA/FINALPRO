@@ -155,6 +155,19 @@ function parseFields(defs: FieldDef[], raw: unknown, where: string) {
 /** Sections removed from the registry. home.picks (2026-12-11): it had no
  *  public rendering on this homepage, so it is not offered at all. */
 const RETIRED_SECTION_KEYS = new Set(['home.picks']);
+/** Item fields removed from a section: dropped from a stored document so it
+ *  still reads and edits. trend.look (2026-12-11): a piece is only its
+ *  product reference now - its own title and image are gone. */
+const RETIRED_ITEM_FIELDS = new Map<string, Set<string>>([
+  ['trend.look', new Set(['title', 'image'])],
+]);
+const withoutRetired = (key: string, raw: unknown): unknown => {
+  const retired = RETIRED_ITEM_FIELDS.get(key);
+  if (!retired || !isObj(raw)) return raw;
+  return Object.fromEntries(
+    Object.entries(raw).filter(([k]) => !retired.has(k)),
+  );
+};
 
 export function parseDocument(
   page: ContentPageKey,
@@ -206,7 +219,11 @@ export function parseDocument(
         seenItems.add(it.id);
         return {
           id: it.id,
-          fields: parseFields(def.items!.fields, it.fields, `${w}.fields`),
+          fields: parseFields(
+            def.items!.fields,
+            withoutRetired(def.key, it.fields),
+            `${w}.fields`,
+          ),
         };
       });
       return {

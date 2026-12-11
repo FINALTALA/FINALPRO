@@ -18,7 +18,6 @@ import { HOME_STORIES } from "@/components/home-stories/storyData";
 import "@/components/home-products/HomeProducts";
 import { CATEGORIES } from "@/components/home-categories/HomeCategories";
 import { STEPS } from "@/components/home-how-via/HomeHowVia";
-import { PIECES } from "@/components/trend/TrendLook";
 import { FEATURED_FILMS, GALLERY } from "@/components/trend/collections";
 import "@/components/ads/adsCopy";
 import { DEMO_FEATURED_STORES, FEATURED_ADS, HERO_SLIDES, REELS, STORY_GROUPS } from "@/components/ads/data/adsDemo";
@@ -98,10 +97,8 @@ function trending(): Doc {
       section(
         "trend.look",
         { heading: { ar: "إطلالة الأسبوع", en: "LOOK OF THE WEEK" }, subline: null },
-        PIECES.map((p) => ({
-          id: p.key,
-          fields: { title: arOnly(p.name), image: media(`/trend/look/${p.img}.webp`, arOnly(p.alt)), product: null },
-        })),
+        // No pieces: each piece is a real product the admin picks.
+        [],
       ),
       section(
         "trend.reels",

@@ -225,24 +225,16 @@ export const SECTIONS: SectionDef[] = [
       min: 1,
       max: 8,
       label: t('قطعة', 'Piece'),
+      // A piece is only a real product (its name, photo, price come from
+      // the product itself), in the look's order. Required for
+      // publication: every piece is a public product with its own photo (a
+      // draft may be incomplete; to show fewer pieces, delete the row).
       fields: [
-        {
-          name: 'title',
-          type: 'text',
-          required: true,
-          label: t('الاسم', 'Name'),
-        },
-        {
-          name: 'image',
-          type: 'media',
-          media: ['IMAGE'],
-          required: true,
-          label: t('الصورة', 'Image'),
-        },
         {
           name: 'product',
           type: 'ref',
           refType: 'product',
+          required: true,
           label: t('المنتج', 'Product'),
         },
       ],

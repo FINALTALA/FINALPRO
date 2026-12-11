@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { apiFetch } from "./api";
+import type { ComparisonCardDto } from "./types";
 
 // VIA phase 6 - Content Studio on the public pages. A page is wrapped in
 // <ManagedContentProvider page="HOMEPAGE">; each existing section keeps its
@@ -33,6 +34,8 @@ export interface ManagedRef {
   image_url?: string | null;
   store_name?: string;
   logo_url?: string | null;
+  /** A public product: its real store card (price, availability, photo). */
+  card?: ComparisonCardDto;
 }
 export type ManagedValue = Bi | ManagedMedia | { href: string } | ManagedRef | null;
 export interface ManagedItem {

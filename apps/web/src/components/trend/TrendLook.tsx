@@ -6,7 +6,7 @@ import ProductCard from "@/components/ProductCard";
 import type { ComparisonCardDto } from "@/lib/types";
 import TrendEditorialHead from "./TrendEditorialHead";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mediaOf, mediaUrl, overlayItems, pickText, refOf, useManagedSection } from "@/lib/contentStudio";
+import { pickText, refOf, useManagedSection } from "@/lib/contentStudio";
 import { useLang } from "@/lib/useLang";
 // The /women stylesheet (all of it is scoped under .women-*), so the cards
 // below are the women page's cards with the women page's styles.
@@ -19,131 +19,42 @@ const plex = IBM_Plex_Sans_Arabic({ subsets: ["arabic"], weight: ["400", "500", 
 
 // "Shop the look": the look's pieces in a grid of women's-page cards beside a
 // sticky vertical film (REF/20261025-1449-36.6680092.mp4), opened by the
-// page's editorial header (STREET EDIT). The film drives everything: the
-// active piece is the last one whose start time is at or before the film's
-// current time, and that ONE piece gets the "on screen" overlay, the
-// "in scene" badge and the dark card frame. Mirrored for RTL: the film
-// column sits on the right.
+// page's editorial header (STREET EDIT). Mirrored for RTL: the film column
+// sits on the right.
 //
-// The cards are the women page's ProductCard. The pieces are not in Via's
-// catalogue yet, so they carry no price, sizes, stores or favourites (the
-// card leaves those out when the data has none) and link to the women's
-// collection.
+// The cards are the women page's ProductCard, filled with real Via
+// products: the published TRENDING «Look of the Week» (Content Studio)
+// names 1-8 store offers in the admin's order; the API keeps only the
+// public ones (active, not held, live store with an active subscription,
+// a real product photo), once each, with their real card (name, price,
+// availability, photo), and each card opens that product in its store.
+// Every card carries the one neutral label «من الإطلالة» - nothing claims
+// the product is the very item in the film. No published look, or no
+// public product left: the section leaves the page.
 
-type Match = "exact" | "styled";
-type Piece = {
-  key: string;
-  t: number;       // second where the piece is clearest in the film (cue)
-  match: Match;    // "exact" only when the photo is the very item filmed
-  name: string;
-  cat: string;
-  color: string;   // a name lib/colors knows, so the card shows its swatch
-  img: string;
-  w: number;
-  h: number;
-  half?: boolean;  // a -half.webp exists
-  alt: string;
-  // VIA phase 6 (Content Studio): a managed piece may bring its own image
-  // and product (the card then opens that product).
-  imgUrl?: string;
-  href?: string;
-};
+type Piece = { key: string; href?: string; card: ComparisonCardDto };
 
-// Sorted by t. Two pieces at the same second are offset by 0.5 s.
-export const PIECES: Piece[] = [
-  {
-    key: "jeans", t: 0, match: "styled",
-    name: "جينز أبيض واسع بخصر عالٍ", cat: "بناطيل", color: "أبيض",
-    img: "jeans-white", w: 896, h: 1200, half: true, alt: "جينز أبيض بقَصّة واسعة وخصر عالٍ",
-  },
-  {
-    key: "tote", t: 2, match: "exact",
-    name: "حقيبة جلد مضفور", cat: "حقائب", color: "بني",
-    img: "tote-woven", w: 765, h: 1024, half: true, alt: "حقيبة كتف من الجلد المضفور بلون بنّي داكن",
-  },
-  {
-    key: "heels", t: 3, match: "exact",
-    name: "حذاء سلينغ باك بكعب مدبّب", cat: "أحذية", color: "خمري",
-    img: "heels-oxblood", w: 765, h: 1024, half: true, alt: "حذاء عنّابي من الجلد اللامع بمقدّمة مدبّبة وحزام خلفي",
-  },
-  {
-    key: "jacket", t: 5, match: "exact",
-    name: "جاكيت جلد واسع بحزام", cat: "جاكيتات", color: "خمري",
-    img: "jacket-front", w: 765, h: 1024, half: true, alt: "جاكيت جلد عنّابي داكن واسع بياقة عريضة وحزام",
-  },
-  {
-    key: "hoops", t: 6, match: "styled",
-    name: "حلق دائري ذهبي عريض", cat: "إكسسوارات", color: "ذهبي",
-    img: "hoops-gold", w: 765, h: 1024, half: true, alt: "زوج أقراط دائرية ذهبية عريضة",
-  },
-  {
-    key: "tee", t: 6.5, match: "styled",
-    name: "تيشيرت قطني أبيض", cat: "تيشيرتات", color: "أبيض",
-    img: "tee-white", w: 765, h: 1024, alt: "تيشيرت قطني أبيض برقبة دائرية",
-  },
-];
-
-const MATCH_LABEL: Record<Match, string> = { exact: "EXACT MATCH", styled: "STYLED WITH" };
-const src = (p: Piece, half = false) => p.imgUrl ?? `/trend/look/${p.img}${half ? "-half" : ""}.webp`;
-
-/** The piece as a women-page card. No offer yet: no price, sizes or stores. */
-const toCard = (p: Piece): ComparisonCardDto => ({
-  canonical_product_id: `look-${p.key}`,
-  canonical_name_ar: p.name,
-  canonical_name_en: "",
-  lowest_price: "",
-  lowest_price_availability: "available",
-  image_url: src(p),
-  brand_name: null,
-  category_name: p.cat,
-  store_count: 0,
-  colors: [p.color],
-  sizes: [],
-  cheapest_offer: { vendor_id: "", vendor_slug: "", offer_id: "", offer_variant_id: "" },
-  store_logos: [],
-});
-
-/** The active piece: the latest cue at or before t (the film loops to 0). */
-const activeAt = (pieces: Piece[], t: number) => {
-  let a = -1;
-  pieces.forEach((p, i) => {
-    if (p.t <= t + 0.001 && (a < 0 || p.t >= pieces[a].t)) a = i;
-  });
-  return Math.max(a, 0);
-};
+const LOOK_LABEL = { ar: "من الإطلالة", en: "From the look" };
 
 export default function TrendLook() {
-  // VIA phase 6: Look of the Week may come from the Content Studio. A managed
-  // piece with a built-in key keeps its film cue and match label; a new piece
-  // has no cue in the film (never "on screen") and is shown as styled-with.
+  // Only the published look, only real products with their own photo (the
+  // API already drops the rest; checked again here): no stand-in cards and
+  // no Studio title or image in place of the product's own.
   const lang = useLang();
   const managed = useManagedSection("trend.look");
-  const pieces = useMemo(
-    () =>
-      overlayItems(managed, PIECES, (p) => p.key, (base, it, isNew) => {
-        const img = mediaUrl(it.fields.image, null);
-        const product = refOf(it.fields.product);
-        const own = img ?? product?.image_url ?? null;
-        if (isNew && !own) return null;
-        return {
-          ...base,
-          ...(isNew ? { t: Number.MAX_SAFE_INTEGER, match: "styled" as Match, cat: "", color: "" } : {}),
-          key: it.id,
-          name: pickText(it.fields.title, lang, base.name),
-          alt: pickText(mediaOf(it.fields.image)?.alt, lang, isNew ? "" : base.alt),
-          // The bundled built-in photo keeps its -half variant.
-          imgUrl: own && own !== `/trend/look/${base.img}.webp` ? own : undefined,
-          half: own && own !== `/trend/look/${base.img}.webp` ? false : base.half,
-          href: product?.href,
-        };
-      }),
-    [managed, lang],
-  );
-  const cards = useMemo(() => pieces.map(toCard), [pieces]);
-  const piecesRef = useRef(pieces);
-  useEffect(() => {
-    piecesRef.current = pieces;
-  }, [pieces]);
+  const pieces = useMemo(() => {
+    if (managed.mode !== "managed") return [];
+    const out: Piece[] = [];
+    const seen = new Set<string>();
+    for (const it of managed.section.items) {
+      const product = refOf(it.fields.product);
+      const card = product?.card;
+      if (!card?.image_url || seen.has(card.cheapest_offer.offer_id)) continue;
+      seen.add(card.cheapest_offer.offer_id);
+      out.push({ key: it.id, href: product?.href, card });
+    }
+    return out;
+  }, [managed]);
   const head =
     managed.mode === "managed"
       ? {
@@ -155,7 +66,6 @@ export default function TrendLook() {
   const filmRef = useRef<HTMLElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const fillRef = useRef<HTMLSpanElement>(null);
-  const [active, setActive] = useState(0);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
@@ -166,12 +76,11 @@ export default function TrendLook() {
   const sync = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    setActive(activeAt(piecesRef.current, v.currentTime));
     setTime(v.currentTime);
   }, []);
 
-  // Smooth progress line (the time label and the active piece follow
-  // timeupdate / seeked; the line itself is drawn every frame).
+  // Smooth progress line (the time label follows timeupdate / seeked; the
+  // line itself is drawn every frame).
   const drawRef = useRef<() => void>(() => {});
   const draw = useCallback(() => {
     const v = videoRef.current;
@@ -191,10 +100,14 @@ export default function TrendLook() {
     else v.pause();
   }, []);
 
+  // The section renders only once real pieces have arrived (see the return
+  // below), so the film/reveal wiring must run again at that moment: on mount
+  // the refs are still empty.
+  const shown = managed.mode === "managed" && pieces.length > 0;
   useEffect(() => {
     const v = videoRef.current;
     const root = rootRef.current;
-    if (!v || !root) return;
+    if (!shown || !v || !root) return;
     const s = st.current;
     s.reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -240,7 +153,7 @@ export default function TrendLook() {
       document.removeEventListener("visibilitychange", autoplay);
       cancelAnimationFrame(s.raf);
     };
-  }, [autoplay, draw, sync]);
+  }, [shown, autoplay, draw, sync]);
 
   const togglePlay = () => {
     const v = videoRef.current;
@@ -297,10 +210,10 @@ export default function TrendLook() {
     window.scrollTo({ top: grid.getBoundingClientRect().top + window.scrollY - 24, behavior: smooth ? "smooth" : "auto" });
   };
 
-  const now = pieces[Math.min(active, pieces.length - 1)];
   const total = duration || 7.5;
-  // Unpublished / switched off: the section leaves the page (the shell stays).
-  if (managed.mode === "hidden" || !now) return null;
+  // Not published / switched off / no public product left (or still
+  // loading): the section leaves the page (the shell stays).
+  if (!shown) return null;
 
   return (
     <section ref={rootRef} className={`tl ${interTight.variable} ${plex.variable}`} aria-labelledby="tl-title">
@@ -333,15 +246,6 @@ export default function TrendLook() {
             <span className="tl-clock tl-latin" aria-hidden="true"><bdi>{time.toFixed(1)}s / {total.toFixed(1)}s</bdi></span>
 
             <div className="tl-film-foot">
-              {/* On screen now: the same piece as the active chip, badge and card. */}
-              <div className="tl-onscreen" data-key={now.key}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={src(now, !!now.half)} alt="" width={40} height={48} />
-                <span className="tl-onscreen-text">
-                  <span className="tl-onscreen-label tl-latin">ON SCREEN</span>
-                  <span className="tl-onscreen-name">{now.name}</span>
-                </span>
-              </div>
               <div
                 className="tl-progress"
                 role="slider"
@@ -385,18 +289,13 @@ export default function TrendLook() {
         <div className="tl-main">
           <div id="tl-grid" className="women-page tl-women">
             <ul className="tl-grid">
-              {pieces.map((p, i) => (
-                <li key={p.key} data-active={i === active ? "" : undefined}>
+              {pieces.map((p) => (
+                <li key={p.key}>
                   <ProductCard
-                    card={cards[i]}
+                    card={p.card}
                     presentation="women"
-                    href={p.href ?? "/women"}
-                    overlay={
-                      <>
-                        {i === active && <span className="tl-badge tl-badge-scene tl-latin"><i aria-hidden="true" />IN SCENE</span>}
-                        <span className={`tl-badge tl-badge-match tl-latin is-${p.match}`}>{MATCH_LABEL[p.match]}</span>
-                      </>
-                    }
+                    href={p.href}
+                    overlay={<span className="tl-badge tl-badge-look">{lang === "ar" ? LOOK_LABEL.ar : LOOK_LABEL.en}</span>}
                   />
                 </li>
               ))}

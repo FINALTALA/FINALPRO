@@ -11,6 +11,11 @@ import { randomUUID } from 'crypto';
 import { MediaUsageState, Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
 import { PeriodicTask } from '../common/periodic-task.util';
+import {
+  offerKey,
+  StoreOfferCardsService,
+} from '../discovery/store-offer-cards.service';
+import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 import { previewQuery } from '../platform-media/media-storage';
 import { PrismaService } from '../prisma/prisma.service';
@@ -36,6 +41,30 @@ import { localWall, resolveLocalSchedule } from './content-schedule.util';
 type Tx = Prisma.TransactionClient;
 const WORKER_INTERVAL_MS = 30_000;
 const usageOwner = (page: ContentPageKey) => `CONTENT_${page}`;
+
+/**
+ * Sections whose items ARE live products (the Trending «Look of the Week»):
+ * publication needs every item's product to be public with a real product
+ * photo, each product once. On the public read an item is shown only with
+ * its product resolved that way (its store's real card attached); an item
+ * without one (it lost its photo, was held, ...), or with the same offer as
+ * an earlier item, is dropped, and the section collapses when no item is
+ * left. The admin's order is kept.
+ */
+const LIVE_PRODUCT_ITEMS = new Map<string, string>([['trend.look', 'product']]);
+
+type OfferCard =
+  Awaited<ReturnType<StoreOfferCardsService['cards']>> extends Map<
+    string,
+    infer C
+  >
+    ? C
+    : never;
+/** What the product rule found besides "unavailable": the cards, and the public offers with no photo. */
+interface ProductCheck {
+  cards: Map<string, OfferCard>;
+  noPhoto: Set<string>;
+}
 
 function notFound(): never {
   throw new NotFoundException({
@@ -85,6 +114,8 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly fulfilment: FulfilmentEligibilityService,
+    private readonly offerCards: StoreOfferCardsService,
   ) {}
 
   onModuleInit() {
@@ -232,12 +263,24 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
       }
     }
     const refs = references(doc).filter((r) => enabled.has(r.section.id));
+    const check: ProductCheck = { cards: new Map(), noPhoto: new Set() };
     const unavailable = await this.unavailableRefs(
       tx,
       refs.map((r) => r.ref),
+      check,
     );
     for (const r of refs) {
-      if (unavailable.has(`${r.ref.refType}:${r.ref.refId}`)) {
+      if (r.ref.refType === 'product' && check.noPhoto.has(r.ref.refId)) {
+        problems.push({
+          section_id: r.section.id,
+          section_key: r.section.key,
+          item_id: r.itemId,
+          field: r.field,
+          code: 'PRODUCT_PHOTO_MISSING',
+          message:
+            'This product has no public product photo - add a photo to the product in its store, or pick another product',
+        });
+      } else if (unavailable.has(`${r.ref.refType}:${r.ref.refId}`)) {
         problems.push({
           section_id: r.section.id,
           section_key: r.section.key,
@@ -248,6 +291,28 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
         });
       }
     }
+    // A product appears once in a look.
+    for (const sec of doc.sections) {
+      const field = LIVE_PRODUCT_ITEMS.get(sec.key);
+      if (!sec.enabled || !field) continue;
+      const seen = new Set<string>();
+      for (const it of sec.items) {
+        const ref = it.fields[field] as RefValue | null;
+        if (!ref) continue;
+        if (seen.has(ref.refId)) {
+          problems.push({
+            section_id: sec.id,
+            section_key: sec.key,
+            item_id: it.id,
+            field,
+            code: 'PRODUCT_DUPLICATE',
+            message:
+              'This product is already in the look - each product appears once; pick another product or delete this row',
+          });
+        }
+        seen.add(ref.refId);
+      }
+    }
     return problems;
   }
 
@@ -255,6 +320,7 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
   private async unavailableRefs(
     tx: Tx | PrismaService,
     refs: RefValue[],
+    detail: ProductCheck = { cards: new Map(), noPhoto: new Set() },
   ): Promise<Set<string>> {
     const of = (t: string) => [
       ...new Set(refs.filter((r) => r.refType === t).map((r) => r.refId)),
@@ -310,20 +376,36 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
     }
     const products = of('product');
     if (products.length) {
-      const ok = new Set(
-        (
-          await tx.vendorOffer.findMany({
-            where: {
-              id: { in: products },
-              ...PUBLIC_OFFER,
-              vendor: { status: 'ACTIVE', storefrontPublished: true },
-            },
-            select: { id: true },
-          })
-        ).map((o) => o.id),
+      // The public product rule: ACTIVE, not under a platform hold, its
+      // store published and ACTIVE with an active subscription (the same
+      // check as the public cards, the cart and checkout).
+      const rows = await tx.vendorOffer.findMany({
+        where: {
+          id: { in: products },
+          ...PUBLIC_OFFER,
+          vendor: { status: 'ACTIVE', storefrontPublished: true },
+        },
+        select: { id: true, vendorId: true },
+      });
+      const sellable = await this.fulfilment.purchasableVendorIds(
+        rows.map((o) => o.vendorId),
+        tx,
       );
+      const publicIds = rows
+        .filter((o) => sellable.has(o.vendorId))
+        .map((o) => o.id);
+      // ... and shown only with its real public card carrying a real
+      // product photo (never the content's own title or image instead).
+      const cards = publicIds.length
+        ? await this.offerCards.cards(publicIds.map(offerKey))
+        : new Map<string, OfferCard>();
+      for (const id of publicIds) {
+        const card = cards.get(offerKey(id));
+        if (card?.image_url) detail.cards.set(id, card);
+        else detail.noPhoto.add(id);
+      }
       products
-        .filter((p) => !ok.has(p))
+        .filter((p) => !detail.cards.has(p))
         .forEach((p) => out.add(`product:${p}`));
     }
     return out;
@@ -1074,10 +1156,21 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
       ).map((a) => [a.id, a]),
     );
     const refs = references(doc).map((r) => r.ref);
-    const unavailable = await this.unavailableRefs(this.prisma, refs);
+    const productCheck: ProductCheck = { cards: new Map(), noPhoto: new Set() };
+    const unavailable = await this.unavailableRefs(
+      this.prisma,
+      refs,
+      productCheck,
+    );
     const refData = await this.refDetails(
       refs.filter((r) => !unavailable.has(`${r.refType}:${r.refId}`)),
     );
+    // A public product carries its real store card (name, price,
+    // availability, photo, sizes - the public card shape, no SKU).
+    for (const [id, card] of productCheck.cards) {
+      const k = `product:${id}`;
+      if (refData.has(k)) refData.set(k, { ...refData.get(k), card });
+    }
     const issues: {
       sectionId: string;
       itemId: string;
@@ -1173,13 +1266,23 @@ export class ContentStudioService implements OnModuleInit, OnModuleDestroy {
         const top = fields(s.fields, '');
         // Optional content that cannot render safely is omitted; a broken
         // item is dropped; the section collapses when nothing is left.
-        const items = s.items
+        let items = s.items
           .map((it) => ({
             id: it.id,
             ...fields(it.fields, it.id, def.items?.fields ?? []),
           }))
           .filter((x) => !x.broken)
           .map((x) => ({ id: x.id, fields: x.out }));
+        const liveField = LIVE_PRODUCT_ITEMS.get(s.key);
+        if (liveField) {
+          const seen = new Set<string>();
+          items = items.filter((it) => {
+            const ref = it.fields[liveField] as RefValue | null;
+            if (!ref || seen.has(ref.refId)) return false;
+            seen.add(ref.refId);
+            return true;
+          });
+        }
         return {
           id: s.id,
           key: s.key,

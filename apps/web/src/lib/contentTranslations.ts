@@ -16,10 +16,6 @@ export interface SuggestedTranslation {
   en: string;
 }
 
-const look = (item: string, nameAr: string, nameEn: string, altAr: string, altEn: string): SuggestedTranslation[] => [
-  { section: "trend.look", item, field: "title", ar: nameAr, en: nameEn },
-  { section: "trend.look", item, field: "image", alt: true, ar: altAr, en: altEn },
-];
 const gallery = (item: string, ar: string, en: string): SuggestedTranslation => ({
   section: "trend.collections",
   item,
@@ -33,12 +29,6 @@ export const SUGGESTED_TRANSLATIONS: Record<string, SuggestedTranslation[]> = {
   TRENDING: [
     { section: "trend.hero", item: null, field: "headline", ar: "الشتا\nعلى طريقتك", en: "Winter\nyour way" },
     { section: "trend.hero", item: null, field: "subline", ar: "الطقم الخمري، بطريقتك.", en: "The burgundy set, your way." },
-    ...look("jeans", "جينز أبيض واسع بخصر عالٍ", "Wide white high-waisted jeans", "جينز أبيض بقَصّة واسعة وخصر عالٍ", "White jeans with a wide-leg cut and a high waist"),
-    ...look("tote", "حقيبة جلد مضفور", "Woven leather bag", "حقيبة كتف من الجلد المضفور بلون بنّي داكن", "Dark brown woven leather shoulder bag"),
-    ...look("heels", "حذاء سلينغ باك بكعب مدبّب", "Slingback shoes with a pointed heel", "حذاء عنّابي من الجلد اللامع بمقدّمة مدبّبة وحزام خلفي", "Burgundy patent leather shoe with a pointed toe and a back strap"),
-    ...look("jacket", "جاكيت جلد واسع بحزام", "Oversized belted leather jacket", "جاكيت جلد عنّابي داكن واسع بياقة عريضة وحزام", "Oversized dark burgundy leather jacket with a wide collar and a belt"),
-    ...look("hoops", "حلق دائري ذهبي عريض", "Wide gold hoop earrings", "زوج أقراط دائرية ذهبية عريضة", "A pair of wide gold hoop earrings"),
-    ...look("tee", "تيشيرت قطني أبيض", "White cotton T-shirt", "تيشيرت قطني أبيض برقبة دائرية", "White cotton crew-neck T-shirt"),
     gallery("sand-linen", "عارضة بقميص كتّان بلون الرمل وبنطال واسع بلون العاج", "Model in a sand-coloured linen shirt and ivory wide-leg trousers"),
     gallery("quiet-tailoring", "رجل بقميص بولو محبوك بلون العاج وبنطال أسود ونظارة شمسية", "Man in an ivory knit polo shirt, black trousers and sunglasses"),
     gallery("mini-neutrals", "طفل بكنزة محبوكة بضفائر بلون الكريم وبنطال كتّان", "Child in a cream cable-knit sweater and linen trousers"),
