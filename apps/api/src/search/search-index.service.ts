@@ -9,6 +9,7 @@ import {
 } from '../taxonomy/taxonomy.service';
 import { compositionWords, templateSpecWords } from './public-spec-words';
 import { joinFields, normalizeSearchText, SearchFields } from './search-text';
+import { OFFER_NOT_HELD } from '../offers/platform-hold.util';
 
 /** One public store product as the search sees it. */
 export interface SearchDoc {
@@ -34,12 +35,24 @@ export interface SearchDoc {
  * of a published, ACTIVE store. The store's subscription is checked on top
  * of this, live, by SearchIndexService.publicOnly().
  */
-export const SEARCHABLE_OFFER: Prisma.VendorOfferWhereInput = {
+const INDEXED_OFFER: Prisma.VendorOfferWhereInput = {
   status: 'ACTIVE',
   taxonomyVersion: { not: null },
   audiences: { some: {} },
   categories: { some: {} },
   vendor: { storefrontPublished: true, status: 'ACTIVE' },
+};
+
+/**
+ * VIA phase 2C: the live rule adds "not under a platform hold". The cached
+ * text index (load) is built WITHOUT it, so a held product's text may match
+ * but publicOnly() - read live on every search and suggestion - never lets
+ * it show; a hold and a restore therefore apply on the very next request,
+ * whatever the cache's age, and on every API process.
+ */
+export const SEARCHABLE_OFFER: Prisma.VendorOfferWhereInput = {
+  ...INDEXED_OFFER,
+  ...OFFER_NOT_HELD,
 };
 
 const DEFAULT_TTL_MS = 30_000;
@@ -100,7 +113,8 @@ export class SearchIndexService {
     const seasonName = new Map(SEASONS.map((s) => [s.code, s]));
 
     const offers = await this.prisma.vendorOffer.findMany({
-      where: SEARCHABLE_OFFER,
+      // Not SEARCHABLE_OFFER: the hold is applied live (see above).
+      where: INDEXED_OFFER,
       select: {
         id: true,
         vendorId: true,

@@ -70,6 +70,7 @@ import {
   recordPriceChanges,
   snapshotPrices,
 } from './pricing/price-records';
+import { OPEN_HOLD_SELECT } from './platform-hold.util';
 
 const MEDIA_LIMITS: Record<'IMAGE' | 'VIDEO', number> = { IMAGE: 10, VIDEO: 3 };
 
@@ -352,11 +353,14 @@ export class VendorOffersController {
     const offers = await this.prisma.vendorOffer.findMany({
       where: { vendorId },
       orderBy: { createdAt: 'asc' },
+      // VIA phase 2C: the owner sees which products the platform holds.
+      include: { platformHolds: OPEN_HOLD_SELECT },
     });
     const loose = await this.unstructuredOfferIds(offers.map((o) => o.id));
-    return offers.map((o) => ({
+    return offers.map(({ platformHolds, ...o }) => ({
       ...this.offerToDto(o),
       classification_complete: o.taxonomyVersion !== null && !loose.has(o.id),
+      platform_hold: platformHolds[0]?.action ?? null,
     }));
   }
 

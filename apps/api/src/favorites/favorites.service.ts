@@ -11,6 +11,7 @@ import {
   SWITCHABLE_ALERT_TYPES,
   type SwitchableAlertType,
 } from './notification-preference-types';
+import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 
 function favoriteDto(r: {
   id: string;
@@ -113,7 +114,7 @@ export class FavoritesService {
       where: {
         id: dto.offer_variant_id,
         canonicalVariantId: { not: null },
-        vendorOffer: { status: 'ACTIVE' },
+        vendorOffer: PUBLIC_OFFER,
         vendor: { storefrontPublished: true, status: 'ACTIVE' },
       },
       select: { id: true },
@@ -164,7 +165,7 @@ export class FavoritesService {
             targetType: 'OFFER',
             offerVariant: {
               canonicalVariantId: { not: null },
-              vendorOffer: { status: 'ACTIVE' },
+              vendorOffer: PUBLIC_OFFER,
               vendor: { storefrontPublished: true, status: 'ACTIVE' },
             },
           },
@@ -224,7 +225,7 @@ export class FavoritesService {
       where: {
         id: offerVariantId,
         vendorOffer: {
-          status: 'ACTIVE',
+          ...PUBLIC_OFFER,
           vendor: { status: 'ACTIVE', storefrontPublished: true },
         },
       },

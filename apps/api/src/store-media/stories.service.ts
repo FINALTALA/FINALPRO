@@ -394,12 +394,16 @@ export class StoriesService {
         .filter((id): id is string => id !== null),
     );
     return {
-      items: stories.map((s) => ({
-        ...this.view(s),
-        product: s.vendorOfferId
-          ? (summaries.get(s.vendorOfferId) ?? null)
-          : null,
-      })),
+      items: stories
+        // A linked story whose product stopped being public between the
+        // two reads is left out - never shown with a missing product.
+        .filter((s) => !s.vendorOfferId || summaries.has(s.vendorOfferId))
+        .map((s) => ({
+          ...this.view(s),
+          product: s.vendorOfferId
+            ? (summaries.get(s.vendorOfferId) ?? null)
+            : null,
+        })),
     };
   }
 

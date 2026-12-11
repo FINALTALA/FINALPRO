@@ -1,4 +1,5 @@
 import { Prisma, ReelKind, ReelStatus } from '../../generated/prisma/client';
+import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 
 const STORE_AVAILABLE: Prisma.VendorWhereInput = {
   storefrontPublished: true,
@@ -7,7 +8,8 @@ const STORE_AVAILABLE: Prisma.VendorWhereInput = {
 
 /**
  * The one definition of a PUBLIC reel (list, files, views, reactions, saves,
- * reports): PUBLISHED, not deleted, its store available, and
+ * reports): PUBLISHED, not deleted, its store available, and (VIA phase 2C:
+ * "published" = PUBLIC_OFFER, ACTIVE and not under a platform hold)
  *  - a store reel (kind STORE): at least one of its products published now;
  *  - a product reel (kind PRODUCT): it is its product's «الريل الإعلاني
  *    الأساسي» and that product is published now. Any other product video is
@@ -25,12 +27,12 @@ export function publicReelWhere(
         OR: [
           {
             kind: ReelKind.STORE,
-            products: { some: { vendorOffer: { status: 'ACTIVE' } } },
+            products: { some: { vendorOffer: PUBLIC_OFFER } },
           },
           {
             kind: ReelKind.PRODUCT,
             productVideo: {
-              is: { isPrimary: true, vendorOffer: { status: 'ACTIVE' } },
+              is: { isPrimary: true, vendorOffer: PUBLIC_OFFER },
             },
           },
         ],
@@ -55,7 +57,7 @@ export function galleryVideoWhere(
         status: ReelStatus.PUBLISHED,
         deletedAt: null,
         vendor: STORE_AVAILABLE,
-        productVideo: { is: { vendorOffer: { status: 'ACTIVE' } } },
+        productVideo: { is: { vendorOffer: PUBLIC_OFFER } },
       },
       extra,
     ],

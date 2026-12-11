@@ -13,6 +13,7 @@ import {
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { computeEffectivePrice } from '../offers/pricing/effective-price.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { OFFER_NOT_HELD } from '../offers/platform-hold.util';
 
 /** At most this many cards. */
 export const MAX_RECOMMENDATIONS = 30;
@@ -74,6 +75,8 @@ export class ProductRecommendationsService {
       where: {
         id: offerId,
         status: 'ACTIVE',
+        // VIA phase 2C: a held product's page is "not found" to the public.
+        ...OFFER_NOT_HELD,
         vendor: { slug, storefrontPublished: true, status: 'ACTIVE' },
       },
       select: {
@@ -175,6 +178,7 @@ export class ProductRecommendationsService {
       where: {
         id: { not: currentOfferId },
         status: 'ACTIVE',
+        ...OFFER_NOT_HELD,
         taxonomyVersion: { not: null },
         audiences: { some: { audience: { in: audiences } } },
         categories: { some: { categoryCode: { in: categories } } },

@@ -9,6 +9,7 @@ import {
   isOfferKey,
   StoreOfferCardsService,
 } from './store-offer-cards.service';
+import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 
 export type BrowseSort =
   | 'newest'
@@ -341,7 +342,7 @@ export class DiscoveryBrowseService {
           {
             canonicalVariant: { canonicalProductId: { in: productIds } },
             vendorOffer: {
-              status: 'ACTIVE',
+              ...PUBLIC_OFFER,
               categories: {
                 some: { categoryCode: { in: facets.categoryCodes } },
               },
@@ -436,6 +437,9 @@ export class DiscoveryBrowseService {
       ) pr ON true
       WHERE cpv."canonicalProductId" = ANY(${ids}::text[])
         AND vo.status = 'ACTIVE'
+        -- VIA phase 2C: never an offer under a platform hold (PUBLIC_OFFER)
+        AND NOT EXISTS (SELECT 1 FROM offer_platform_holds h
+                         WHERE h."vendorOfferId" = vo.id AND h."releasedAt" IS NULL)
         AND v."storefrontPublished" = true
         AND v.status = 'ACTIVE'
         AND (${vendorIds === undefined} OR ov."vendorId" = ANY(${vendorIds ?? []}::text[]))

@@ -21,6 +21,7 @@ import {
   REEL_PRODUCTS_INCLUDE,
 } from './reels.rules';
 import { StoreMediaProducts } from './store-media-products';
+import { OFFER_NOT_HELD } from '../offers/platform-hold.util';
 
 /** The home panel draws at random from at most this many matching reels. */
 export const DISCOVERY_REELS_LIMIT = 100;
@@ -91,6 +92,7 @@ export class DiscoveryReelsService {
     );
     const offerMatch: Prisma.VendorOfferWhereInput = {
       status: 'ACTIVE',
+      ...OFFER_NOT_HELD,
       vendor: { storefrontPublished: true, status: 'ACTIVE' },
       ...(Object.keys(variantFilter).length
         ? { variants: { some: variantFilter } }
@@ -152,6 +154,7 @@ export class DiscoveryReelsService {
             where: {
               canonicalProductId: { in: canon },
               status: 'ACTIVE',
+              ...OFFER_NOT_HELD,
               vendor: { storefrontPublished: true, status: 'ACTIVE' },
               variants: { some: { canonicalVariantId: { not: null } } },
             },

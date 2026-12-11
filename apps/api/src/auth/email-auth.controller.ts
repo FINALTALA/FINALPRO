@@ -318,6 +318,14 @@ export class EmailAuthController {
           'This account is deactivated - use the reactivation flow to restore it',
       });
     }
+    // VIA phase 3: a platform suspension - the same refusal as the phone
+    // sign-in (SessionService.create also refuses it on every other path).
+    if (user.suspendedAt !== null) {
+      throw new ForbiddenException({
+        code: 'ACCOUNT_SUSPENDED',
+        message: 'This account is suspended by the platform',
+      });
+    }
     const token = await this.session(user);
     await this.auditLog.record({
       actorId: user.id,

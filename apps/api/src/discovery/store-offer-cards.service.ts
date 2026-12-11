@@ -15,6 +15,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { TaxonomyService } from '../taxonomy/taxonomy.service';
 import { primaryMediaUrl } from './comparison.service';
+import { OFFER_NOT_HELD } from '../offers/platform-hold.util';
 
 /**
  * «توحيد بطاقات المنتجات وإظهار المنتجات غير الموحّدة»: a store's ACTIVE
@@ -71,6 +72,8 @@ export class StoreOfferCardsService {
     const and: Prisma.VendorOfferWhereInput[] = [
       {
         status: 'ACTIVE',
+        // VIA phase 2C: never an offer under a platform hold.
+        ...OFFER_NOT_HELD,
         canonicalProductId: null,
         vendor: {
           AND: [{ storefrontPublished: true, status: 'ACTIVE' }, vendorFilter],

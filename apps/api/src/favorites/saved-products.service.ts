@@ -16,10 +16,13 @@ import {
   LATEST_PRICE_RECORD,
 } from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
+import { OFFER_NOT_HELD } from '../offers/platform-hold.util';
 
-/** A store product a shopper may see (and so save): ACTIVE, its store published and active. */
+/** A store product a shopper may see (and so save): ACTIVE, not under a
+ *  platform hold (VIA phase 2C), its store published and active. */
 const PUBLIC_OFFER = {
   status: 'ACTIVE' as const,
+  ...OFFER_NOT_HELD,
   vendor: { storefrontPublished: true, status: 'ACTIVE' as const },
 };
 

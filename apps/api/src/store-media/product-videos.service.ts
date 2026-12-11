@@ -7,6 +7,7 @@ import { ReelKind } from '../../generated/prisma/client';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { galleryVideoWhere, publicReelWhere } from './reels.rules';
+import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 import { reelMediaUrl } from './reels.service';
 
 /** At most this many products per previews request (one grid page). */
@@ -105,7 +106,10 @@ export class ProductVideosService {
           where: publicReelWhere({
             kind: ReelKind.STORE,
             vendorId: vendor.id,
-            products: { some: { vendorOfferId: offerId } },
+            // VIA phase 2C: only while this product itself is public
+            products: {
+              some: { vendorOfferId: offerId, vendorOffer: PUBLIC_OFFER },
+            },
           }),
           orderBy: [{ publishedAt: 'desc' }, { id: 'desc' }],
           take: 10,

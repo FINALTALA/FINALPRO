@@ -3,6 +3,7 @@ import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibili
 import { LATEST_PRICE_RECORD } from '../offers/pricing/honest-price.util';
 import { PrismaService } from '../prisma/prisma.service';
 import { offerSummaryDto } from '../vendors/store-offers-public.controller';
+import { PUBLIC_OFFER } from '../offers/platform-hold.util';
 
 /** The store's own product card fields (the store page's StoreOfferCardDto). */
 export type StoreProductSummary = ReturnType<typeof offerSummaryDto>;
@@ -28,7 +29,8 @@ export class StoreMediaProducts {
     const ids = [...new Set(offerIds)];
     if (ids.length === 0) return new Map();
     const offers = await this.prisma.vendorOffer.findMany({
-      where: { vendorId, id: { in: ids }, status: 'ACTIVE' },
+      // VIA phase 2C: PUBLIC_OFFER = ACTIVE and not under a platform hold.
+      where: { vendorId, id: { in: ids }, ...PUBLIC_OFFER },
       include: {
         variants: {
           orderBy: [{ offerColor: { sortOrder: 'asc' } }, { createdAt: 'asc' }],
