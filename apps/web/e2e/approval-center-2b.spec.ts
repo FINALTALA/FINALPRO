@@ -20,6 +20,7 @@ const DECISION_PAGE: Record<string, RegExp> = {
   REPORTED_REVIEW: /^\/admin\/reviews$/,
   ESCALATED_RETURN: /^\/admin\/returns$/,
   SIZE_GUIDE_REQUEST: /^\/admin\/size-guides\/requests$/,
+  TRY_ON_REVIEW: /^\/admin\/try-on$/,
 };
 
 async function staff(role: "PLATFORM_ADMIN" | "VERIFICATION_REVIEWER", lang: "ar" | "en" = "ar") {

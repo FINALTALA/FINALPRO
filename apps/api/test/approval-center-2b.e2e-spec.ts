@@ -14,7 +14,8 @@ import {
 import { uniqueTestPhone } from './helpers/test-phone';
 
 // VIA Control Center phase 2B - the Approval Center's counts
-// (GET /admin/approval-center/summary) over the seven EXISTING sources.
+// (GET /admin/approval-center/summary) over the seven EXISTING sources
+// (plus the try-on reviews source, which this suite leaves empty).
 // Runs on its OWN new, marked database so every count is exact: each
 // source gets items that must count and items that must not (decided,
 // not decidable, the user's own conflict), and every count is checked
@@ -403,7 +404,7 @@ describe('Phase 2B - Approval Center (e2e)', () => {
   }): Record<string, SourceRow> =>
     Object.fromEntries(body.sources.map((s) => [s.source, s]));
 
-  it('PLATFORM_ADMIN: all seven sources, each counting only what this admin can decide, each record once', async () => {
+  it('PLATFORM_ADMIN: all eight sources, each counting only what this admin can decide, each record once', async () => {
     const res = await get('/admin/approval-center/summary', admin.token).expect(
       200,
     );
@@ -416,6 +417,7 @@ describe('Phase 2B - Approval Center (e2e)', () => {
       'REPORTED_REVIEW',
       'ESCALATED_RETURN',
       'SIZE_GUIDE_REQUEST',
+      'TRY_ON_REVIEW',
     ]);
     const s = bySource(res.body);
     for (const v of Object.values(s)) expect(v.status).toBe('AVAILABLE');
@@ -427,6 +429,7 @@ describe('Phase 2B - Approval Center (e2e)', () => {
     expect(s.ESCALATED_RETURN.pending).toBe(1);
     expect(s.ESCALATED_RETURN.excluded_self).toBe(1);
     expect(s.SIZE_GUIDE_REQUEST.pending).toBe(1);
+    expect(s.TRY_ON_REVIEW.pending).toBe(0); // no try-on review in this suite
     expect(res.body.total).toBe(9);
     expect(res.body.partial).toBe(false);
     for (const v of Object.values(s))
@@ -533,6 +536,7 @@ describe('Phase 2B - Approval Center (e2e)', () => {
       '/admin/reviews/reported',
       '/admin/returns',
       '/admin/size-guide-requests?status=PENDING',
+      '/admin/try-on/pending',
     ]) {
       expect((await get(path, reviewer.token)).status).toBe(403);
     }
@@ -563,7 +567,7 @@ describe('Phase 2B - Approval Center (e2e)', () => {
       oldest_at: null,
     });
     expect(res.body.partial).toBe(true);
-    expect(res.body.total).toBe(8); // the other six still count
+    expect(res.body.total).toBe(8); // the other seven still count
 
     await prisma.sizeGuideRequest.updateMany({
       where: { status: 'PENDING' },

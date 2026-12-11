@@ -26,7 +26,8 @@ type SourceKey =
   | "BRAND_REQUEST"
   | "REPORTED_REVIEW"
   | "ESCALATED_RETURN"
-  | "SIZE_GUIDE_REQUEST";
+  | "SIZE_GUIDE_REQUEST"
+  | "TRY_ON_REVIEW";
 
 interface SourceSummary {
   source: SourceKey;
@@ -64,6 +65,7 @@ const DECISION_PAGE: Record<SourceKey, string> = {
   REPORTED_REVIEW: "/admin/reviews",
   ESCALATED_RETURN: "/admin/returns",
   SIZE_GUIDE_REQUEST: "/admin/size-guides/requests",
+  TRY_ON_REVIEW: "/admin/try-on",
 };
 
 /** The brand list's own server-side cap (BrandRequestsService.listForAdmin). */
@@ -124,6 +126,12 @@ interface SizeGuideRequest {
   message: string;
   created_at: string;
   offer?: { title: string; store: string };
+}
+interface TryOnReview {
+  id: string;
+  offer: { title_ar: string | null; store: { name: string } | null };
+  color: { name_ar?: string };
+  started_at: string;
 }
 
 interface Loaded {
@@ -231,6 +239,21 @@ async function loadSource(source: SourceKey, cursor: string | null, t: T): Promi
           status: t("ac.status.PENDING"),
           since: r.created_at,
           href: DECISION_PAGE.SIZE_GUIDE_REQUEST,
+        })),
+      };
+    }
+    case "TRY_ON_REVIEW": {
+      const items = await apiFetch<TryOnReview[]>("/admin/try-on/pending");
+      return {
+        next: null,
+        rows: items.map((r) => ({
+          id: r.id,
+          primary: r.offer.title_ar ?? "-",
+          secondary: r.color.name_ar ?? null,
+          related: r.offer.store?.name ?? null,
+          status: t("ac.status.PENDING"),
+          since: r.started_at,
+          href: DECISION_PAGE.TRY_ON_REVIEW,
         })),
       };
     }

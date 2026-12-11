@@ -103,6 +103,15 @@ export const FEATURE_FLAG_REGISTRY = {
     description:
       'يفصل التسوق عن مساحات العمل: أدوات المتجر والإدارة تحتاج دخولاً صريحاً لمساحة العمل (جرس التسوق يعرض إشعارات العميل فقط دائماً، مع العلم أو بدونه)',
   },
+  // «اعتماد تجربة الملابس للأدمن - VTON الجامعي» V1: gates the signed-in
+  // shopper read GET /try-on/offers/:offerId/colors/:colorId (always
+  // { available: false } when off - try-on/try-on-approvals.service.ts).
+  // The admin's approval page works whatever this says. Off by default; no
+  // shopper screen exists in V1.
+  try_on_university_enabled: {
+    description:
+      'يتحكم بإتاحة تجربة الملابس الجامعية (غير التجارية) للمتسوقات: في V1 القراءة العامة لأهلية اللون فقط، ولوحة اعتماد الأدمن تعمل دائماً',
+  },
 } as const satisfies Record<string, FeatureFlagDefinition>;
 
 export type FeatureFlagKey = keyof typeof FEATURE_FLAG_REGISTRY;

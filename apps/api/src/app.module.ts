@@ -39,6 +39,7 @@ import { OfferPairingsModule } from './offer-pairings/offer-pairings.module';
 import { OfferModerationModule } from './offer-moderation/offer-moderation.module';
 import { PlatformMediaModule } from './platform-media/platform-media.module';
 import { ContentStudioModule } from './content-studio/content-studio.module';
+import { TryOnModule } from './try-on/try-on.module';
 import { PlatformCollectionsModule } from './platform-collections/platform-collections.module';
 import { VendorPerformanceModule } from './vendor-performance/vendor-performance.module';
 import { StorePosModule } from './store-pos/store-pos.module';
@@ -83,6 +84,7 @@ import { WarehouseVerificationModule } from './warehouse-verification/warehouse-
     OfferModerationModule,
     PlatformMediaModule,
     ContentStudioModule,
+    TryOnModule,
     PlatformCollectionsModule,
     InventoryModule,
     DiscoveryModule,

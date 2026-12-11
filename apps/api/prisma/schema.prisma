@@ -187,6 +187,9 @@ model User {
   offerHoldsReleased            OfferPlatformHold[] @relation("OfferHoldReleasedBy")
   offerHoldCorrectionsSubmitted OfferPlatformHold[] @relation("OfferHoldCorrectionBy")
   offerHoldCorrectionsReturned  OfferPlatformHold[] @relation("OfferHoldCorrectionReturnedBy")
+  tryOnReviewsStarted           TryOnApproval[]     @relation("TryOnStartedBy")
+  tryOnDecisions                TryOnApproval[]     @relation("TryOnDecidedBy")
+  tryOnRevocations              TryOnApproval[]     @relation("TryOnRevokedBy")
 }
 
 /// Part 3, G.3: one-to-one with User. Split out (rather than folding
@@ -2077,6 +2080,7 @@ model VendorOffer {
   /// VIA phase 2C: platform moderation holds (at most one open). Separate
   /// from `status`, which stays the owner's own - see OfferPlatformHold.
   platformHolds           OfferPlatformHold[]
+  tryOnApprovals          TryOnApproval[]
 
   /// Review-round fix (Sprint 7 round 3, Blocker 2): lets
   /// ImportIdentifierRecord.vendorOffer below be a composite FK on
@@ -5358,6 +5362,7 @@ model OfferColor {
   variants      OfferVariant[]
   /// «فيديوهات المنتج»: this colour's own videos.
   videos        ProductVideo[]
+  tryOnApprovals TryOnApproval[]
 
   @@unique([vendorOfferId, id])
   @@unique([vendorOfferId, nameKey])
@@ -6147,6 +6152,64 @@ model OfferPlatformHold {
 /// videos for the Homepage, Trending, the editorial Ads page and
 /// Collections. Stored apart from merchant uploads (PLATFORM_MEDIA_DIR),
 /// under a generated key - never the uploader's filename.
+// ============================================================
+// «اعتماد تجربة الملابس للأدمن - VTON الجامعي» V1 (a university,
+// non-commercial feature). A PLATFORM_ADMIN decides, per offer COLOUR,
+// whether that colour may later be offered for a virtual try-on. V1 is the
+// decision record only: no person photo, no result, no generation, nothing
+// a shopper sees. Only a colour of an offer in the PUBLISHED trend.look of
+// TRENDING - a public upper garment (tops/blouses, jackets/coats), never a
+// kids' product, with a real PRIMARY photo - can be put up for review.
+//
+// PENDING / APPROVED are "live": at most one per colour (partial unique
+// index in the migration). A row is never rewritten when the product
+// changes: an approval LAPSES at read time when a condition stops holding
+// or the colour's primary photo is no longer `garmentImageUrl` (the photo
+// that was reviewed) - see try-on/try-on-eligibility.ts.
+// ============================================================
+
+enum TryOnApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVOKED
+}
+
+model TryOnApproval {
+  id              String              @id @default(uuid())
+  vendorId        String
+  vendorOfferId   String
+  vendorOffer     VendorOffer         @relation(fields: [vendorId, vendorOfferId], references: [vendorId, id], onDelete: Restrict, onUpdate: Cascade)
+  /// The colour reviewed - a colour of this same offer (composite key).
+  offerColorId    String
+  offerColor      OfferColor          @relation(fields: [vendorOfferId, offerColorId], references: [vendorOfferId, id], onDelete: Restrict, onUpdate: Cascade)
+  /// The colour's PRIMARY photo when the review started: the garment image reviewed.
+  garmentImageUrl String
+  status          TryOnApprovalStatus @default(PENDING)
+
+  startedById String
+  startedBy   User     @relation("TryOnStartedBy", fields: [startedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  startedAt   DateTime @default(now())
+
+  /// APPROVED / REJECTED (and REVOKED, which was APPROVED): who decided and
+  /// when; a note is required on REJECTED.
+  decidedById  String?
+  decidedBy    User?     @relation("TryOnDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  decidedAt    DateTime?
+  decisionNote String?
+
+  /// REVOKED (an APPROVED one withdrawn): who, when and why.
+  revokedById String?
+  revokedBy   User?     @relation("TryOnRevokedBy", fields: [revokedById], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  revokedAt   DateTime?
+  revokeNote  String?
+
+  @@index([vendorOfferId])
+  @@index([offerColorId])
+  @@index([status, startedAt])
+  @@map("try_on_approvals")
+}
+
 enum MediaCategory {
   HOMEPAGE
   TRENDING

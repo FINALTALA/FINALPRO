@@ -229,6 +229,12 @@ export function adminTiles(role: PlatformRoleName): HubTile[] {
         title: "استوديو المحتوى",
         description: "محتوى الرئيسية والرائج والإعلانات: مسودة ومعاينة ونشر وجدولة ونسخ سابقة",
       },
+      // «اعتماد تجربة الملابس للأدمن - VTON الجامعي» V1: decisions only.
+      {
+        href: "/admin/try-on",
+        title: "اعتماد تجربة الملابس",
+        description: "تجربة جامعية غير تجارية: اعتماد ألوان البلوزات والجاكيتات من إطلالة الترند المنشورة",
+      },
       // Phase 3: Users Management and Settings & Team.
       {
         href: "/admin/users",

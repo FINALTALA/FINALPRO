@@ -26,6 +26,7 @@ import { verificationQueueSql } from './verification-queue.controller';
  *  REPORTED_REVIEW         GET /admin/reviews/reported                        PLATFORM_ADMIN
  *  ESCALATED_RETURN        GET /admin/returns                                 PLATFORM_ADMIN
  *  SIZE_GUIDE_REQUEST      GET /admin/size-guide-requests?status=PENDING      PLATFORM_ADMIN
+ *  TRY_ON_REVIEW           GET /admin/try-on/pending                          PLATFORM_ADMIN
  *
  * Every count is of one source's own records (one row per sourceRecordId),
  * so nothing is counted twice; a reported review counts once however many
@@ -48,6 +49,7 @@ export const APPROVAL_SOURCES = [
   'REPORTED_REVIEW',
   'ESCALATED_RETURN',
   'SIZE_GUIDE_REQUEST',
+  'TRY_ON_REVIEW',
 ] as const;
 export type ApprovalSource = (typeof APPROVAL_SOURCES)[number];
 
@@ -233,6 +235,34 @@ export class ApprovalCenterController {
           }),
         ]);
         return { pending, oldest_at: oldest._min.createdAt };
+      }
+      case 'TRY_ON_REVIEW': {
+        // «اعتماد تجربة الملابس للأدمن» V1: colours waiting for a decision;
+        // never one of a store the admin belongs to (the moderation rule).
+        const memberships = await this.prisma.vendorUser.findMany({
+          where: { userId },
+          select: { vendorId: true },
+        });
+        const own = memberships.map((m) => m.vendorId);
+        const mine: Prisma.TryOnApprovalWhereInput = {
+          status: 'PENDING',
+          vendorId: { notIn: own },
+        };
+        const [pending, excluded, oldest] = await Promise.all([
+          this.prisma.tryOnApproval.count({ where: mine }),
+          this.prisma.tryOnApproval.count({
+            where: { status: 'PENDING', vendorId: { in: own } },
+          }),
+          this.prisma.tryOnApproval.aggregate({
+            where: mine,
+            _min: { startedAt: true },
+          }),
+        ]);
+        return {
+          pending,
+          oldest_at: oldest._min.startedAt,
+          excluded_self: excluded,
+        };
       }
     }
   }
