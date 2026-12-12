@@ -1,11 +1,13 @@
 import { EmailMessage, OrderEmailKind } from './email-transport';
-import { EmailLanguage, emailPage, webLink } from './email-page';
+import { EmailLanguage, emailPage, STORES, webLink } from './email-page';
 
 /**
  * «إشعارات المعاملات»: what an order email says - the store's name, what
  * happened, and a link to the order. Never an address, a phone, a price, a
  * pickup code or a reason someone typed. A refund is described only as what
- * the order records, never as money already received.
+ * the order records, never as money already received. Layout: email-page.ts
+ * (the store name(s) in bold; the «عرض الطلب» button only with a public
+ * https WEB_PUBLIC_BASE_URL, otherwise a pointer to «طلباتي» instead).
  */
 type Words = { subject: string; line: string };
 
@@ -107,6 +109,16 @@ const WORDS: Record<
   },
 };
 
+const EYEBROW: Record<EmailLanguage, { placed: string; update: string }> = {
+  ar: { placed: 'تأكيد الطلب', update: 'تحديث الطلب' },
+  en: { placed: 'Order confirmation', update: 'Order update' },
+};
+
+const NO_LINK_NOTE: Record<EmailLanguage, string> = {
+  ar: 'تجدين طلبك في «طلباتي» داخل حسابك في VIA.',
+  en: 'You can find your order under "My orders" in your VIA account.',
+};
+
 export function orderEmail(input: {
   kind: OrderEmailKind;
   to: string;
@@ -115,9 +127,9 @@ export function orderEmail(input: {
   branchOrderId: string | null;
   language: EmailLanguage;
 }): EmailMessage {
-  const { subject, line } = WORDS[input.kind][input.language](
-    input.stores.join(JOIN[input.language]),
-  );
+  const language = input.language;
+  // the line keeps a marker where the store name(s) go (bold in the HTML)
+  const { subject, line } = WORDS[input.kind][language](STORES);
   const url = webLink(
     input.branchOrderId
       ? `/cart?tab=orders&order=${encodeURIComponent(input.branchOrderId)}`
@@ -127,10 +139,19 @@ export function orderEmail(input: {
     kind: input.kind,
     to: input.to,
     subject,
-    ...emailPage(subject, [line], {
-      language: input.language,
-      link: url && {
-        label: input.language === 'ar' ? 'عرض الطلب' : 'View the order',
+    ...emailPage({
+      language,
+      variant: 'order',
+      eyebrow:
+        input.kind === 'order_placed'
+          ? EYEBROW[language].placed
+          : EYEBROW[language].update,
+      title: subject,
+      lines: [line],
+      stores: input.stores.join(JOIN[language]),
+      notes: url ? [] : [NO_LINK_NOTE[language]],
+      button: url && {
+        label: language === 'ar' ? 'عرض الطلب' : 'View the order',
         url,
       },
     }),

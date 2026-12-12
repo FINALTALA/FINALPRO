@@ -9,6 +9,10 @@ import {
 } from './email-transport';
 import { identityEmails } from './identity-emails';
 import { orderEmail } from './order-emails';
+import { webLink } from './email-page';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
 const quietLogger = () => ({ log: jest.fn(), error: jest.fn() });
 
@@ -258,6 +262,166 @@ describe('identity emails', () => {
     ];
     for (const m of all) {
       expect(`${m.subject} ${m.text}`).not.toMatch(/SMS|رسالة نصية/i);
+    }
+  });
+});
+
+describe('the VIA layout (every message)', () => {
+  const before = process.env.WEB_PUBLIC_BASE_URL;
+  afterEach(() => {
+    if (before === undefined) delete process.env.WEB_PUBLIC_BASE_URL;
+    else process.env.WEB_PUBLIC_BASE_URL = before;
+  });
+  const orderKinds: OrderEmailKind[] = [
+    'order_placed',
+    'order_ready_for_pickup',
+    'order_sent',
+    'order_confirm_receipt',
+    'order_cancelled',
+    'order_item_cancelled',
+    'order_delivery_failed',
+    'order_refund_approved',
+    'order_refund_automatic',
+  ];
+  const all = () => [
+    identityEmails.signupCode('a@example.test', '482913', 10),
+    identityEmails.passwordResetCode('a@example.test', '482913', 10),
+    identityEmails.emailSetCode('a@example.test', '482913', 10),
+    identityEmails.emailChangedNotice('a@example.test'),
+    identityEmails.addressInUseNotice('a@example.test'),
+    ...orderKinds.flatMap((kind) =>
+      (['ar', 'en'] as const).map((language) =>
+        orderEmail({
+          kind,
+          to: 'a@example.test',
+          stores: ['متجر ليان'],
+          branchOrderId: 'order-1',
+          language,
+        }),
+      ),
+    ),
+  ];
+
+  it('a text wordmark, inline styles and system fonts only: no image, SVG, style sheet, web font or tracking', () => {
+    process.env.WEB_PUBLIC_BASE_URL = 'https://shop.example.test';
+    for (const m of all()) {
+      expect(m.html).toContain('>VIA</div>');
+      expect(m.html).toContain('role="presentation"');
+      expect(m.html).not.toMatch(
+        /<img|<svg|<style|<link|<script|@import|@font-face|url\(|background-image/i,
+      );
+      // the only address in a message is its button's
+      const urls = m.html.match(/https?:\/\/[^"'\s<]+/g) ?? [];
+      for (const u of urls) {
+        expect(u.startsWith('https://shop.example.test/cart?tab=orders')).toBe(
+          true,
+        );
+      }
+      expect(m.text.startsWith('VIA\n')).toBe(true);
+    }
+  });
+
+  it('every message ends with the transactional footer, in its language', () => {
+    for (const m of all()) {
+      const en = m.html.includes('<html lang="en"');
+      expect(m.text + m.html).toContain(
+        en
+          ? 'This is a transactional message from VIA.'
+          : 'هذه رسالة معاملات من VIA.',
+      );
+      expect(m.html).toContain(
+        en ? 'lang="en" dir="ltr"' : 'lang="ar" dir="rtl"',
+      );
+    }
+  });
+
+  it('a code is shown once, large and left-to-right, with its lifetime; never in the preview line', () => {
+    for (const m of [
+      identityEmails.signupCode('a@example.test', '482913', 10),
+      identityEmails.passwordResetCode('a@example.test', '482913', 10),
+      identityEmails.emailSetCode('a@example.test', '482913', 10),
+    ]) {
+      expect(m.html.match(/482913/g)).toHaveLength(1);
+      expect(m.html).toMatch(
+        /<div dir="ltr" style="[^"]*font-size:36px[^"]*">482913<\/div>/,
+      );
+      expect(m.html).toContain('صالح لمدة 10 دقائق، ولمرة واحدة فقط.');
+      expect(m.text).toContain('الرمز: 482913');
+      const preview = /<div style="display:none[^>]*>([^<]*)<\/div>/.exec(
+        m.html,
+      );
+      expect(preview?.[1]).not.toContain('482913');
+    }
+  });
+
+  it('an order message shows the store in bold and a dark button only with a public https site', () => {
+    process.env.WEB_PUBLIC_BASE_URL = 'https://shop.example.test';
+    const linked = orderEmail({
+      kind: 'order_sent',
+      to: 'a@example.test',
+      stores: ['متجر ليان'],
+      branchOrderId: 'order-1',
+      language: 'ar',
+    });
+    expect(linked.html).toContain(
+      '<strong style="color:#241b20">متجر ليان</strong>',
+    );
+    expect(linked.html).toContain('>عرض الطلب</a>');
+    expect(linked.html).not.toContain('«طلباتي»');
+    for (const value of [
+      '',
+      'http://shop.example.test',
+      'https://localhost:3216',
+      'https://127.0.0.1',
+      'https://192.168.1.20',
+      'https://shop.local',
+    ]) {
+      process.env.WEB_PUBLIC_BASE_URL = value;
+      const m = orderEmail({
+        kind: 'order_sent',
+        to: 'a@example.test',
+        stores: ['متجر ليان'],
+        branchOrderId: 'order-1',
+        language: 'ar',
+      });
+      expect(m.html).not.toMatch(/href|localhost|127\.0\.0\.1|192\.168/);
+      expect(m.text).not.toMatch(/https?:/);
+      expect(m.html).toContain('«طلباتي»');
+    }
+  });
+
+  it('webLink: a public https address only', () => {
+    expect(webLink('/x', 'https://shop.example.test/')).toBe(
+      'https://shop.example.test/x',
+    );
+    for (const bad of [
+      undefined,
+      ' ',
+      'http://shop.example.test',
+      'https://localhost',
+      'https://app.localhost',
+      'https://[::1]:3000',
+      'https://10.0.0.5',
+      'https://172.20.1.1',
+    ]) {
+      expect(webLink('/x', bad)).toBeNull();
+    }
+  });
+
+  it('the local outbox writes the message as .txt and .html', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'email-outbox-spec-'));
+    try {
+      const m = identityEmails.emailChangedNotice('a@example.test');
+      const transport = new DevOutboxEmailTransport(dir);
+      (transport as unknown as { logger: { log: () => void } }).logger = {
+        log: () => undefined,
+      };
+      await transport.send(m);
+      const files = readdirSync(dir).sort();
+      expect(files.map((f) => f.split('.').pop())).toEqual(['html', 'txt']);
+      expect(readFileSync(join(dir, files[0]), 'utf8')).toBe(m.html);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

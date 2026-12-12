@@ -5,13 +5,16 @@ import { EmailKind, EmailMessage } from './email-transport';
  * «هوية البريد»: the identity messages - Arabic first, short, transactional.
  * No marketing, no tracking, no links: a code is typed on the site.
  * A notice never carries a code or anything else the reader could use.
+ * Layout: email-page.ts (a code is shown large, with its lifetime).
  */
-const SITE = 'ViA';
+const SITE = 'VIA';
 
 function codeMessage(
   kind: EmailKind,
   to: string,
   subject: string,
+  eyebrow: string,
+  title: string,
   lead: string,
   code: string,
   minutes: number,
@@ -20,12 +23,21 @@ function codeMessage(
     kind,
     to,
     subject,
-    ...emailPage(subject, [
-      lead,
-      `الرمز: ${code}`,
-      `صالح لمدة ${minutes} دقائق ولمرة واحدة فقط.`,
-      'لا تشاركي هذا الرمز مع أي أحد. إن لم تطلبيه فتجاهلي هذه الرسالة.',
-    ]),
+    ...emailPage({
+      variant: 'code',
+      eyebrow,
+      title,
+      lines: [lead],
+      code: {
+        value: code,
+        label: 'الرمز',
+        caption: `صالح لمدة ${minutes} دقائق، ولمرة واحدة فقط.`,
+      },
+      notes: [
+        'لا تشاركي هذا الرمز مع أي أحد، فلن يطلبه منك فريق VIA أبدًا.',
+        'إن لم تطلبيه فتجاهلي هذه الرسالة، ولن يتغيّر شيء في حسابك.',
+      ],
+    }),
   };
 }
 
@@ -35,7 +47,9 @@ export const identityEmails = {
       'signup_code',
       to,
       `رمز تأكيد بريدك في ${SITE}`,
-      'لإكمال إنشاء حسابك، أدخلي هذا الرمز في صفحة التأكيد.',
+      'تأكيد البريد',
+      'أكّدي بريدك لإكمال إنشاء حسابك',
+      'أدخلي هذا الرمز في صفحة التأكيد لإكمال إنشاء حسابك.',
       code,
       minutes,
     ),
@@ -44,6 +58,8 @@ export const identityEmails = {
       'password_reset_code',
       to,
       `رمز تعيين كلمة المرور في ${SITE}`,
+      'استعادة كلمة المرور',
+      'رمز تعيين كلمة مرور جديدة',
       'طُلب تعيين كلمة مرور جديدة لحسابك. أدخلي هذا الرمز لإكمال ذلك.',
       code,
       minutes,
@@ -53,6 +69,8 @@ export const identityEmails = {
       'email_set_code',
       to,
       `رمز تأكيد البريد الجديد في ${SITE}`,
+      'البريد الجديد',
+      'أكّدي بريدك الجديد',
       'لربط هذا البريد بحسابك، أدخلي هذا الرمز في صفحة البريد الإلكتروني.',
       code,
       minutes,
@@ -62,20 +80,30 @@ export const identityEmails = {
     kind: 'email_changed_notice',
     to,
     subject: `تنبيه أمان: تغيّر بريد حسابك في ${SITE}`,
-    ...emailPage(`تنبيه أمان: تغيّر بريد حسابك في ${SITE}`, [
-      'تغيّر البريد الإلكتروني المرتبط بحسابك، ولن يُستعمل هذا البريد للدخول بعد الآن.',
-      'إن لم تقومي بهذا التغيير، فتواصلي مع دعم المنصة فورًا.',
-    ]),
+    ...emailPage({
+      variant: 'notice',
+      eyebrow: 'تنبيه أمان',
+      title: 'تغيّر بريد حسابك',
+      lines: [
+        'تغيّر البريد الإلكتروني المرتبط بحسابك، ولن يُستعمل هذا البريد للدخول بعد الآن.',
+        'إن لم تقومي بهذا التغيير، فتواصلي مع دعم المنصة فورًا.',
+      ],
+    }),
   }),
   /** someone asked to use an address that already belongs to an account */
   addressInUseNotice: (to: string): EmailMessage => ({
     kind: 'address_in_use_notice',
     to,
     subject: `محاولة استعمال بريدك في ${SITE}`,
-    ...emailPage(`محاولة استعمال بريدك في ${SITE}`, [
-      'طلب أحدهم إنشاء حساب أو ربط حساب بهذا البريد، لكنه مرتبط بحسابك أصلًا، فلم نغيّر شيئًا.',
-      'إن كنتِ أنتِ، فسجّلي الدخول بهذا البريد، أو استعملي «نسيتِ كلمة المرور؟».',
-      'إن لم تكوني أنتِ، فلا داعي لأي إجراء.',
-    ]),
+    ...emailPage({
+      variant: 'notice',
+      eyebrow: 'تنبيه',
+      title: 'محاولة استعمال بريدك',
+      lines: [
+        'طلب أحدهم إنشاء حساب أو ربط حساب بهذا البريد، لكنه مرتبط بحسابك أصلًا، فلم نغيّر شيئًا.',
+        'إن كنتِ أنتِ، فسجّلي الدخول بهذا البريد، أو استعملي «نسيتِ كلمة المرور؟».',
+        'إن لم تكوني أنتِ، فلا داعي لأي إجراء.',
+      ],
+    }),
   }),
 };
