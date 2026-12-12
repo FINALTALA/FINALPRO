@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma, ProductAudience } from '../../generated/prisma/client';
+import { ViaCode } from '../common/via-code.util';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
+import { OFFER_OF_PUBLIC_CANONICALS } from '../matching/public-canonical-product';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   AUDIENCES,
@@ -26,6 +28,16 @@ export interface SearchDoc {
   nameAr: string;
   nameEn: string | null;
   fields: SearchFields;
+}
+
+/** Where an exact VIA code leads: the product in its own store. */
+export interface CodeMatch {
+  kind: ViaCode['kind'];
+  store_slug: string;
+  offer_id: string;
+  /** A version's colour and size, as the product page's address takes them. */
+  color: string | null;
+  size: string | null;
 }
 
 /**
@@ -217,6 +229,47 @@ export class SearchIndexService {
     return new Set(
       rows.filter((r) => sellable.has(r.vendorId)).map((r) => r.id),
     );
+  }
+
+  /**
+   * The product (and the version) a VIA code names, read live, or null. Only
+   * a product that is public right now AND whose store page opens: a hidden
+   * product's code gives null, exactly like a code that does not exist.
+   */
+  async publicByCode({ kind, code }: ViaCode): Promise<CodeMatch | null> {
+    const offer = await this.prisma.vendorOffer.findFirst({
+      where: {
+        AND: [
+          kind === 'product'
+            ? { viaCode: code }
+            : { variants: { some: { viaVariantCode: code } } },
+          SEARCHABLE_OFFER,
+          OFFER_OF_PUBLIC_CANONICALS,
+        ],
+      },
+      select: {
+        id: true,
+        vendorId: true,
+        vendor: { select: { slug: true } },
+        variants: {
+          where: { viaVariantCode: code },
+          select: { offerColorId: true, colorCode: true, sizeCode: true },
+        },
+      },
+    });
+    if (!offer) return null;
+    const sellable = await this.fulfilment.purchasableVendorIds([
+      offer.vendorId,
+    ]);
+    if (!sellable.has(offer.vendorId)) return null;
+    const version = offer.variants[0];
+    return {
+      kind,
+      store_slug: offer.vendor.slug,
+      offer_id: offer.id,
+      color: version?.offerColorId ?? version?.colorCode ?? null,
+      size: version?.sizeCode ?? null,
+    };
   }
 
   /** Drops the cached text (tests; never needed for correctness). */

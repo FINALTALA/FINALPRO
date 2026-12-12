@@ -4,6 +4,7 @@ import Link from "next/link";
 import { fillSt } from "@/lib/stockToolsText";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import SafeImage from "@/components/SafeImage";
+import ViaCode from "@/components/ViaCode";
 import { isUnauthorized } from "@/lib/apiErrors";
 import { exactTime, relativeTime } from "@/lib/branchOrders";
 import {
@@ -332,6 +333,10 @@ export default function StockLineView({
             <p className="sk-muted sk-codes">
               {t("sk.barcode")}: <bdi>{line.store_barcode}</bdi> · SKU <bdi>{line.sku}</bdi>
             </p>
+            <div className="sk-muted sk-codes">
+              <div>{t("via.id")}: <ViaCode code={line.via_code} testId="sk-via-id" /></div>
+              <div>{t("via.variant_id")}: <ViaCode code={line.via_variant_code} testId="sk-via-variant" /></div>
+            </div>
           </div>
           <Badges line={line} t={t} />
         </header>

@@ -27,7 +27,8 @@ const MAX_STORES = 12;
 /**
  * «تجربة البحث النصي وشاشة البحث الكبيرة» - public, for a visitor and a
  * signed-in shopper alike (no session is read, nothing is recorded):
- *  GET /search/products  results + filters + order + facet counts
+ *  GET /search/products  results + filters + order + facet counts; an exact
+ *                        VIA ID / VIA Variant ID answers with `code_match`
  *  GET /search/suggest   light suggestions while typing
  *  GET /search/stores    public stores whose name matches
  * Every input is checked here: the query's length, the taxonomy codes

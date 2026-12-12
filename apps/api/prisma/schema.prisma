@@ -1983,6 +1983,10 @@ enum ClothingCategoryTemplate {
 
 model VendorOffer {
   id                 String                    @id @default(uuid())
+  /// VIA ID («VIA-XXXX-XXXX»): the product's public code in its store,
+  /// unique across Via. Generated, checked and frozen by the database
+  /// (migration 20261227120000) - never sent by the application.
+  viaCode            String                    @unique @default(dbgenerated())
   vendorId           String
   vendor             Vendor                    @relation(fields: [vendorId], references: [id])
   canonicalProductId String?
@@ -2299,6 +2303,9 @@ enum MatchProposalStatus {
 /// creation time until that confirmation happens.
 model OfferVariant {
   id                         String                   @id @default(uuid())
+  /// VIA Variant ID («VIA-V-XXXX-XXXX»): this exact colour x size version's
+  /// public code. Same rules as VendorOffer.viaCode.
+  viaVariantCode             String                   @unique @default(dbgenerated())
   vendorId                   String
   vendor                     Vendor                   @relation(fields: [vendorId], references: [id])
   vendorOfferId              String

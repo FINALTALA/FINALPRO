@@ -31,6 +31,9 @@ export interface StockLine {
   color_name_en: string | null;
   color_hex: string | null;
   size_label: string | null;
+  /** VIA ID of the product, and of this exact colour x size version. */
+  via_code: string;
+  via_variant_code: string;
   sku: string;
   store_barcode: string;
   image_url: string | null;

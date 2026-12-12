@@ -7684,6 +7684,7 @@ html[data-embed="management"] .mypage-back { display: none; }
 .pdp-icon-button { display: grid; width: 38px; height: 38px; flex: 0 0 auto; place-items: center; padding: 0; border: 1px solid var(--pdp-line); border-radius: 50%; background: var(--pdp-card); color: var(--pdp-ink); cursor: pointer; }
 .pdp-icon-button:hover { border-color: var(--pdp-wine); color: var(--pdp-wine); }
 .pdp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-top: -8px; color: var(--pdp-muted); font-size: .82rem; }
+.pdp-via-id { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .pdp-meta-rating { display: inline-flex; align-items: center; gap: 6px; color: #b98a2e; text-decoration: none; }
 .pdp-stars { display: inline-flex; gap: 2px; color: #d9cfc4; }
 .pdp-stars span { display: inline-grid; }
@@ -9242,6 +9243,8 @@ html[dir="rtl"] .owner-details .owner-name-en { text-align: right; }
 /* stock and size tables: a reading table, grouped by colour */
 .owner-details .owner-scroll { overflow-x: auto; }
 .owner-details .owner-scroll:focus-visible { outline: 2px solid var(--wz-wine); outline-offset: 2px; border-radius: 8px; }
+.owner-details .owner-via-codes { margin-block-start: 16px; }
+.owner-details .owner-via-codes summary { cursor: pointer; min-block-size: 36px; align-content: center; color: var(--wz-wine); font-weight: 600; }
 .owner-details .owner-mini-table { inline-size: 100%; border-collapse: collapse; font-size: 0.92rem; font-variant-numeric: tabular-nums; }
 .owner-details .owner-mini-table th, .owner-details .owner-mini-table td { padding: 8px 14px; text-align: start; white-space: nowrap; }
 .owner-details .owner-mini-table thead th { color: var(--wz-muted); font-size: 0.8rem; font-weight: 600; border-block-end: 1px solid var(--wz-line-strong); }

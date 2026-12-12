@@ -1,4 +1,4 @@
-import { PUBLIC_CANONICAL_PRODUCT } from '../matching/public-canonical-product';
+import { OFFER_OF_PUBLIC_CANONICALS } from '../matching/public-canonical-product';
 import { compositionView } from '../offers/composition';
 import {
   colorLabel,
@@ -333,20 +333,7 @@ export class StoreOffersPublicController {
   ) {
     const vendor = await this.requireAvailableVendor(slug);
     const offer = await this.prisma.vendorOffer.findFirst({
-      where: {
-        id: offerId,
-        OR: [
-          { canonicalProductId: null },
-          { canonicalProduct: PUBLIC_CANONICAL_PRODUCT },
-        ],
-        variants: {
-          none: {
-            canonicalVariant: {
-              canonicalProduct: { NOT: PUBLIC_CANONICAL_PRODUCT },
-            },
-          },
-        },
-      },
+      where: { id: offerId, ...OFFER_OF_PUBLIC_CANONICALS },
       include: {
         // VIA phase 2C: a held offer's page is "not found" to the public.
         platformHolds: OPEN_HOLD_SELECT,
@@ -420,6 +407,8 @@ export class StoreOffersPublicController {
     const sizeGuideKind = await this.sizeGuides.visibleKindForOffer(offer.id);
     return {
       id: offer.id,
+      // VIA ID: the product's public code in this store
+      via_code: offer.viaCode,
       // PD-2: can this store take an order right now (published, active,
       // subscription) - the same check the cart and checkout apply.
       purchasable: fulfilment.purchasable,

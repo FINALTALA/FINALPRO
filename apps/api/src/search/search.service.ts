@@ -10,6 +10,7 @@ import {
   isOfferKey,
   StoreOfferCardsService,
 } from '../discovery/store-offer-cards.service';
+import { parseViaCode } from '../common/via-code.util';
 import { FulfilmentEligibilityService } from '../fulfilment/fulfilment-eligibility.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -172,6 +173,27 @@ export class SearchService {
   }
 
   async products(p: SearchProductsParams) {
+    // 0. an exact VIA code, before the text and before any correction: it
+    // names ONE product (the filters do not apply). A code that names no
+    // public product goes on as ordinary text - the answer never says
+    // whether it is unknown or hidden.
+    const code = parseViaCode(p.rawQuery);
+    const codeMatch = code ? await this.index.publicByCode(code) : null;
+    if (codeMatch) {
+      return {
+        code_match: codeMatch,
+        total: 0,
+        page: 1,
+        page_size: p.pageSize,
+        has_more: false,
+        sort: p.sort ?? 'relevance',
+        corrected_query: null,
+        items: [],
+        category_counts: {},
+        audience_counts: {},
+        category_intent: [],
+      };
+    }
     const all = await this.index.docs();
     const t = await this.taxonomy.get();
     const correction = p.query
@@ -268,6 +290,7 @@ export class SearchService {
     const items = await this.browse.cardsFor(pageKeys);
 
     return {
+      code_match: null,
       total: ordered.length,
       page: p.page,
       page_size: p.pageSize,

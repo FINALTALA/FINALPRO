@@ -12,6 +12,7 @@ import { HttpExceptionFilter } from './../src/common/filters/http-exception.filt
 import { DraftUploadSweepService } from './../src/offer-drafts/draft-upload-sweep.service';
 import { CanonicalNamingService } from './../src/matching/canonical-naming.service';
 import { OfferDraftsService } from './../src/offer-drafts/offer-drafts.service';
+import { parseViaCode } from './../src/common/via-code.util';
 import { PrismaService } from './../src/prisma/prisma.service';
 import {
   configureUploadServing,
@@ -894,11 +895,19 @@ describe('Product-entry wizard: offer drafts (e2e)', () => {
       );
       const prices = await prisma.offerVariant.findMany({
         where: { vendorOfferId: c.body.offer_id },
-        select: { basePrice: true },
+        select: { basePrice: true, viaVariantCode: true },
       });
       expect(prices.map((v) => Number(v.basePrice))).toEqual([
         120, 120, 120, 120, 120,
       ]);
+      // VIA Public Identifiers: one code for every colour x size
+      expect(
+        new Set(
+          prices
+            .filter((v) => parseViaCode(v.viaVariantCode)?.kind === 'variant')
+            .map((v) => v.viaVariantCode),
+        ).size,
+      ).toBe(5);
       await publish(s, c.body.offer_id).expect(200);
     });
 
@@ -1293,6 +1302,7 @@ describe('Product-entry wizard: offer drafts (e2e)', () => {
         where: { id: r.body.offer_id },
       });
       expect(offer.status).toBe('ACTIVE');
+      expect(parseViaCode(offer.viaCode)?.kind).toBe('product');
       expect(offer.firstPublishedAt).not.toBeNull();
       expect(offer.titleEn).toBe('');
       expect(

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ProductCard, { cardKey } from "@/components/ProductCard";
 import SizeLabel from "@/components/SizeLabel";
@@ -35,7 +36,16 @@ const PAGE_SIZE = 24;
 const SECTIONS: SearchAudience[] = ["WOMEN", "MEN", "KIDS"];
 const SECTION_PAGES: Record<SearchAudience, string> = { WOMEN: "/women", MEN: "/men", KIDS: "/kids" };
 
+/** An exact VIA ID / VIA Variant ID: the one product it names, in its store. */
+interface CodeMatch {
+  store_slug: string;
+  offer_id: string;
+  color: string | null;
+  size: string | null;
+}
+
 interface ProductsPage {
+  code_match?: CodeMatch | null;
   total: number;
   page: number;
   has_more: boolean;
@@ -47,6 +57,15 @@ interface ProductsPage {
   corrected_query: string | null;
   /** The categories the query names («فستان» = «فساتين»), ranked first by the API. */
   category_intent: { code: string; name_ar: string; name_en: string; audiences: SearchAudience[] }[];
+}
+
+/** The store's product page, on the version the code names (the page reads ?color and ?size). */
+function codeMatchHref(m: CodeMatch): string {
+  const p = new URLSearchParams();
+  if (m.color) p.set("color", m.color);
+  if (m.size) p.set("size", m.size);
+  const query = p.toString();
+  return `/store/${encodeURIComponent(m.store_slug)}/products/${m.offer_id}${query ? `?${query}` : ""}`;
 }
 
 const subscribeNever = () => () => {};
@@ -68,6 +87,7 @@ export default function SearchScreen() {
   const lang = useLang();
   const t = useCallback((key: string) => translate(lang, key), [lang]);
   const { state, setState } = useSearchState();
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const resultsMode = showsResults(state);
   // false while hydrating: the URL is not read yet, so a results link still looks like the portal
@@ -94,19 +114,25 @@ export default function SearchScreen() {
       const controller = new AbortController();
       controllerRef.current = controller;
       apiFetch<ProductsPage>(searchStateToApi(s, page, PAGE_SIZE), { auth: false, signal: controller.signal })
-        .then((data) =>
+        .then((data) => {
+          // an exact code opens its product (the skeleton stays meanwhile);
+          // «back» then returns to where the shopper was before searching
+          if (data.code_match) {
+            router.replace(codeMatchHref(data.code_match));
+            return;
+          }
           setResults({
             status: "ready",
             key: k,
             data: previous ? { ...data, items: [...previous.items, ...data.items] } : data,
-          }),
-        )
+          });
+        })
         .catch((err) => {
           if (controller.signal.aborted) return;
           setResults({ status: "error", key: k, tooShort: err instanceof ApiError && err.code === "QUERY_TOO_SHORT" });
         });
     },
-    [],
+    [router],
   );
   // A new state shows the skeleton by itself (`current` is null until an
   // answer for this key arrives); "more" and "retry" say so first.

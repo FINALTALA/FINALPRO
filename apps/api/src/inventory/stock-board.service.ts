@@ -194,12 +194,15 @@ export class StockBoardService {
       where: { vendorId, id: { in: ids } },
       select: {
         id: true,
+        viaVariantCode: true,
         vendorOfferId: true,
         sellerSku: true,
         storeInventoryBarcode: true,
         colour: true,
         size: true,
-        vendorOffer: { select: { titleAr: true, titleEn: true } },
+        vendorOffer: {
+          select: { viaCode: true, titleAr: true, titleEn: true },
+        },
         offerColor: {
           select: {
             nameAr: true,
@@ -481,12 +484,13 @@ function lineView(
   r: BoardSqlRow,
   v: {
     id: string;
+    viaVariantCode: string;
     vendorOfferId: string;
     sellerSku: string;
     storeInventoryBarcode: string;
     colour: string | null;
     size: string | null;
-    vendorOffer: { titleAr: string; titleEn: string };
+    vendorOffer: { viaCode: string; titleAr: string; titleEn: string };
     offerColor: {
       nameAr: string;
       nameEn: string | null;
@@ -511,6 +515,8 @@ function lineView(
       ? (v.offerColor.hex ?? v.offerColor.family.hex)
       : null,
     size_label: v.sizeOption?.label ?? v.size ?? null,
+    via_code: v.vendorOffer.viaCode,
+    via_variant_code: v.viaVariantCode,
     sku: v.sellerSku,
     store_barcode: v.storeInventoryBarcode,
     image_url: imageUrl,

@@ -9,6 +9,7 @@ import { IconBack, IconEdit, IconEye } from "@/components/product-wizard/wizardI
 import { CompositionView } from "@/components/CompositionView";
 import type { Composition } from "@/lib/composition";
 import { ErrorBanner } from "@/components/States";
+import ViaCode from "@/components/ViaCode";
 import { OfferCollectionsSummary } from "./collections/OfferCollectionsSummary";
 import { ClassifyProductPanel, RepublishButton, UnstructuredOptionsNote } from "./ClassifyProductPanel";
 import { OwnerProductVideos } from "./OwnerProductVideos";
@@ -25,6 +26,7 @@ import { useLang, useT } from "@/lib/useLang";
 
 interface OfferDto {
   id: string;
+  via_code: string;
   title_ar: string;
   title_en: string;
   status: "DRAFT" | "ACTIVE" | "INACTIVE" | "ARCHIVED";
@@ -40,6 +42,7 @@ interface OfferDto {
 }
 interface VariantDto {
   id: string;
+  via_variant_code: string;
   colour: string | null;
   size: string | null;
   base_price: string;
@@ -316,6 +319,7 @@ export function OfferDetailsView({
             <h1 className="owner-summary-title" dir="rtl" lang="ar">{offer.title_ar}</h1>
             {offer.title_en && <p className="owner-name-en" dir="ltr" lang="en">{offer.title_en}</p>}
             <dl className="owner-lines">
+              <div><dt>{t("via.id")}</dt><dd><ViaCode code={offer.via_code} testId="details-via-id" /></dd></div>
               {path && <div><dt>{t("details.category")}</dt><dd>{path}</dd></div>}
               {brandName && <div><dt>{t("catalog.col.brand")}</dt><dd>{brandName}</dd></div>}
               {first && <div><dt>{t("details.price")}</dt><dd className="owner-price">{money(first.base_price)}</dd></div>}
@@ -397,6 +401,33 @@ export function OfferDetailsView({
                 </li>
               ))}
             </ul>
+          )}
+          {groups.length > 0 && (
+            <details className="owner-via-codes" data-testid="details-via-variants">
+              <summary>{t("via.variants_title")}</summary>
+              <p className="wz-hint">{t("via.variants_note")}</p>
+              <div className="owner-scroll" role="region" aria-label={t("via.variants_title")} tabIndex={0}>
+                <table className="owner-mini-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{t("details.version")}</th>
+                      <th scope="col">{t("via.variant_id")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {groups.flatMap((g) => g.sizes.map((s) => ({ g, s }))).map(({ g, s }) => {
+                      const code = variants.find((v) => v.id === s.variantId)?.via_variant_code;
+                      return code ? (
+                        <tr key={s.variantId}>
+                          <th scope="row"><span className="owner-color-id">{swatch(g)} {g.name}{s.label && ` / ${s.label}`}</span></th>
+                          <td><ViaCode code={code} testId="details-via-variant" /></td>
+                        </tr>
+                      ) : null;
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </details>
           )}
           {(presentation?.shared_images ?? []).length > 0 && (
             <div className="owner-shared">

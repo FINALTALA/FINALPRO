@@ -19,6 +19,7 @@ import { SIZE_GUIDE_TEXT, type SizeGuidePublicDto } from "@/lib/sizeGuides";
 import { useLang } from "@/lib/useLang";
 import SafeImage from "@/components/SafeImage";
 import StoreCircle from "@/components/StoreCircle";
+import ViaCode from "@/components/ViaCode";
 import { EmptyState, ErrorBanner, SkeletonGrid } from "@/components/States";
 import { ApiError, apiFetch, newIdempotencyKey } from "@/lib/api";
 import { Availability, type ComparisonCardDto } from "@/lib/types";
@@ -85,6 +86,8 @@ interface OfferVariantDto {
 
 interface OfferDetailDto {
   id: string;
+  /** VIA ID of the product in this store (absent in a draft's preview). */
+  via_code?: string;
   vendor_id: string;
   vendor_slug: string;
   vendor_display_name: string;
@@ -943,6 +946,9 @@ export default function ProductDetailView({ source }: { source: ProductDetailSou
                   {rating.average !== null && <Stars value={rating.average} />}
                   <span>{fmt(t("pdp.n_ratings"), { n: rating.count })}</span>
                 </a>
+              )}
+              {data.via_code && (
+                <span className="pdp-via-id">{t("via.id")} <ViaCode code={data.via_code} testId="pdp-via-id" /></span>
               )}
             </div>
 
