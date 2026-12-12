@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
 import { SessionService } from '../../src/auth/session.service';
 import { CURRENT_PLATFORM_TERMS_VERSION } from '../../src/checkout/checkout.service';
+import { currentLegalVersions, recordAcceptances } from '../../src/legal/legal';
 import { PrismaService } from '../../src/prisma/prisma.service';
 import { uniqueTestPhone } from './test-phone';
 
@@ -34,6 +35,12 @@ export function tb26Fixtures(getApp: () => INestApplication) {
     });
     const profile = await prisma().customerProfile.create({
       data: { userId: user.id, displayName: 'TB26 Customer' },
+    });
+    // checkout asks for the current legal documents
+    const { TERMS, PRIVACY } = currentLegalVersions();
+    await recordAcceptances(prisma(), user.id, {
+      ...(TERMS ? { TERMS } : {}),
+      ...(PRIVACY ? { PRIVACY } : {}),
     });
     const token = await newSession(user.id);
     return { token, userId: user.id, customerId: profile.id, phone };
@@ -122,25 +129,27 @@ export function tb26Fixtures(getApp: () => INestApplication) {
         status: 'PUBLISHED',
       },
     });
-    const o = await prisma().vendorOffer.create({
-      data: {
-        vendorId: s.vendorId,
-        titleAr: 'فستان',
-        titleEn: 'Dress',
-        status: 'DRAFT',
-        taxonomyVersion: 1,
-        requiresTaxonomy: true,
-      },
-    });
-    await prisma().vendorOfferAudience.create({
-      data: { vendorId: s.vendorId, vendorOfferId: o.id, audience: 'WOMEN' },
-    });
-    await prisma().vendorOfferCategory.create({
-      data: {
-        vendorId: s.vendorId,
-        vendorOfferId: o.id,
-        categoryCode: 'DRESSES_WOMEN',
-      },
+    // one transaction: the database checks at commit that a classified
+    // product has its audience and category
+    const o = await prisma().$transaction(async (tx) => {
+      const created = await tx.vendorOffer.create({
+        data: {
+          vendorId: s.vendorId,
+          titleAr: 'فستان',
+          titleEn: 'Dress',
+          status: 'DRAFT',
+          taxonomyVersion: 1,
+          requiresTaxonomy: true,
+        },
+      });
+      const link = { vendorId: s.vendorId, vendorOfferId: created.id };
+      await tx.vendorOfferAudience.create({
+        data: { ...link, audience: 'WOMEN' },
+      });
+      await tx.vendorOfferCategory.create({
+        data: { ...link, categoryCode: 'DRESSES_WOMEN' },
+      });
+      return created;
     });
     const cv = await prisma().canonicalProductVariant.create({
       data: {
@@ -294,12 +303,17 @@ export function tb26Fixtures(getApp: () => INestApplication) {
       // «إدارة طلبات الفرع v2» phase 2: the mandatory checklist and «جاهز»
       // (the real endpoints) before the hand-over
       await prepareAndReady(s, complete.by, order.id, complete.workspace);
+      // the confirmation no longer carries the code: it exists once ready
+      const { pickupCode } = await prisma().branchOrder.findUniqueOrThrow({
+        where: { id: order.id },
+        select: { pickupCode: true },
+      });
       await staff(
         s,
         complete.by,
         order.id,
         'pickup-handover',
-        { pickup_code: order.pickup_code },
+        { pickup_code: pickupCode },
         complete.workspace,
       ).expect(201);
     }

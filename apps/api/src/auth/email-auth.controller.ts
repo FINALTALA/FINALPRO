@@ -10,7 +10,6 @@ import {
   HttpStatus,
   Post,
   Req,
-  ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
@@ -18,8 +17,10 @@ import * as bcrypt from 'bcryptjs';
 import { Request } from 'express';
 import { Prisma } from '../../generated/prisma/client';
 import { AuditLogService } from '../audit/audit-log.service';
-import { EmailService } from '../email/email.service';
-import { identityEmails } from '../email/identity-emails';
+import {
+  enqueueAddressInUseNotice,
+  enqueueEmailChangedNotice,
+} from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
 import { acceptedPublishedVersions, recordAcceptances } from '../legal/legal';
@@ -94,9 +95,14 @@ function throwForCodeFailure(
  * here (POST /auth/email/set/*).
  *
  * Never revealed: whether an address has an account (every code request
- * answers CODE_REQUESTED, sends in the background, and counts against the
- * same per-address limit). Never stored or logged: a code (only its
- * salted hash), a message body, or an address in the audit trail.
+ * answers CODE_REQUESTED, leaves the sending to the email outbox, and counts
+ * against the same per-address limit). Never stored or logged: a code (only its
+ * salted hash), a message body, or an address in the audit trail. The address
+ * itself IS stored where it is needed: on the account once proven, on the
+ * EmailCode (the address its code is for), and - for a notice to an address
+ * the account has just left - on its email_outbox row until that row is
+ * finished. A final account erasure removes all three for that account
+ * (AccountErasureService); the address can then register a new account.
  * Limits: per IP (@Throttle) and per address (hitEmailLimit).
  */
 @Controller('auth/email')
@@ -104,7 +110,6 @@ export class EmailAuthController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly codes: EmailCodesService,
-    private readonly email: EmailService,
     private readonly sessions: SessionService,
     private readonly auditLog: AuditLogService,
     private readonly redis: RedisService,
@@ -146,15 +151,12 @@ export class EmailAuthController {
     await hitEmailLimit(this.redis, 'request', email);
     const passwordHash = await bcrypt.hash(dto.password, 10);
     if (await this.verifiedUser(email)) return CODE_REQUESTED;
-    const { code, minutes } = await this.codes.issue({
+    await this.codes.issue({
       purpose: 'SIGNUP',
       email,
       emailDisplay: dto.email.trim(),
       passwordHash,
     });
-    this.email.sendInBackground(
-      identityEmails.signupCode(email, code, minutes),
-    );
     return CODE_REQUESTED;
   }
 
@@ -170,15 +172,12 @@ export class EmailAuthController {
       email,
     });
     if (pending?.passwordHash && !(await this.verifiedUser(email))) {
-      const { code, minutes } = await this.codes.issue({
+      await this.codes.issue({
         purpose: 'SIGNUP',
         email,
         emailDisplay: pending.emailDisplay,
         passwordHash: pending.passwordHash,
       });
-      this.email.sendInBackground(
-        identityEmails.signupCode(email, code, minutes),
-      );
     }
     return CODE_REQUESTED;
   }
@@ -348,15 +347,12 @@ export class EmailAuthController {
     await hitEmailLimit(this.redis, 'request', email);
     const user = await this.verifiedUser(email);
     if (user && user.deactivatedAt === null) {
-      const { code, minutes } = await this.codes.issue({
+      await this.codes.issue({
         purpose: 'PASSWORD_RESET',
         email,
         emailDisplay: user.email ?? email,
         userId: user.id,
       });
-      this.email.sendInBackground(
-        identityEmails.passwordResetCode(email, code, minutes),
-      );
     }
     return CODE_REQUESTED;
   }
@@ -459,26 +455,16 @@ export class EmailAuthController {
     }
     await hitEmailLimit(this.redis, 'request', email);
     const owner = await this.verifiedUser(email);
-    try {
-      if (owner) {
-        // the address is someone else's: they are told, nothing changes
-        // (the same answer here - no account is revealed)
-        await this.email.send(identityEmails.addressInUseNotice(email));
-      } else {
-        const { code, minutes } = await this.codes.issue({
-          purpose: 'EMAIL_SET',
-          email,
-          emailDisplay: dto.email.trim(),
-          userId: user.id,
-        });
-        await this.email.send(
-          identityEmails.emailSetCode(email, code, minutes),
-        );
-      }
-    } catch {
-      throw new ServiceUnavailableException({
-        code: 'EMAIL_NOT_SENT',
-        message: 'The email could not be sent right now - try again later',
+    if (owner) {
+      // the address is someone else's: they are told, nothing changes
+      // (the same answer here - no account is revealed)
+      await enqueueAddressInUseNotice(this.prisma, owner.id);
+    } else {
+      await this.codes.issue({
+        purpose: 'EMAIL_SET',
+        email,
+        emailDisplay: dto.email.trim(),
+        userId: user.id,
       });
     }
     return CODE_REQUESTED;
@@ -535,6 +521,17 @@ export class EmailAuthController {
           },
           tx,
         );
+        if (
+          before.emailVerifiedAt &&
+          before.emailNormalized &&
+          before.emailNormalized !== updated.emailNormalized
+        ) {
+          await enqueueEmailChangedNotice(tx, {
+            userId: current.id,
+            oldAddress: before.emailNormalized,
+            emailCodeId: check.row.id,
+          });
+        }
         return { ok: true as const, updated };
       });
     } catch (err) {
@@ -550,15 +547,6 @@ export class EmailAuthController {
       throw err;
     }
     if (!result.ok) throwForCodeFailure(result.reason);
-    if (
-      before.emailVerifiedAt &&
-      before.emailNormalized &&
-      before.emailNormalized !== result.updated.emailNormalized
-    ) {
-      this.email.sendInBackground(
-        identityEmails.emailChangedNotice(before.emailNormalized),
-      );
-    }
     return {
       email: result.updated.email,
       email_verified: true,

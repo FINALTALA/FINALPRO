@@ -1,15 +1,20 @@
 import { Global, Module } from '@nestjs/common';
 import { EMAIL_TRANSPORT } from './email-transport';
 import { selectEmailTransport } from './email-transport.factory';
-import { EmailService } from './email.service';
+import { EmailCodesService } from '../auth/email-codes.service';
+import { EmailOutboxRelayService } from './email-outbox-relay.service';
 
-/** «هوية البريد»: the one email foundation (identity messages only for now). */
+/**
+ * The one email foundation: callers write email_outbox rows (email-outbox.ts),
+ * EmailOutboxRelayService sends them through the chosen transport.
+ */
 @Global()
 @Module({
   providers: [
     { provide: EMAIL_TRANSPORT, useFactory: () => selectEmailTransport() },
-    EmailService,
+    EmailCodesService,
+    EmailOutboxRelayService,
   ],
-  exports: [EmailService, EMAIL_TRANSPORT],
+  exports: [EmailCodesService, EmailOutboxRelayService],
 })
 export class EmailModule {}

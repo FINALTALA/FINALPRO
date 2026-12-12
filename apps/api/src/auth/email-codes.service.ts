@@ -5,6 +5,7 @@ import {
   EmailCodePurpose,
   Prisma,
 } from '../../generated/prisma/client';
+import { enqueueCodeEmail } from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 
 /** A code lives 10 minutes and allows 5 wrong tries. */
@@ -14,6 +15,14 @@ export const EMAIL_CODE_MAX_ATTEMPTS = 5;
 function hashCode(code: string, salt: string): string {
   return createHash('sha256').update(`${salt}:${code}`).digest('hex');
 }
+
+const expiry = () => new Date(Date.now() + EMAIL_CODE_TTL_MINUTES * 60_000);
+
+const EMAIL_KIND = {
+  SIGNUP: 'signup_code',
+  PASSWORD_RESET: 'password_reset_code',
+  EMAIL_SET: 'email_set_code',
+} as const satisfies Record<EmailCodePurpose, string>;
 
 export type EmailCodeCheck =
   | { ok: true; row: EmailCode }
@@ -32,6 +41,10 @@ export function normalizeEmail(raw: string): string {
  * (consumedAt, set atomically), expires after EMAIL_CODE_TTL_MINUTES and
  * stops after EMAIL_CODE_MAX_ATTEMPTS wrong tries. The callers add the
  * per-address and per-IP request limits.
+ *
+ * A request only records THAT a code is wanted (issue(), with the email in
+ * the email outbox); the code itself is made at the moment its email is
+ * sent (generateForSending()), so it never has to be stored in between.
  */
 @Injectable()
 export class EmailCodesService {
@@ -43,34 +56,59 @@ export class EmailCodesService {
     emailDisplay: string;
     userId?: string | null;
     passwordHash?: string | null;
-  }): Promise<{ code: string; minutes: number }> {
-    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
-    const salt = randomBytes(16).toString('hex');
-    const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.emailCode.updateMany({
+  }): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.emailCode.updateMany({
         where: {
           email: input.email,
           purpose: input.purpose,
           ...(input.userId ? { userId: input.userId } : {}),
           consumedAt: null,
         },
-        data: { consumedAt: now, passwordHash: null },
-      }),
-      this.prisma.emailCode.create({
+        data: { consumedAt: new Date(), passwordHash: null },
+      });
+      const row = await tx.emailCode.create({
         data: {
           purpose: input.purpose,
           email: input.email,
           emailDisplay: input.emailDisplay,
           userId: input.userId ?? null,
           passwordHash: input.passwordHash ?? null,
-          codeHash: hashCode(code, salt),
-          codeSalt: salt,
-          expiresAt: new Date(now.getTime() + EMAIL_CODE_TTL_MINUTES * 60_000),
+          // random bytes, the hash of no code: until the email is sent
+          // nothing can match
+          codeHash: randomBytes(32).toString('hex'),
+          codeSalt: randomBytes(16).toString('hex'),
+          expiresAt: expiry(),
         },
-      }),
-    ]);
-    return { code, minutes: EMAIL_CODE_TTL_MINUTES };
+      });
+      await enqueueCodeEmail(tx, EMAIL_KIND[input.purpose], row);
+    });
+  }
+
+  /**
+   * The email relay only: a fresh code for a request still pending, valid
+   * from now. Null when it was used or replaced meanwhile. A retried email
+   * carries a new code, so only the newest email of a request works.
+   */
+  async generateForSending(
+    id: string,
+  ): Promise<{ email: string; code: string; minutes: number } | null> {
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const salt = randomBytes(16).toString('hex');
+    const { count } = await this.prisma.emailCode.updateMany({
+      where: { id, consumedAt: null },
+      data: {
+        codeHash: hashCode(code, salt),
+        codeSalt: salt,
+        expiresAt: expiry(),
+      },
+    });
+    if (count !== 1) return null;
+    const row = await this.prisma.emailCode.findUniqueOrThrow({
+      where: { id },
+      select: { email: true },
+    });
+    return { email: row.email, code, minutes: EMAIL_CODE_TTL_MINUTES };
   }
 
   /** The newest pending code of this address + purpose (+ account). */

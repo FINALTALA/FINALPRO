@@ -1319,6 +1319,58 @@ model OutboxEvent {
   @@map("outbox_events")
 }
 
+/// «البريد والإشعارات الخارجية v1» (2026-12-12): one email still to be sent
+/// (or already dealt with). Written in the same transaction as the fact it
+/// reports; EmailOutboxRelayService is the only sender. Holds what is needed
+/// to WRITE the message at send time - never a body, a subject, a code or a
+/// password. The recipient's address is normally read when sending (from
+/// the account, or from the EmailCode, which keeps the address its code is
+/// for). toAddress is the one exception - the address an account has just
+/// LEFT - and stays only until the row is finished (sent, skipped or finally
+/// failed), then it is cleared. An account erasure deletes its rows. Ids are
+/// plain (no FK): a target that is gone simply means nothing is sent.
+model EmailOutbox {
+  id              String            @id @default(uuid())
+  /// EmailKind in email-transport.ts
+  kind            String
+  /// one fact, one email: a repeated event inserts nothing
+  dedupeKey       String            @unique
+  userId          String?
+  emailCodeId     String?
+  customerOrderId String?
+  branchOrderId   String?
+  toAddress       String?
+  /// the provider's idempotency key: kept while an attempt's outcome is
+  /// unknown (timeout, crash), replaced after a clear refusal. The provider
+  /// honours it for a limited time only (Brevo: 30 minutes)
+  providerKey     String            @default(uuid())
+  status          EmailOutboxStatus @default(PENDING)
+  attemptCount    Int               @default(0)
+  availableAt     DateTime          @default(now())
+  /// past this moment the message is no longer worth sending
+  expiresAt       DateTime
+  lockedAt        DateTime?
+  lockToken       String?
+  /// a short reason only (an HTTP status, an error name) - no address/body
+  lastError       String?
+  sentAt          DateTime?
+  createdAt       DateTime          @default(now())
+
+  @@index([status, availableAt])
+  @@index([userId])
+  @@map("email_outbox")
+}
+
+enum EmailOutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  /// deliberately not sent: delivery is off, too late, or nobody to send to
+  SKIPPED
+  /// every attempt failed
+  DEAD_LETTER
+}
+
 /// Sprint 19 (FR-NOTIF-008, G-NO-02): the one in-app notification
 /// surface this codebase has. Deliberately carries no free-text from
 /// any source payload (not StockMovement.reasonNote, not

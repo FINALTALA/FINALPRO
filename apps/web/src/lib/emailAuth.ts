@@ -12,7 +12,6 @@ const EMAIL_ERROR_TEXT: Record<string, string> = {
   EMAIL_CODE_EXPIRED: "انتهت صلاحية هذا الرمز. اطلبي رمزًا جديدًا.",
   EMAIL_CODE_TOO_MANY_ATTEMPTS: "محاولات خاطئة كثيرة لهذا الرمز. اطلبي رمزًا جديدًا.",
   EMAIL_RATE_LIMITED: "طلبات كثيرة لهذا البريد. انتظري قليلًا ثم حاولي مرة أخرى.",
-  EMAIL_NOT_SENT: "تعذّر إرسال البريد الآن. حاولي بعد قليل.",
   EMAIL_UNCHANGED: "هذا هو بريدك الحالي.",
   EMAIL_UNAVAILABLE: "لا يمكن استخدام هذا البريد. اختاري بريدًا آخر.",
   PASSWORD_INCORRECT: "كلمة المرور الحالية غير صحيحة.",

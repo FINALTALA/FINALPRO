@@ -1,3 +1,4 @@
+import { emailPage } from './email-page';
 import { EmailKind, EmailMessage } from './email-transport';
 
 /**
@@ -6,18 +7,6 @@ import { EmailKind, EmailMessage } from './email-transport';
  * A notice never carries a code or anything else the reader could use.
  */
 const SITE = 'ViA';
-
-function page(title: string, lines: string[]): { text: string; html: string } {
-  const text = [title, '', ...lines, '', `فريق ${SITE}`].join('\n');
-  const escape = (s: string) =>
-    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const html = `<!doctype html><html lang="ar" dir="rtl"><body style="font-family:Tahoma,Arial,sans-serif;line-height:1.7;color:#2d2620">
-<h1 style="font-size:20px;margin:0 0 16px">${escape(title)}</h1>
-${lines.map((l) => `<p style="margin:0 0 10px">${escape(l)}</p>`).join('\n')}
-<p style="margin:20px 0 0;color:#6b5f5a">فريق ${SITE}</p>
-</body></html>`;
-  return { text, html };
-}
 
 function codeMessage(
   kind: EmailKind,
@@ -31,7 +20,7 @@ function codeMessage(
     kind,
     to,
     subject,
-    ...page(subject, [
+    ...emailPage(subject, [
       lead,
       `الرمز: ${code}`,
       `صالح لمدة ${minutes} دقائق ولمرة واحدة فقط.`,
@@ -73,7 +62,7 @@ export const identityEmails = {
     kind: 'email_changed_notice',
     to,
     subject: `تنبيه أمان: تغيّر بريد حسابك في ${SITE}`,
-    ...page(`تنبيه أمان: تغيّر بريد حسابك في ${SITE}`, [
+    ...emailPage(`تنبيه أمان: تغيّر بريد حسابك في ${SITE}`, [
       'تغيّر البريد الإلكتروني المرتبط بحسابك، ولن يُستعمل هذا البريد للدخول بعد الآن.',
       'إن لم تقومي بهذا التغيير، فتواصلي مع دعم المنصة فورًا.',
     ]),
@@ -83,7 +72,7 @@ export const identityEmails = {
     kind: 'address_in_use_notice',
     to,
     subject: `محاولة استعمال بريدك في ${SITE}`,
-    ...page(`محاولة استعمال بريدك في ${SITE}`, [
+    ...emailPage(`محاولة استعمال بريدك في ${SITE}`, [
       'طلب أحدهم إنشاء حساب أو ربط حساب بهذا البريد، لكنه مرتبط بحسابك أصلًا، فلم نغيّر شيئًا.',
       'إن كنتِ أنتِ، فسجّلي الدخول بهذا البريد، أو استعملي «نسيتِ كلمة المرور؟».',
       'إن لم تكوني أنتِ، فلا داعي لأي إجراء.',

@@ -12,6 +12,7 @@ import {
   Prisma,
 } from '../../generated/prisma/client';
 import { PeriodicTask } from '../common/periodic-task.util';
+import { enqueueOrderEmail } from '../email/email-outbox';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationChannelService } from './notification-channel.service';
 import {
@@ -805,6 +806,18 @@ export class OutboxRelayService implements OnModuleInit, OnModuleDestroy {
         targetId,
         data,
       });
+      // 2026-12-12: an order's state change also goes to the shopper's
+      // verified email. Only a row for the email relay is written here, with
+      // the in-app notification it accompanies (both or neither).
+      if (audience === 'CUSTOMER' && targetType === 'BRANCH_ORDER') {
+        await enqueueOrderEmail(tx, {
+          outboxEventId,
+          eventType,
+          recipientUserId,
+          branchOrderId: targetId,
+          singleItem: typeof payload.item_id === 'string',
+        });
+      }
     }
     return true;
   }

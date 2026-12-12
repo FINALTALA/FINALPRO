@@ -52,8 +52,12 @@ export type ErasureOutcome = 'erased' | 'not_due' | 'blocked_last_owner';
  *
  * REMOVED or BLANKED, in one transaction per account:
  *  - the phone (a non-phone placeholder - the number can register a new
- *    account), password (unusable), e-mail, verified date, the profile name,
- *    every session, her OTP codes and her own idempotency records;
+ *    account), password (unusable), the phone's verified date, the profile
+ *    name, every session, her OTP codes and her own idempotency records;
+ *  - the email identity: the address, its normalised form and its verified
+ *    date (the address can register a NEW account; it no longer signs in,
+ *    resets or changes anything of this one), her email codes, and every
+ *    email still queued for her (email_outbox) - none is sent afterwards;
  *  - addresses: one no order used is deleted; one an order used is kept as
  *    an EMPTY row (no name, landmark, phones, zone; position 0,0; archived) -
  *    orders point at it (onDelete: Restrict). NOTE: when «تأكيد الطلب»
@@ -444,7 +448,41 @@ export class AccountErasureService implements OnModuleInit, OnModuleDestroy {
         await tx.outboxDeliveryTarget.deleteMany({
           where: { recipientUserId: userId },
         });
-        await tx.otpCode.deleteMany({ where: { phone: user.phone } });
+        // her email identity ends: her codes (any address she proved or
+        // asked for), the finished sign-up codes of her current address,
+        // and every email still queued for her or for one of those codes -
+        // a relay that already picked one up re-checks before sending
+        // (EmailOutboxRelayService.stillSendable)
+        const emailCodeIds = (
+          await tx.emailCode.findMany({
+            where: {
+              OR: [
+                { userId },
+                ...(user.emailNormalized
+                  ? [
+                      {
+                        email: user.emailNormalized,
+                        userId: null,
+                        consumedAt: { not: null },
+                      },
+                    ]
+                  : []),
+              ],
+            },
+            select: { id: true },
+          })
+        ).map((c) => c.id);
+        await tx.emailOutbox.deleteMany({
+          where: {
+            OR: [{ userId }, { emailCodeId: { in: emailCodeIds } }],
+          },
+        });
+        await tx.emailCode.deleteMany({ where: { id: { in: emailCodeIds } } });
+        // an account created with an email has no phone (and no OTP codes);
+        // a null filter would make this call throw and stop the erasure
+        if (user.phone !== null) {
+          await tx.otpCode.deleteMany({ where: { phone: user.phone } });
+        }
         await tx.idempotencyKey.deleteMany({ where: { scope: userId } });
 
         await tx.user.update({
@@ -452,7 +490,11 @@ export class AccountErasureService implements OnModuleInit, OnModuleDestroy {
           data: {
             phone: erasedPhonePlaceholder(userId),
             passwordHash: '!erased',
+            // the address is free again: it can register a new account,
+            // and no sign-in, reset or email change finds this one by it
             email: null,
+            emailNormalized: null,
+            emailVerifiedAt: null,
             phoneVerifiedAt: null,
             sessionVersion: { increment: 1 },
             erasedAt: now,

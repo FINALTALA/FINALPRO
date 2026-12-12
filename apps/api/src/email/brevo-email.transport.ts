@@ -1,4 +1,8 @@
-import { EmailMessage, EmailTransport } from './email-transport';
+import {
+  EmailMessage,
+  EmailRefusedError,
+  EmailTransport,
+} from './email-transport';
 
 const BREVO_SEND_URL = 'https://api.brevo.com/v3/smtp/email';
 const TIMEOUT_MS = 10_000;
@@ -10,6 +14,17 @@ export function parseSender(from: string): { email: string; name?: string } {
     return match[1] ? { name: match[1], email: match[2] } : { email: match[2] };
   }
   return { email: from.trim() };
+}
+
+/**
+ * Brevo's answer to an idempotencyKey it has already processed. Brevo keeps
+ * a key for 30 minutes only: a repeat after that is sent again.
+ */
+async function isDuplicate(response: Response): Promise<boolean> {
+  const body = (await response.json().catch(() => null)) as {
+    code?: unknown;
+  } | null;
+  return body?.code === 'duplicate_parameter';
 }
 
 /**
@@ -41,13 +56,19 @@ export class BrevoEmailTransport implements EmailTransport {
         subject: message.subject,
         textContent: message.text,
         htmlContent: message.html,
-        // transactional identity mail: no tracking pixels, no marketing tags
-        tags: ['identity'],
+        // transactional mail only: no tracking pixels, no marketing tags
+        tags: [message.kind.startsWith('order_') ? 'order' : 'identity'],
+        ...(message.idempotencyKey
+          ? { headers: { idempotencyKey: message.idempotencyKey } }
+          : {}),
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!response.ok) {
-      throw new Error(`Brevo refused the message (HTTP ${response.status})`);
-    }
+    if (response.ok) return;
+    // an earlier attempt with this key was accepted: the message is sent
+    if (message.idempotencyKey && (await isDuplicate(response))) return;
+    throw new EmailRefusedError(
+      `Brevo refused the message (HTTP ${response.status})`,
+    );
   }
 }

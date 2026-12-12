@@ -2,8 +2,13 @@ import { BrevoEmailTransport, parseSender } from './brevo-email.transport';
 import { DisabledEmailTransport } from './disabled-email.transport';
 import { DevOutboxEmailTransport } from './dev-outbox-email.transport';
 import { selectEmailTransport } from './email-transport.factory';
-import { maskEmail } from './email-transport';
+import {
+  EmailRefusedError,
+  maskEmail,
+  OrderEmailKind,
+} from './email-transport';
 import { identityEmails } from './identity-emails';
+import { orderEmail } from './order-emails';
 
 const quietLogger = () => ({ log: jest.fn(), error: jest.fn() });
 
@@ -127,6 +132,103 @@ describe('BrevoEmailTransport (fetch mocked - nothing leaves the process)', () =
       name: 'متجر',
       email: 'a@example.test',
     });
+  });
+});
+
+describe('BrevoEmailTransport idempotency key', () => {
+  const order = {
+    kind: 'order_sent' as const,
+    to: 'buyer@example.test',
+    subject: 's',
+    text: 't',
+    html: 'h',
+    idempotencyKey: 'b2c3d4e5-f6a7-4b2c-9d3e-4f5a6b7c8d9e',
+  };
+  const transport = (status: number, body: unknown) => {
+    const fetchImpl = jest.fn().mockResolvedValue({
+      ok: status < 300,
+      status,
+      json: async () => body,
+    });
+    return {
+      fetchImpl,
+      t: new BrevoEmailTransport(
+        'k',
+        'noreply@example.test',
+        fetchImpl as unknown as typeof fetch,
+      ),
+    };
+  };
+
+  it('is passed on, and order mail is tagged as order mail', async () => {
+    const { t, fetchImpl } = transport(201, {});
+    await t.send(order);
+    const body = JSON.parse(fetchImpl.mock.calls[0][1].body);
+    expect(body.headers).toEqual({ idempotencyKey: order.idempotencyKey });
+    expect(body.tags).toEqual(['order']);
+  });
+
+  it('a repeat the provider already accepted counts as sent; any other refusal does not', async () => {
+    await transport(400, { code: 'duplicate_parameter' }).t.send(order);
+    await expect(
+      transport(400, { code: 'invalid_parameter' }).t.send(order),
+    ).rejects.toBeInstanceOf(EmailRefusedError);
+    await expect(
+      transport(400, { code: 'duplicate_parameter' }).t.send({
+        ...order,
+        idempotencyKey: undefined,
+      }),
+    ).rejects.toBeInstanceOf(EmailRefusedError);
+  });
+});
+
+describe('order emails', () => {
+  const kinds: OrderEmailKind[] = [
+    'order_placed',
+    'order_ready_for_pickup',
+    'order_sent',
+    'order_confirm_receipt',
+    'order_cancelled',
+    'order_item_cancelled',
+    'order_delivery_failed',
+    'order_refund_approved',
+    'order_refund_automatic',
+  ];
+  const before = process.env.WEB_PUBLIC_BASE_URL;
+  afterEach(() => {
+    if (before === undefined) delete process.env.WEB_PUBLIC_BASE_URL;
+    else process.env.WEB_PUBLIC_BASE_URL = before;
+  });
+  const make = (kind: OrderEmailKind, language: 'ar' | 'en') =>
+    orderEmail({
+      kind,
+      to: 'a@example.test',
+      stores: ['متجر <b>'],
+      branchOrderId: 'order-1',
+      language,
+    });
+
+  it('every kind names the store, escapes it, and links to the configured site', () => {
+    process.env.WEB_PUBLIC_BASE_URL = 'https://shop.example.test/';
+    for (const kind of kinds) {
+      for (const language of ['ar', 'en'] as const) {
+        const m = make(kind, language);
+        expect(m.text).toContain('متجر <b>');
+        expect(m.html).not.toContain('<b>');
+        expect(m.html).toContain(language === 'ar' ? 'dir="rtl"' : 'dir="ltr"');
+        expect(m.text).toContain(
+          'https://shop.example.test/cart?tab=orders&order=order-1',
+        );
+      }
+    }
+  });
+
+  it('carries no link at all when the site address is missing or unusable', () => {
+    for (const value of ['', 'not a url', 'javascript:alert(1)']) {
+      process.env.WEB_PUBLIC_BASE_URL = value;
+      const m = make('order_sent', 'ar');
+      expect(m.text + m.html).not.toMatch(/href|localhost|https?:/);
+    }
   });
 });
 

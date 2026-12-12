@@ -11,6 +11,7 @@
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as bcrypt from 'bcryptjs';
+import { concatMap } from 'rxjs';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { SmsService } from '../src/auth/sms.service';
@@ -20,12 +21,33 @@ import {
   EmailMessage,
   EmailTransport,
 } from '../src/email/email-transport';
+import { EmailOutboxRelayService } from '../src/email/email-outbox-relay.service';
+import { AccountErasureService } from '../src/customers/account-erasure.service';
+import { FeatureFlagsService } from '../src/feature-flags/feature-flags.service';
 import { PrismaService } from '../src/prisma/prisma.service';
-import { randomInt } from 'crypto';
+import { RedisService } from '../src/redis/redis.service';
+import { createHash, randomInt, randomUUID } from 'crypto';
 import { mkdtempSync, readdirSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { DevOutboxEmailTransport } from '../src/email/dev-outbox-email.transport';
+
+/**
+ * No timer runs under test. This plays the email relay after every request
+ * (the handler has committed by then), so a test can read what was sent.
+ */
+function relayAfterEachRequest(app: INestApplication) {
+  const relay = app.get(EmailOutboxRelayService);
+  app.useGlobalInterceptors({
+    intercept: (_ctx, next) =>
+      next.handle().pipe(
+        concatMap(async (body: unknown) => {
+          await relay.dispatchTick();
+          return body;
+        }),
+      ),
+  });
+}
 
 class FakeEmailTransport implements EmailTransport {
   readonly name = 'fake';
@@ -116,6 +138,7 @@ describe('Email identity - phase 1 (e2e)', () => {
     app.useGlobalPipes(
       new ValidationPipe({ whitelist: true, transform: true }),
     );
+    relayAfterEachRequest(app);
     await app.init();
     prisma = app.get(PrismaService);
   });
@@ -277,7 +300,9 @@ describe('Email identity - phase 1 (e2e)', () => {
       .send({ email, code })
       .expect(400);
     expect(refused.body.error.code).toBe('LEGAL_ACCEPTANCE_REQUIRED');
-    expect(await prisma.user.count({ where: { emailNormalized: email } })).toBe(0);
+    expect(await prisma.user.count({ where: { emailNormalized: email } })).toBe(
+      0,
+    );
 
     // Consent is checked before consuming the code, so correcting the form
     // does not force the shopper to request another email.
@@ -361,6 +386,7 @@ describe('Email identity - phase 1 (e2e)', () => {
       where: { id: userId },
     });
     const codesBefore = await prisma.emailCode.count({ where: { email } });
+    const outboxBefore = await prisma.emailOutbox.count();
     const auditBefore = await prisma.auditLog.count();
     mail.sent = [];
 
@@ -390,6 +416,8 @@ describe('Email identity - phase 1 (e2e)', () => {
       await prisma.emailCode.count({ where: { email, consumedAt: null } }),
     ).toBe(0);
     expect(await prisma.auditLog.count()).toBe(auditBefore);
+    // one outbox row: the fresh address's code, nothing for this one
+    expect(await prisma.emailOutbox.count()).toBe(outboxBefore + 1);
     const userAfter = await prisma.user.findUniqueOrThrow({
       where: { id: userId },
     });
@@ -428,8 +456,7 @@ describe('Email identity - phase 1 (e2e)', () => {
           .send({ email, password: `other-pass-${i}` })
           .expect(202);
       }
-      // give a background send time to land, had there been one
-      await new Promise((r) => setTimeout(r, 300));
+      await outboxApp.get(EmailOutboxRelayService).dispatchTick();
       expect(readdirSync(dir)).toEqual([]);
     } finally {
       await outboxApp.close();
@@ -584,15 +611,254 @@ describe('Email identity - phase 1 (e2e)', () => {
       .expect(400);
   });
 
-  it('answers 503 when the confirmation email cannot be sent (signed-in request only)', async () => {
+  it('a failed delivery is retried later with a code that works; the request never waits for it', async () => {
     const { token } = await signUp(uniqueEmail('fail'));
+    const auth = { Authorization: `Bearer ${token}` };
+    const email = uniqueEmail('fail-new');
     mail.failNext = true;
-    const res = await http()
+    await http()
       .post('/api/v1/auth/email/set/request')
+      .set(auth)
+      .send({ email, current_password: 'pass-word-1' })
+      .expect(202);
+    expect(mail.to(email)).toHaveLength(0);
+    const code = await prisma.emailCode.findFirstOrThrow({ where: { email } });
+    const row = await prisma.emailOutbox.findUniqueOrThrow({
+      where: { dedupeKey: `code:${code.id}` },
+    });
+    expect(row).toMatchObject({ status: 'PENDING', attemptCount: 1 });
+    expect(row.availableAt.getTime()).toBeGreaterThan(Date.now());
+
+    await prisma.emailOutbox.update({
+      where: { id: row.id },
+      data: { availableAt: new Date(Date.now() - 1000) },
+    });
+    await app.get(EmailOutboxRelayService).dispatchTick();
+    await http()
+      .post('/api/v1/auth/email/set/confirm')
+      .set(auth)
+      .send({ code: mail.lastCode(email) })
+      .expect(200);
+  });
+
+  // ---------------------------------------------------- final erasure
+
+  /** Closes the account the real way (DELETE /customers/me). */
+  async function closeAccount(token: string) {
+    await http()
+      .delete('/api/v1/customers/me')
       .set('Authorization', `Bearer ${token}`)
-      .send({ email: uniqueEmail('fail-new'), current_password: 'pass-word-1' })
-      .expect(503);
-    expect(res.body.error.code).toBe('EMAIL_NOT_SENT');
+      .set('Idempotency-Key', `ei-close-${randomUUID()}`)
+      .expect(200);
+  }
+
+  /**
+   * The erasure sweep, as its timer runs it (flag on for this app only),
+   * once the 30-day window of `userId` is over. The window is moved to
+   * 2000-01-01 and the sweep runs "on 2000-01-02", so it never picks an
+   * account of another suite (only one an earlier, failed run of these
+   * tests left behind).
+   */
+  async function sweepErasure(userId: string) {
+    const flags = app.get(FeatureFlagsService);
+    const isEnabled = flags.isEnabled.bind(flags);
+    jest
+      .spyOn(flags, 'isEnabled')
+      .mockImplementation(async (key) =>
+        key === 'account_erasure_sweep_enabled' ? true : isEnabled(key),
+      );
+    const longAgo = new Date('2000-01-01T00:00:00Z');
+    await prisma.user.update({
+      where: { id: userId },
+      data: { erasureEligibleAt: longAgo },
+    });
+    expect(
+      await app
+        .get(AccountErasureService)
+        .runOnce(new Date('2000-01-02T00:00:00Z')),
+    ).toBeGreaterThanOrEqual(1);
+    const { erasedAt } = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    expect(erasedAt).not.toBeNull();
+  }
+
+  /** The per-address code limit, as if its 15-minute window had passed. */
+  async function forgetAddressLimit(email: string) {
+    const hash = createHash('sha256').update(email).digest('hex');
+    await app.get(RedisService).del(`email_rl:request:${hash}`);
+  }
+
+  it('a final erasure ends the email identity: the address registers a new account, the old one never works again, nothing queued for it goes out', async () => {
+    // 1. an account with a confirmed email
+    const email = uniqueEmail('erased');
+    const left = uniqueEmail('erased-left');
+    const old = await signUp(email, 'old-pass-word-1');
+
+    // still queued for it when it closes: a reset code whose delivery
+    // failed (retried later), and a notice to an address it had left
+    mail.failNext = true;
+    await http()
+      .post('/api/v1/auth/email/password/reset-request')
+      .send({ email })
+      .expect(202);
+    const notice = await prisma.emailOutbox.create({
+      data: {
+        kind: 'email_changed_notice',
+        dedupeKey: `test:${randomUUID()}`,
+        userId: old.userId,
+        toAddress: left,
+        availableAt: new Date(Date.now() + 3_600_000),
+        expiresAt: new Date(Date.now() + 7_200_000),
+      },
+    });
+    const queued = await prisma.emailOutbox.findMany({
+      where: { userId: old.userId, status: 'PENDING' },
+      select: { id: true, emailCodeId: true },
+    });
+    expect(queued).toHaveLength(2);
+    const oldCodeIds = (
+      await prisma.emailCode.findMany({
+        where: { OR: [{ userId: old.userId }, { email }] },
+        select: { id: true },
+      })
+    ).map((c) => c.id);
+    expect(oldCodeIds.length).toBeGreaterThanOrEqual(2); // sign-up + reset
+
+    // 2. the final erasure, the real way: closed by her, then the sweep
+    await closeAccount(old.token);
+    await sweepErasure(old.userId);
+    const gone = await prisma.user.findUniqueOrThrow({
+      where: { id: old.userId },
+    });
+    expect(gone).toMatchObject({
+      email: null,
+      emailNormalized: null,
+      emailVerifiedAt: null,
+    });
+    expect(gone.erasedAt).not.toBeNull();
+    // her queue and codes are gone; a late relay finds nothing to send
+    expect(
+      await prisma.emailOutbox.count({
+        where: { id: { in: [...queued.map((q) => q.id), notice.id] } },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.emailOutbox.count({ where: { userId: old.userId } }),
+    ).toBe(0);
+    expect(
+      await prisma.emailCode.count({ where: { id: { in: oldCodeIds } } }),
+    ).toBe(0);
+    mail.sent = [];
+    await app.get(EmailOutboxRelayService).dispatchTick();
+    expect(mail.to(email)).toHaveLength(0);
+    expect(mail.to(left)).toHaveLength(0);
+
+    // 3. sign-in and a reset on the address: the safe, general answers
+    const unknown = uniqueEmail('never-registered');
+    const loginOld = await http()
+      .post('/api/v1/auth/email/login')
+      .send({ email, password: 'old-pass-word-1' })
+      .expect(400);
+    const loginUnknown = await http()
+      .post('/api/v1/auth/email/login')
+      .send({ email: unknown, password: 'old-pass-word-1' })
+      .expect(400);
+    expect(loginOld.body.error.code).toBe('INVALID_CREDENTIALS');
+    expect(loginOld.body.error.code).toBe(loginUnknown.body.error.code);
+    expect(loginOld.body.error.message).toBe(loginUnknown.body.error.message);
+    const resetOld = await http()
+      .post('/api/v1/auth/email/password/reset-request')
+      .send({ email })
+      .expect(202);
+    const resetUnknown = await http()
+      .post('/api/v1/auth/email/password/reset-request')
+      .send({ email: unknown })
+      .expect(202);
+    expect(resetOld.body).toEqual(resetUnknown.body);
+    expect(mail.to(email)).toHaveLength(0);
+    expect(
+      await prisma.emailCode.count({ where: { userId: old.userId } }),
+    ).toBe(0);
+
+    // 4. a new account with the same address: confirmed, then signed in
+    await forgetAddressLimit(email);
+    const fresh = await signUp(email, 'new-pass-word-2');
+    expect(fresh.userId).not.toBe(old.userId);
+    await http()
+      .post('/api/v1/auth/email/login')
+      .send({ email, password: 'new-pass-word-2' })
+      .expect(200);
+    // the old password is not a way into the new account
+    await http()
+      .post('/api/v1/auth/email/login')
+      .send({ email, password: 'old-pass-word-1' })
+      .expect(400);
+    expect(await prisma.user.count({ where: { emailNormalized: email } })).toBe(
+      1,
+    );
+
+    // 5. after the erasure: only the new account's sign-up code was sent
+    expect(mail.to(email).map((m) => m.kind)).toEqual(['signup_code']);
+    expect(mail.to(left)).toHaveLength(0);
+    expect(
+      await prisma.emailOutbox.count({ where: { userId: old.userId } }),
+    ).toBe(0);
+    // no address in the old account's audit trail, the queue or the logs
+    const audit = await prisma.auditLog.findMany({
+      where: {
+        OR: [{ entityId: old.userId }, { actorId: old.userId }],
+      },
+    });
+    expect(audit.map((a) => a.action)).toContain('user.erased');
+    const stored = JSON.stringify(audit);
+    for (const address of [email, left]) {
+      expect(stored).not.toContain(address);
+      expect(
+        await prisma.emailOutbox.count({ where: { toAddress: address } }),
+      ).toBe(0);
+    }
+    expectNotLogged(email, left);
+  });
+
+  it('a relay that picked an email up before the erasure does not send it after', async () => {
+    const email = uniqueEmail('erased-race');
+    const left = uniqueEmail('erased-race-left');
+    const acct = await signUp(email);
+    await closeAccount(acct.token);
+    // the oldest due row, so this relay claims it first
+    const row = await prisma.emailOutbox.create({
+      data: {
+        kind: 'email_changed_notice',
+        dedupeKey: `test:${randomUUID()}`,
+        userId: acct.userId,
+        toAddress: left,
+        availableAt: new Date('2000-01-01T00:00:00Z'),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      },
+    });
+    const relay = app.get(EmailOutboxRelayService);
+    // the erasure commits after the message is written, before it is sent
+    type Compose = (r: { id: string }) => Promise<unknown>;
+    const internals = relay as unknown as { compose: Compose };
+    const compose = internals.compose.bind(relay);
+    const seen: string[] = [];
+    jest
+      .spyOn(internals, 'compose')
+      .mockImplementation(async (r: { id: string }) => {
+        const message = await compose(r);
+        if (r.id === row.id) {
+          seen.push(r.id);
+          await sweepErasure(acct.userId);
+        }
+        return message;
+      });
+    mail.sent = [];
+    await relay.dispatchOnce();
+    expect(seen).toEqual([row.id]);
+    expect(mail.to(left)).toHaveLength(0);
+    expect(mail.to(email)).toHaveLength(0);
+    expect(await prisma.emailOutbox.count({ where: { id: row.id } })).toBe(0);
   });
 
   // ------------------------------------------------------------ rate limits
