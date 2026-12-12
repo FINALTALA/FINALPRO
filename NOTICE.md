@@ -6,4 +6,6 @@
 - **Demo product photos**: Pexels License. Do not resell or redistribute them as a photo collection.
 - **Project illustrations** (`demo-assets/*.svg`): made for VIA.
 
+Full texts and credits are in `licenses/`.
+
 This is a record of what was found, not legal advice.

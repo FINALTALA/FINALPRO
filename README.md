@@ -1,6 +1,6 @@
 # VIA data handover (2026-12-12)
 
-Database copies, training data, models and scripts for VIA. Git holds text only. The large files are attached to the GitHub Release of this repository; `SHA256SUMS` lists all of them.
+Database copies, training data, models and scripts for VIA. Large files are stored with Git LFS under `data/`; `SHA256SUMS` lists all of them.
 
 **Keep this repository private.** See `NOTICE.md` for data licences.
 
@@ -11,10 +11,24 @@ Database copies, training data, models and scripts for VIA. Git holds text only.
 | `prisma/` | Prisma schema and migrations, one folder per code version |
 | `db/` | Expected row count of every table in every database |
 | `training/` | Training, evaluation and data-preparation scripts, with locked environments |
-| `scripts/` | Restore and checksum scripts |
+| `scripts/` | Database restore script |
+| `data/` | Databases, datasets, models and results (Git LFS) |
+| `licenses/` | Licence texts and source credits |
 | `EXCLUDED.md` | What was left out, and why |
 
-## Release files
+## Download
+
+```bash
+git lfs install
+git clone --branch data-handoff <repository URL>
+cd VIA-company-data
+git lfs pull
+sha256sum -c SHA256SUMS
+```
+
+## Data files
+
+Databases are in `data/databases`, datasets in `data/datasets`, models and results in `data/models`.
 
 | File | Content | Restore |
 |---|---|---|
@@ -27,26 +41,27 @@ Database copies, training data, models and scripts for VIA. Git holds text only.
 | `glami-LOCKED-TEST.tar.gz` | Locked test set. Never train or tune on it | `tar -xzf` |
 | `v1-synthetic-abo-shf.tar.gz` | Older v1 data: simulated stores over ABO and second-hand fashion items | `tar -xzf` |
 | `engine-v1.tar.gz`, `engine-v2.tar.gz` | Trained matching engines | `tar -xzf` |
+| `training-results.tar.gz` | Validation and locked-test results, training logs and reports | `tar -xzf` |
 | `demo-product-images.tar.gz` | Product photos the databases point to | extract into `apps/web/public` |
 
 All stores, customers and orders in these databases are demo or test data. They are not production records.
 
 ## Restore a database
 
-Needs Docker and Bash (Git Bash on Windows). Download the release files into one folder, then:
+Needs Docker and Bash (Git Bash on Windows).
 
 ```bash
-(cd <folder> && sha256sum -c <repo>/SHA256SUMS)
-bash scripts/restore-db.sh <folder>/via_main.dump via_main
+export VIA_RESTORE_PASSWORD=<choose a password>
+bash scripts/restore-db.sh data/databases/via_main.dump via_main
 ```
 
-The script starts a local PostGIS 16 container called `via-restore` on `127.0.0.1:55500`, restores into a **new** database and compares every table with `db/<name>.counts.txt`. It stops if the database already exists. Set `VIA_RESTORE_PASSWORD` first.
+The script starts a local PostGIS 16 container called `via-restore` on `127.0.0.1:55500`, restores into a **new** database and compares every table with `db/<name>.counts.txt`. It stops if the database already exists.
 
 With your own PostgreSQL 16 and PostGIS server:
 
 ```bash
 createdb -T template0 via_main
-pg_restore --no-owner --exit-on-error -d via_main via_main.dump
+pg_restore --no-owner --exit-on-error -d via_main data/databases/via_main.dump
 ```
 
 ## Sign-in after a restore
