@@ -1,0 +1,47 @@
+[project]
+name = "via-lab-py"
+version = "0.1.0"
+description = "VIA matching lab — offline experiments (Phase 4). Isolated Python env; not part of the VIA app."
+requires-python = "==3.12.*"
+# Core set (L3): data handling, image hashing/processing (no models), stats, Excel, PostgreSQL client.
+dependencies = [
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "pyarrow>=17",
+  "pillow>=11",
+  "imagehash>=4.3",
+  "opencv-python-headless>=4.10",
+  "scipy>=1.14",
+  "scikit-learn>=1.5",
+  "statsmodels>=0.14",
+  "rapidfuzz>=3.9",
+  "openpyxl>=3.1",
+  "psycopg[binary]>=3.2",
+  "httpx>=0.27",
+  "tqdm>=4.66",
+  "pyyaml>=6.0",
+]
+
+[tool.uv]
+package = false
+
+[dependency-groups]
+# L13 vision experiments (Dev only). PyTorch from the CUDA 13.0 index (RTX 4050, driver CUDA 13.1).
+vision = [
+  "torch>=2.14",
+  "torchvision>=0.29",
+  "open_clip_torch>=4.2",
+  "transformers>=5.0",
+  "huggingface_hub>=0.30",
+  "safetensors>=0.4",
+  "ftfy>=6.2",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }

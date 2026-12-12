@@ -1,0 +1,10 @@
+torch
+torchvision
+open_clip_torch
+ftfy
+transformers
+huggingface_hub
+safetensors
+timm
+sentence-transformers
+faiss-cpu
