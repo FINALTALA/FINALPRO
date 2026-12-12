@@ -37,15 +37,22 @@ const DEBOUNCE_MS = 250;
  * The big search field: suggestions while typing (after SUGGEST_MIN_CHARS,
  * debounced, the previous request cancelled - never one request per key),
  * and «آخر عمليات البحث» kept on this device only, with a clear button.
+ * The panel opens only when the shopper asks for it - a click or Tab into
+ * the field, typing, or the down arrow - never from the automatic focus,
+ * and closes on a search, on any change of the page's URL state (`place`),
+ * on a click outside and when the focus leaves.
  * Submitting (Enter or the button) runs the search.
  */
 export default function SearchBox({
   initial,
+  place,
   onSearch,
   onCategory,
   autoFocus,
 }: {
   initial: string;
+  /** The page's URL state: a change is a navigation, which closes the panel. */
+  place: string;
   onSearch: (q: string) => void;
   onCategory: (audience: SearchAudience, category: string) => void;
   autoFocus?: boolean;
@@ -68,8 +75,17 @@ export default function SearchBox({
     setSeenInitial(initial);
     setText(initial);
   }
+  const [seenPlace, setSeenPlace] = useState(place);
+  if (place !== seenPlace) {
+    setSeenPlace(place);
+    setOpen(false);
+  }
+  const autoFocusing = useRef(false);
   useEffect(() => {
-    if (autoFocus) inputRef.current?.focus({ preventScroll: true });
+    if (!autoFocus) return;
+    autoFocusing.current = true;
+    inputRef.current?.focus({ preventScroll: true });
+    autoFocusing.current = false;
   }, [autoFocus]);
 
   function openPanel() {
@@ -125,7 +141,14 @@ export default function SearchBox({
   const panelOpen = open && (showRecent || (typed.length >= SUGGEST_MIN_CHARS && hasSuggestions));
 
   return (
-    <div className={styles.box} ref={boxRef}>
+    <div
+      className={styles.box}
+      ref={boxRef}
+      onBlur={(event) => {
+        // the focus moved elsewhere on the page (Tab); a click outside is handled above
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+      }}
+    >
       <form className={styles.form} role="search" onSubmit={submit}>
         <svg className={styles.formIcon} viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -149,9 +172,15 @@ export default function SearchBox({
             setText(event.target.value);
             if (!open) openPanel();
           }}
-          onFocus={openPanel}
+          onClick={openPanel}
+          onFocus={(event) => {
+            // Tab from another control; not the automatic focus, nor the
+            // window becoming active again (no relatedTarget)
+            if (!autoFocusing.current && event.relatedTarget) openPanel();
+          }}
           onKeyDown={(event) => {
             if (event.key === "Escape") setOpen(false);
+            else if (event.key === "ArrowDown" && !open) openPanel();
           }}
           data-testid="search-input"
         />
@@ -162,7 +191,7 @@ export default function SearchBox({
             aria-label={t("srch.clear")}
             onClick={() => {
               setText("");
-              setOpen(true);
+              openPanel();
               inputRef.current?.focus();
             }}
           >

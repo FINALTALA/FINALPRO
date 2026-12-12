@@ -101,6 +101,7 @@ export class SearchController {
     }
     return this.search.products({
       query: parsed,
+      rawQuery: raw,
       codes,
       minPrice,
       maxPrice,

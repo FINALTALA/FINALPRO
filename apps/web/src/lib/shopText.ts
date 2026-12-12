@@ -22,6 +22,9 @@ registerTranslations({
     "shop.store_word_many": "متاجر",
     "shop.colors_available": "الألوان المتاحة",
     "shop.sizes_available": "المقاسات المتاحة",
+    "shop.more_sizes_one": "+مقاس آخر",
+    "shop.more_sizes_two": "+مقاسين",
+    "shop.more_sizes_many": "+{n} مقاسًا",
     "shop.colors_and_sizes": "الألوان والمقاسات",
     "shop.colors_and_sizes_available": "الألوان والمقاسات المتاحة",
     "shop.color_of": "لون {color}",
@@ -71,6 +74,9 @@ registerTranslations({
     "shop.store_word_many": "stores",
     "shop.colors_available": "Available colours",
     "shop.sizes_available": "Available sizes",
+    "shop.more_sizes_one": "+1 size",
+    "shop.more_sizes_two": "+2 sizes",
+    "shop.more_sizes_many": "+{n} sizes",
     "shop.colors_and_sizes": "Colours and sizes",
     "shop.colors_and_sizes_available": "Available colours and sizes",
     "shop.color_of": "Colour {color}",
@@ -122,6 +128,13 @@ export function segmentLabel(lang: Lang, key: string, fallback: string): string 
 
 export function storeCountLabel(lang: Lang, count: number): string {
   return count === 1 ? translate(lang, "shop.one_store") : fmt(translate(lang, "shop.n_stores"), { n: count });
+}
+
+/** The card's «there are more sizes» mark: «+مقاس آخر», «+مقاسين», «+3 مقاسات», «+11 مقاسًا». */
+export function moreSizesLabel(lang: Lang, count: number): string {
+  if (count === 1) return translate(lang, "shop.more_sizes_one");
+  if (count === 2) return translate(lang, "shop.more_sizes_two");
+  return fmt(translate(lang, count > 10 ? "shop.more_sizes_many" : "shop.more_sizes"), { n: count });
 }
 
 /** «صحة بطاقة المنتج v1»: the card's compare action - «قارني متجرين»,

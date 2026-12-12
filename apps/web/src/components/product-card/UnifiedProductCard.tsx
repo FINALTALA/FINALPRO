@@ -1,15 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import SafeImage from "@/components/SafeImage";
+import SizeLabel from "@/components/SizeLabel";
 import StoreCircle from "@/components/StoreCircle";
 import BestsellerBadge from "@/components/BestsellerBadge";
 import type { BestsellerMark } from "@/lib/types";
 import { useLang } from "@/lib/useLang";
 import { translate } from "@/lib/i18n";
-import { availabilityLabel, compareStoresLabel, fmt, storeCountLabel } from "@/lib/shopText";
+import { availabilityLabel, compareStoresLabel, fmt, moreSizesLabel, storeCountLabel } from "@/lib/shopText";
 import { usePrimaryReelPreview } from "@/lib/productVideos";
+import { isAgeLabel, sortSizeLabels } from "@/lib/sizeOrder";
 import "./productCard.css";
 
 /**
@@ -79,6 +81,11 @@ export default function UnifiedProductCard({
   const t = (key: string) => translate(lang, key);
   const soldOut = view.availability === "sold_out";
   const lowStock = view.availability === "low_stock";
+  const sizes = sortSizeLabels(view.sizes);
+  // ages are long words: the first two, then how many more - never a cut list
+  const ages = sizes.some(isAgeLabel);
+  const shownSizes = sizes.slice(0, ages ? 2 : 5);
+  const moreSizes = sizes.length - shownSizes.length;
   // a silent preview of the primary reel on hover - desktop, no «reduce motion», only if one exists
   const preview = usePrimaryReelPreview(view.previewOfferId);
   const [hovered, setHovered] = useState(false);
@@ -180,10 +187,19 @@ export default function UnifiedProductCard({
             </span>
           )}
         </div>
-        <div className="women-product-card-actions">
-          <span className="women-product-card-sizes" aria-label={t("shop.sizes_available")}>
-            {view.sizes.slice(0, 5).join(" · ")}
-            {view.sizes.length > 5 ? ` +${view.sizes.length - 5}` : ""}
+        <div className="women-product-card-actions" data-ages={ages || undefined}>
+          {/* Arabic labels (ages) are read from the right, the youngest first; letters and numbers as before */}
+          <span
+            className="women-product-card-sizes"
+            dir={sizes.some((s) => /[\u0600-\u06FF]/.test(s)) ? "rtl" : undefined}
+            aria-label={t("shop.sizes_available")}
+          >
+            {shownSizes.map((s, i) => (
+              <Fragment key={s}>{i > 0 && " · "}<SizeLabel label={s} /></Fragment>
+            ))}
+            {moreSizes > 0 && (ages
+              ? <> <bdi>{moreSizesLabel(lang, moreSizes)}</bdi></>
+              : <> <bdi dir="ltr">+{moreSizes}</bdi></>)}
           </span>
           {reelAction && (
             <button type="button" className="women-product-card-reel" dir="auto"

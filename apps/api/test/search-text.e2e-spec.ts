@@ -118,38 +118,43 @@ describe('Shopper search (e2e)', () => {
       composition?: Prisma.InputJsonValue;
     },
   ) {
-    const offer = await prisma.vendorOffer.create({
-      data: {
-        vendorId: s.vendorId,
-        titleAr: o.titleAr,
-        titleEn: o.titleEn ?? o.titleAr,
-        status: 'DRAFT',
-        brandId: o.brandId ?? null,
-        taxonomyVersion: o.unclassified ? null : 1,
-        requiresTaxonomy: !o.unclassified,
-        canonicalProductId: o.canonicalProductId ?? null,
-        // The template type and its attributes come as a pair (DB check).
-        categoryTemplate: o.template ? 'DRESSES' : null,
-        templateAttributes: o.template ?? Prisma.DbNull,
-        composition: o.composition ?? Prisma.DbNull,
-      },
+    // one transaction: a classified product's audience and category are
+    // checked at commit (migration 20261217120000_classification_integrity)
+    const offer = await prisma.$transaction(async (tx) => {
+      const created = await tx.vendorOffer.create({
+        data: {
+          vendorId: s.vendorId,
+          titleAr: o.titleAr,
+          titleEn: o.titleEn ?? o.titleAr,
+          status: 'DRAFT',
+          brandId: o.brandId ?? null,
+          taxonomyVersion: o.unclassified ? null : 1,
+          requiresTaxonomy: !o.unclassified,
+          canonicalProductId: o.canonicalProductId ?? null,
+          // The template type and its attributes come as a pair (DB check).
+          categoryTemplate: o.template ? 'DRESSES' : null,
+          templateAttributes: o.template ?? Prisma.DbNull,
+          composition: o.composition ?? Prisma.DbNull,
+        },
+      });
+      if (!o.unclassified) {
+        await tx.vendorOfferAudience.create({
+          data: {
+            vendorId: s.vendorId,
+            vendorOfferId: created.id,
+            audience: o.audience ?? 'WOMEN',
+          },
+        });
+        await tx.vendorOfferCategory.create({
+          data: {
+            vendorId: s.vendorId,
+            vendorOfferId: created.id,
+            categoryCode: o.category ?? 'TOPS',
+          },
+        });
+      }
+      return created;
     });
-    if (!o.unclassified) {
-      await prisma.vendorOfferAudience.create({
-        data: {
-          vendorId: s.vendorId,
-          vendorOfferId: offer.id,
-          audience: o.audience ?? 'WOMEN',
-        },
-      });
-      await prisma.vendorOfferCategory.create({
-        data: {
-          vendorId: s.vendorId,
-          vendorOfferId: offer.id,
-          categoryCode: o.category ?? 'TOPS',
-        },
-      });
-    }
     const canonicalVariant = o.canonicalProductId
       ? await prisma.canonicalProductVariant.create({
           data: {
@@ -337,6 +342,8 @@ describe('Shopper search (e2e)', () => {
       qty: 1,
       price: 50,
       unclassified: true,
+      // the database never lets an unclassified product be published
+      status: 'DRAFT',
     });
     await offer(s1, {
       titleAr: `مخفي مؤرشف ${M}`,
@@ -441,6 +448,40 @@ describe('Shopper search (e2e)', () => {
     });
   });
 
+  describe('smart text, first round: category typos and synonyms', () => {
+    it('corrects a misspelled category word and says so', async () => {
+      const right = await search({ q: `فستان ${M}` }).expect(200);
+      const typo = await search({ q: `فسطان ${M}` }).expect(200);
+      expect(typo.body.corrected_query).toBe(`فستان ${M}`);
+      expect(keysOf(typo.body)).toEqual(keysOf(right.body));
+      expect(right.body.corrected_query).toBeNull();
+    });
+
+    it('a synonym names its category, with no correction', async () => {
+      const res = await search({ q: `جاكت ${M}` }).expect(200);
+      expect(keysOf(res.body)).toEqual([ids.P3]);
+      expect(res.body.corrected_query).toBeNull();
+      expect(res.body.category_intent.map((c: any) => c.code)).toEqual([
+        'JACKETS',
+      ]);
+    });
+
+    it('never guesses: an unknown word, or a correction that finds nothing', async () => {
+      for (const q of [`زبنقل ${M}`, `فسطان زبنقل ${M}`]) {
+        const res = await search({ q }).expect(200);
+        expect(res.body.total).toBe(0);
+        expect(res.body.corrected_query).toBeNull();
+      }
+    });
+
+    it('a word a public product holds as typed is not corrected', async () => {
+      // «صيفى» is in a title; its other spelling must not be touched either
+      const res = await search({ q: `صيفي ${M}` }).expect(200);
+      expect(keysOf(res.body)).toContain(ids.P2);
+      expect(res.body.corrected_query).toBeNull();
+    });
+  });
+
   describe('which products and how', () => {
     it('shows a linked product as its canonical card and an unlinked one as a store card', async () => {
       const res = await search({ q: M }).expect(200);
@@ -523,7 +564,8 @@ describe('Shopper search (e2e)', () => {
         min_price: '100',
         max_price: '250',
       }).expect(200);
-      expect(keysOf(price.body)).toEqual([ids.P1]);
+      // P1 costs 180-200 and P5 150
+      expect(keysOf(price.body).sort()).toEqual([ids.P1, ids.P5].sort());
       const available = await search({ q: M, available_only: 'true' }).expect(
         200,
       );

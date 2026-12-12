@@ -17,7 +17,13 @@ import {
   TaxonomyFilterCodes,
   TaxonomyService,
 } from '../taxonomy/taxonomy.service';
-import { categoryIntent, categoryTerms } from './category-terms';
+import {
+  categoryIntent,
+  CategoryNames,
+  categoryOwnTerms,
+  categoryTerms,
+} from './category-terms';
+import { correctCategoryWords } from './query-correction';
 import { SearchDoc, SearchIndexService } from './search-index.service';
 import {
   matchTier,
@@ -39,6 +45,8 @@ export const SEARCH_SORTS: SearchSort[] = [
 export interface SearchProductsParams {
   /** null = no text: the filters alone (a category chosen from the screen). */
   query: ParsedQuery | null;
+  /** The query as typed, for showing a corrected one in the shopper's own spelling. */
+  rawQuery: string;
   codes: TaxonomyFilterCodes;
   minPrice: number | null;
   maxPrice: number | null;
@@ -141,15 +149,41 @@ export class SearchService {
     );
   }
 
+  /**
+   * The query with a misspelled category word corrected (query-correction.ts),
+   * or null. Only when the corrected words do find a public product: an
+   * unknown word, or a correction that would find nothing, leaves the
+   * shopper's own query (and its honest empty result).
+   */
+  private async correct(
+    raw: string,
+    categories: CategoryNames[],
+    all: SearchDoc[],
+  ): Promise<{ query: ParsedQuery; text: string } | null> {
+    const text = correctCategoryWords(raw, categories, (word) =>
+      all.some((d) => matchTier(wordQuery(word), d.fields) !== null),
+    );
+    const corrected = text ? parseSearchQuery(text) : null;
+    if (!text || !corrected) return null;
+    const intent = categoryIntent(corrected, categories);
+    const found = all.filter((d) => this.rankOf(corrected, intent, d) !== null);
+    const live = await this.index.publicOnly(found.map((d) => d.offerId));
+    return live.size > 0 ? { query: corrected, text } : null;
+  }
+
   async products(p: SearchProductsParams) {
     const all = await this.index.docs();
     const t = await this.taxonomy.get();
-    const intent = p.query ? categoryIntent(p.query, t.categories) : null;
+    const correction = p.query
+      ? await this.correct(p.rawQuery, t.categories, all)
+      : null;
+    const query = correction?.query ?? p.query;
+    const intent = query ? categoryIntent(query, t.categories) : null;
     // 1. the text (cached public text), 2. public right now (live).
     const tiers = new Map<string, number>();
     const textMatched: SearchDoc[] = [];
     for (const doc of all) {
-      const tier = this.rankOf(p.query, intent, doc);
+      const tier = this.rankOf(query, intent, doc);
       if (tier === null) continue;
       tiers.set(doc.offerId, tier);
       textMatched.push(doc);
@@ -239,6 +273,8 @@ export class SearchService {
       page_size: p.pageSize,
       has_more: start + p.pageSize < ordered.length,
       sort,
+      // «فستان» when the shopper typed «فسطان» and the results are for «فستان»
+      corrected_query: correction?.text ?? null,
       items,
       category_counts: await this.categoryCounts(keep(noCategory), codes),
       audience_counts: this.audienceCounts(keep(noAudience), codes),
@@ -389,6 +425,7 @@ export class SearchService {
     }[] = [];
     t.categories.forEach((c, order) => {
       const terms = categoryTerms(c);
+      const ownNames = categoryOwnTerms(c).join(' ');
       for (const a of AUDIENCES) {
         if (
           !c.audiences.includes(a.code) ||
@@ -407,7 +444,7 @@ export class SearchService {
         } else if (terms.some((term) => term.startsWith(query.text))) {
           rank = 1;
         } else {
-          const text = `${terms.join(' ')} ${audience}`;
+          const text = `${ownNames} ${audience}`;
           if (query.tokens.every((tok) => text.includes(tok))) rank = 2;
         }
         if (rank === null) continue;
@@ -482,6 +519,11 @@ export class SearchService {
         logo_url: x.v.logoUrl,
       }));
   }
+}
+
+/** One normalised word as a query. */
+function wordQuery(word: string): ParsedQuery {
+  return { text: word, tokens: [word] };
 }
 
 /** The query parameter as text, or a 400 for anything else (e.g. a repeated parameter). */

@@ -16,6 +16,8 @@
 
 .top {
   display: grid;
+  /* the field shrinks with the page instead of widening it */
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   margin-bottom: 28px;
 }
@@ -538,6 +540,8 @@
 /* --- results --- */
 .results {
   display: grid;
+  /* never wider than the page: a row that does not fit scrolls or shrinks */
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -555,6 +559,13 @@
 
 .count {
   color: #8a8178;
+}
+
+.corrected {
+  flex-basis: 100%;
+  margin: 0;
+  color: #8a8178;
+  font-size: 0.92rem;
 }
 
 .backLink {
@@ -614,6 +625,7 @@
 
 .toolbarEnd {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 10px;
 }
@@ -640,12 +652,15 @@
 
 .sortLabel {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: 8px;
   font-size: 0.9rem;
 }
 
 .sortLabel select {
+  min-width: 0;
+  max-width: 100%;
   min-height: 40px;
   padding-inline: 12px;
   border: 1px solid #cfc6b9;
@@ -872,6 +887,10 @@
   .toolbarEnd {
     width: 100%;
     justify-content: space-between;
+  }
+
+  .filterButton {
+    flex: none;
   }
 
   .chipRow {

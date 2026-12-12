@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import ProductCard, { cardKey } from "@/components/ProductCard";
+import SizeLabel from "@/components/SizeLabel";
 import StoreCircle from "@/components/StoreCircle";
 import { SkeletonGrid } from "@/components/States";
 import { ApiError, apiFetch } from "@/lib/api";
@@ -42,9 +43,13 @@ interface ProductsPage {
   items: ComparisonCardDto[];
   category_counts: Record<string, number>;
   audience_counts: Record<string, number>;
+  /** The text the results are for, when a misspelled category word was corrected («فسطان» -> «فستان»). */
+  corrected_query: string | null;
   /** The categories the query names («فستان» = «فساتين»), ranked first by the API. */
   category_intent: { code: string; name_ar: string; name_en: string; audiences: SearchAudience[] }[];
 }
+
+const subscribeNever = () => () => {};
 
 type Results =
   | { status: "loading"; key: string }
@@ -65,6 +70,8 @@ export default function SearchScreen() {
   const { state, setState } = useSearchState();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const resultsMode = showsResults(state);
+  // false while hydrating: the URL is not read yet, so a results link still looks like the portal
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
   const key = searchStateToQuery(state);
 
   function search(q: string) {
@@ -145,7 +152,7 @@ export default function SearchScreen() {
       <div className={styles.inner}>
         <header className={styles.top}>
           <h1 className={styles.visuallyHidden}>{t("srch.title")}</h1>
-          <SearchBox initial={state.q} onSearch={search} onCategory={chooseCategory} autoFocus={!resultsMode} />
+          <SearchBox initial={state.q} place={key} onSearch={search} onCategory={chooseCategory} autoFocus={hydrated && !resultsMode} />
         </header>
 
         {!resultsMode ? (
@@ -212,7 +219,10 @@ function ResultsView({
   // section by its taxonomy name.
   const chosenCategory = taxonomy?.categories.find((c) => c.code === state.category);
   const sectionName = state.audience ? t(`srch.section.${state.audience}`) : "";
-  const heading = state.q
+  const corrected = state.q ? (data?.corrected_query ?? null) : null;
+  const heading = corrected
+    ? fmt(t("srch.corrected"), { q: corrected })
+    : state.q
     ? fmt(t("srch.results_for"), { q: state.q })
     : chosenCategory
       ? sectionName
@@ -227,6 +237,9 @@ function ResultsView({
         <h2 className={styles.resultsTitle} dir="auto">{heading}</h2>
         {data && <span className={styles.count} role="status">{fmt(t("srch.count"), { n: data.total })}</span>}
         <button type="button" className={styles.backLink} onClick={() => setState(EMPTY_SEARCH)}>{t("srch.back_to_sections")}</button>
+        {corrected && (
+          <p className={styles.corrected} dir="auto" data-testid="search-corrected">{fmt(t("srch.corrected_from"), { q: state.q })}</p>
+        )}
       </div>
 
       {intentCategories.length > 0 && (
@@ -424,7 +437,7 @@ function FilterDrawer({
             <div className={styles.options}>
               {sizes.map((s) => (
                 <button key={s.code} type="button" aria-pressed={draft.sizes.includes(s.code)} onClick={() => setDraft({ ...draft, sizes: toggle(draft.sizes, s.code) })}>
-                  {sizeName(s.code, s.label, lang) ?? s.label}
+                  <SizeLabel label={sizeName(s.code, s.label, lang) ?? s.label} />
                 </button>
               ))}
             </div>

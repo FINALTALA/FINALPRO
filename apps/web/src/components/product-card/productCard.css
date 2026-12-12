@@ -243,6 +243,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* ages (kids): the line is shown whole; where it does not fit beside the link, the link goes under it */
+.product-card.women-product-card[data-card] .women-product-card-actions[data-ages] { flex-wrap: wrap; row-gap: 2px; }
+.product-card.women-product-card[data-card] .women-product-card-actions[data-ages] .women-product-card-sizes { overflow: visible; white-space: normal; }
+.product-card.women-product-card[data-card] .women-product-card-actions[data-ages] .women-product-card-sizes > bdi { white-space: nowrap; }
+.product-card.women-product-card[data-card] .women-product-card-actions[data-ages] .product-card-compare { margin-left: auto; }
 .product-card.women-product-card[data-card] .women-product-card-reel {
   display: inline-flex;
   min-width: 0;

@@ -10,7 +10,9 @@
  *  - Latin letters case-insensitive (NFKC first, so full-width letters and
  *    Arabic presentation forms become their ordinary letters);
  *  - every other character (punctuation, symbols) separates words.
- * No spelling correction, no synonyms, no stemming, no AI.
+ * No spelling correction, no synonyms, no stemming, no AI HERE: the category
+ * synonyms live in category-terms.ts, the correction of a misspelled
+ * category word in query-correction.ts.
  */
 
 /** Longest raw query accepted (characters, before normalisation). */
